@@ -1,0 +1,63 @@
+name: Bug Report
+description: Report a reproducible bug or unexpected behavior in Jotbrink
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! Please check existing issues first to avoid duplicates.
+        For security vulnerabilities, use **Private Vulnerability Reporting** (see `SECURITY.md`) instead.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear, concise description of the bug.
+      placeholder: Describe what went wrong and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps to reproduce the issue.
+      value: |
+        1. Open Jotbrink and create/open a workbook...
+        2. Click / press...
+        3. Observe error...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - Canvas / Layout / Visual Annotations
+        - Outliner / Split Note Editor (TipTap)
+        - AI Agent CLI / MCP v1.0 Server
+        - Real-Time Collaboration / Ink Layers
+        - Import / Export (.xmind, .opml, .md, SVG, PNG, PDF)
+        - Desktop Launcher / PWA / Docker
+        - Custom Themes / Shortcuts / Settings
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: OS, Browser, Node.js version, and Jotbrink version/commit.
+      placeholder: "e.g., Windows 11 / Chrome 134 / Node 22.13 / Jotbrink v1.2.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console output, logs, or screenshots
+      description: Paste any browser console errors or relevant lines from `~/.jotbrink/logs/server.log`.
+      render: text

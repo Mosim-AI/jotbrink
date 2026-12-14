@@ -1,0 +1,261 @@
+import React from 'react';
+import {
+  Columns2,
+  FileText,
+  LayoutPanelLeft,
+  Plus,
+  Square,
+  StickyNote,
+  Users,
+  X,
+} from 'lucide-react';
+import type { MindMapTheme } from '../../core/themes';
+import { resolveLocalCollabIdentity, usePresenceStore } from '../../store/usePresenceStore';
+import { useSettingsStore } from '../../store/useSettingsStore';
+import { useWorkbookStore, type SplitMode } from '../../store/useWorkbookStore';
+
+interface WorkbookTabBarProps {
+  theme: MindMapTheme;
+  onOpenCollab?: () => void;
+}
+
+export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCollab }) => {
+  const workbook = useWorkbookStore((s) => s.workbook);
+  const openWorkbookIds = useWorkbookStore((s) => s.openWorkbookIds);
+  const openWorkbooks = useWorkbookStore((s) => s.openWorkbooks);
+  const workbookList = useWorkbookStore((s) => s.workbookList);
+  const collabStatus = useWorkbookStore((s) => s.collabStatus);
+  const collabClientId = useWorkbookStore((s) => s.collabClientId);
+  const splitMode = useWorkbookStore((s) => s.splitMode);
+  const leftWorkbookId = useWorkbookStore((s) => s.leftWorkbookId);
+  const rightWorkbookId = useWorkbookStore((s) => s.rightWorkbookId);
+  const switchWorkbookTab = useWorkbookStore((s) => s.switchWorkbookTab);
+  const closeWorkbookTab = useWorkbookStore((s) => s.closeWorkbookTab);
+  const createNewWorkbook = useWorkbookStore((s) => s.createNewWorkbook);
+  const setSplitMode = useWorkbookStore((s) => s.setSplitMode);
+
+  const settings = useSettingsStore((s) => s.settings);
+  const wsConnected = usePresenceStore((s) => s.wsConnected);
+  const peersMap = usePresenceStore((s) => s.peers);
+  const selfIdentity = resolveLocalCollabIdentity(collabClientId, settings);
+  const sameWbRemotePeers = Object.values(peersMap).filter((p) => p.workbookId === workbook.id);
+  const totalLivePeers = Math.max(collabStatus.sameWorkbookPeers, sameWbRemotePeers.length + 1);
+  const anyConnected = wsConnected || collabStatus.connected;
+
+  const isDark = theme.isDark;
+
+  const barCls = isDark
+    ? 'border-slate-800 bg-slate-950/90 text-slate-300'
+    : 'border-slate-200/90 bg-slate-100/90 text-slate-700';
+
+  const getTabTitle = (id: string) =>
+    openWorkbooks[id]?.name ??
+    (workbook.id === id ? workbook.name : undefined) ??
+    workbookList.find((w) => w.id === id)?.name ??
+    '未命名心智圖';
+
+  return (
+    <div
+      data-workbook-tabbar
+      className={`z-30 flex h-9 shrink-0 items-center justify-between gap-2 border-b px-2.5 text-xs select-none ${barCls}`}
+    >
+      {/* Left: Open Workbook Tabs */}
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1">
+        {openWorkbookIds.map((id) => {
+          const isActive = workbook.id === id;
+          const isLeft = splitMode === 'workbook' && leftWorkbookId === id;
+          const isRight = splitMode === 'workbook' && rightWorkbookId === id;
+          const title = getTabTitle(id);
+
+          return (
+            <div
+              key={id}
+              data-workbook-tab={id}
+              role="button"
+              tabIndex={0}
+              onClick={() => void switchWorkbookTab(id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  void switchWorkbookTab(id);
+                }
+              }}
+              className={`group flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 transition ${
+                isActive
+                  ? isDark
+                    ? 'border-indigo-500/60 bg-slate-900 text-white shadow-xs'
+                    : 'border-indigo-400/60 bg-white text-indigo-700 shadow-xs'
+                  : isDark
+                    ? 'border-transparent bg-slate-900/40 text-slate-400 hover:bg-slate-800/80 hover:text-slate-200'
+                    : 'border-transparent bg-slate-200/50 text-slate-600 hover:bg-white/70 hover:text-slate-900'
+              }`}
+            >
+              <FileText className="h-3 w-3 shrink-0 opacity-70" />
+              <span className="truncate font-semibold">{title}</span>
+              {isLeft && (
+                <span
+                  className={`shrink-0 rounded px-1 py-0.2 text-[9px] font-bold ${
+                    isDark ? 'bg-indigo-500/25 text-indigo-300' : 'bg-indigo-100 text-indigo-700'
+                  }`}
+                >
+                  左
+                </span>
+              )}
+              {isRight && (
+                <span
+                  className={`shrink-0 rounded px-1 py-0.2 text-[9px] font-bold ${
+                    isDark ? 'bg-emerald-500/25 text-emerald-300' : 'bg-emerald-100 text-emerald-700'
+                  }`}
+                >
+                  右
+                </span>
+              )}
+              {openWorkbookIds.length > 1 && (
+                <button
+                  type="button"
+                  title="關閉此檔案分頁（關閉前自動存檔）"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void closeWorkbookTab(id);
+                  }}
+                  className="ml-0.5 rounded p-0.5 opacity-0 transition hover:bg-slate-500/20 group-hover:opacity-80 hover:!opacity-100"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+
+        <button
+          type="button"
+          data-new-workbook-tab
+          onClick={() => void createNewWorkbook()}
+          title="開啟新空白心智圖分頁"
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition ${
+            isDark ? 'hover:bg-slate-800 text-slate-400 hover:text-white' : 'hover:bg-white text-slate-500 hover:text-slate-900'
+          }`}
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Right: Realtime Presence & Collab Status Pill + Split View Controls */}
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onOpenCollab?.()}
+          data-collab-status-pill
+          data-collab-connected={anyConnected ? 'true' : 'false'}
+          data-collab-ws-connected={wsConnected ? 'true' : 'false'}
+          data-collab-peers={String(totalLivePeers)}
+          data-collab-revision={String(workbook.revision ?? 0)}
+          title={
+            anyConnected
+              ? `點擊設定協作暱稱／代表色與線上分享連結（${wsConnected ? 'WebSocket 即時已連線' : 'HTTP/SSE 協同'} · ${totalLivePeers} 人同檔 · Rev #${workbook.revision ?? 0}）`
+              : '點擊設定協作暱稱與查看內網／遠端分享指南'
+          }
+          className={`flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold transition hover:brightness-95 ${
+            !anyConnected
+              ? isDark
+                ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                : 'border-amber-300 bg-amber-50 text-amber-700'
+              : totalLivePeers > 1
+                ? isDark
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                  : 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                : isDark
+                  ? 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              anyConnected ? 'bg-emerald-500' : 'bg-amber-500'
+            }`}
+          />
+          <span className="flex -space-x-1">
+            <span
+              className="h-3 w-3 rounded-full border border-white/80"
+              style={{ backgroundColor: selfIdentity.color }}
+              title={`${selfIdentity.name}（您）`}
+            />
+            {sameWbRemotePeers.slice(0, 3).map((peer) => (
+              <span
+                key={peer.clientId}
+                className="h-3 w-3 rounded-full border border-white/80"
+                style={{ backgroundColor: peer.color }}
+                title={peer.name}
+              />
+            ))}
+          </span>
+          {anyConnected ? (
+            totalLivePeers > 1 ? (
+              <>
+                <Users className="h-3 w-3 shrink-0" />
+                <span>
+                  {totalLivePeers} 人協作 · Rev #{workbook.revision ?? 0}
+                </span>
+              </>
+            ) : (
+              <span>協作 · Rev #{workbook.revision ?? 0}</span>
+            )
+          ) : (
+            <span>本機離線</span>
+          )}
+        </button>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <span className="hidden text-[10px] font-semibold opacity-55 lg:inline">並排：</span>
+        <div
+          className={`flex items-center rounded-lg p-0.5 text-[11px] font-semibold ${
+            isDark ? 'bg-slate-900' : 'bg-slate-200/80'
+          }`}
+        >
+          {(
+            [
+              { id: 'off', label: '單格', title: '關閉並排檢視', icon: <Square className="h-3 w-3" /> },
+              {
+                id: 'workbook',
+                label: '雙檔並排',
+                title: '左右同時檢視與編輯兩份不同心智圖 (Alt+S)',
+                icon: <Columns2 className="h-3 w-3" />,
+              },
+              {
+                id: 'view',
+                label: '同檔雙視角',
+                title: '同一份檔案左右雙視角即時連動（如左心智圖／右樹狀表格）',
+                icon: <LayoutPanelLeft className="h-3 w-3" />,
+              },
+              {
+                id: 'note',
+                label: 'MD 備註',
+                title: '在右側 Split 分頁獨立開啟 Markdown 備註編輯與預覽 (Alt+N)',
+                icon: <StickyNote className="h-3 w-3" />,
+              },
+            ] as Array<{ id: SplitMode; label: string; title: string; icon: React.ReactNode }>
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              data-split-mode-btn={opt.id}
+              title={opt.title}
+              onClick={() => void setSplitMode(opt.id)}
+              className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 transition ${
+                splitMode === opt.id
+                  ? isDark
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'bg-white text-indigo-600 shadow-xs'
+                  : 'opacity-70 hover:opacity-100'
+              }`}
+            >
+              {opt.icon}
+              <span>{opt.label}</span>
+            </button>
+          ))}
+        </div>
+        </div>
+      </div>
+    </div>
+  );
+};

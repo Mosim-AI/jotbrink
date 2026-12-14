@@ -1,0 +1,32 @@
+name: Feature Request
+description: Suggest an improvement, MCP tool enhancement, or workflow idea
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We love hearing how you use Jotbrink! Please note that Jotbrink follows an **Open Source, Not Open Contribution** model (we welcome issues and ideas, and maintainers implement changes directly).
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem or workflow does this solve?
+      description: Describe the real-world visual thinking, collaboration, or AI-agent workflow.
+      placeholder: "e.g., When organizing research notes with Codex CLI via MCP..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision this working.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or workarounds considered
+      description: Optional context on current workarounds.

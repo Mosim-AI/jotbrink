@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GitHub Discussions (Questions, Show & Tell, Commercial Inquiries)
+    url: https://github.com/Mosim-AI/jotbrink/discussions
+    about: Ask questions, share workflows, or inquire about commercial licensing.
+  - name: Security Advisories (Private Vulnerability Reporting)
+    url: https://github.com/Mosim-AI/jotbrink/security/advisories/new
+    about: Privately report security vulnerabilities without opening a public issue.

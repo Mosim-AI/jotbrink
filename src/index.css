@@ -1,0 +1,245 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --mf-ui-surface: #ffffff;
+    --mf-ui-surface-glass: rgba(255, 255, 255, 0.94);
+    --mf-ui-accent: #4f46e5;
+    --mf-ui-accent-soft: rgba(99, 102, 241, 0.1);
+    --mf-ui-border: #e2e8f0;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+}
+
+/* Phase 15: Dynamic full-UI chrome surface utilities */
+.mf-surface {
+  background-color: var(--mf-ui-surface, #ffffff);
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.mf-surface-glass {
+  background-color: var(--mf-ui-surface-glass, rgba(255, 255, 255, 0.94));
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.6);
+}
+
+@keyframes pulse-subtle {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.animate-pulse-subtle {
+  animation: pulse-subtle 1.6s ease-in-out infinite;
+}
+
+/* TipTap WYSIWYG Markdown Note Editor Styles */
+.jotbrink-tiptap {
+  outline: none;
+  font-size: 14px;
+  line-height: 1.7;
+  word-break: break-word;
+}
+
+.jotbrink-tiptap p {
+  margin: 0.35rem 0;
+}
+
+.jotbrink-tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  opacity: 0.45;
+}
+
+.jotbrink-tiptap h1 {
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.35;
+  margin: 0.75rem 0 0.4rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.jotbrink-tiptap h2 {
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 0.65rem 0 0.3rem;
+}
+
+.jotbrink-tiptap h3 {
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 0.5rem 0 0.25rem;
+}
+
+.jotbrink-tiptap ul:not([data-type='taskList']) {
+  list-style-type: disc;
+  padding-left: 1.4rem;
+  margin: 0.4rem 0;
+}
+
+.jotbrink-tiptap ol {
+  list-style-type: decimal;
+  padding-left: 1.4rem;
+  margin: 0.4rem 0;
+}
+
+.jotbrink-tiptap li > p {
+  margin: 0.15rem 0;
+}
+
+.jotbrink-tiptap ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0;
+  margin: 0.45rem 0;
+}
+
+.jotbrink-tiptap ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+}
+
+.jotbrink-tiptap ul[data-type='taskList'] li > label {
+  flex: 0 0 auto;
+  margin-top: 0.22rem;
+  user-select: none;
+  cursor: pointer;
+}
+
+.jotbrink-tiptap ul[data-type='taskList'] li > label input[type='checkbox'] {
+  width: 0.95rem;
+  height: 0.95rem;
+  accent-color: var(--mf-ui-accent, #4f46e5);
+  cursor: pointer;
+}
+
+.jotbrink-tiptap ul[data-type='taskList'] li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.jotbrink-tiptap ul[data-type='taskList'] li[data-checked='true'] > div > p {
+  text-decoration: line-through;
+  opacity: 0.58;
+}
+
+.jotbrink-tiptap blockquote {
+  border-left: 3px solid var(--mf-ui-accent, #6366f1);
+  background: var(--mf-ui-accent-soft, rgba(99, 102, 241, 0.08));
+  padding: 0.35rem 0.75rem;
+  border-radius: 0 0.5rem 0.5rem 0;
+  margin: 0.5rem 0;
+}
+
+.jotbrink-tiptap code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85em;
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.3rem;
+  background: rgba(148, 163, 184, 0.2);
+}
+
+.jotbrink-tiptap pre {
+  background: #0f172a;
+  color: #f1f5f9;
+  border-radius: 0.65rem;
+  padding: 0.75rem 0.9rem;
+  margin: 0.55rem 0;
+  overflow-x: auto;
+}
+
+.jotbrink-tiptap pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-size: 0.82rem;
+}
+
+.jotbrink-tiptap a {
+  color: var(--mf-ui-accent, #6366f1);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.jotbrink-tiptap hr {
+  border: none;
+  border-top: 1px solid rgba(148, 163, 184, 0.3);
+  margin: 0.85rem 0;
+}
+
+.jotbrink-tiptap table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.6rem 0;
+  font-size: 0.85rem;
+  overflow: hidden;
+  border-radius: 0.5rem;
+}
+
+.jotbrink-tiptap th,
+.jotbrink-tiptap td {
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  padding: 0.35rem 0.6rem;
+  min-width: 60px;
+  vertical-align: top;
+}
+
+.jotbrink-tiptap th {
+  background: rgba(148, 163, 184, 0.14);
+  font-weight: 700;
+  text-align: left;
+}
+
+/* Phase 9: Hand-Drawn Sketch Style & KaTeX Math Titles */
+.mf-hand-drawn-node {
+  border-radius: 14px 18px 15px 17px / 17px 14px 18px 15px !important;
+  border-width: 2px !important;
+  font-family: 'Segoe Print', 'Comic Neue', 'Noto Sans TC', cursive, sans-serif;
+}
+
+.mf-latex-title .katex {
+  font-size: 1.02em;
+  line-height: 1.25;
+}
+
+.mf-latex-title .katex-display {
+  margin: 0.25rem 0;
+}

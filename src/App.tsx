@@ -1,0 +1,747 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { AgentPanel } from './components/Agent/AgentPanel';
+import type { MindMapCanvasHandle } from './components/Canvas/MindMapCanvas';
+import { VersionHistoryDrawer } from './components/History/VersionHistoryDrawer';
+import { InspectorPanel } from './components/Inspector/InspectorPanel';
+import { CollabModal } from './components/Modals/CollabModal';
+import { CommandPalette } from './components/Modals/CommandPalette';
+import { CustomThemeModal } from './components/Modals/CustomThemeModal';
+import { ExportModal } from './components/Modals/ExportModal';
+import { ImageLightboxModal } from './components/Modals/ImageLightboxModal';
+import { InsertLinkModal } from './components/Modals/InsertLinkModal';
+import { SettingsModal } from './components/Modals/SettingsModal';
+import { TemplatesModal } from './components/Modals/TemplatesModal';
+import { PitchModeOverlay } from './components/Pitch/PitchModeOverlay';
+import { FileDrawer } from './components/Sidebar/FileDrawer';
+import { OutlineSidebar } from './components/Sidebar/OutlineSidebar';
+import {
+  MobileThumbBar,
+  MobileTopBar,
+  type MobileDisplayMode,
+} from './components/Mobile/MobileChrome';
+import { MobileOutlinerView } from './components/Mobile/MobileOutlinerView';
+import { MobileTopicSheet } from './components/Mobile/MobileTopicSheet';
+import { NoteSplitPane } from './components/Split/NoteSplitPane';
+import { WorkspacePane } from './components/Split/WorkspacePane';
+import { SheetBar } from './components/Toolbar/SheetBar';
+import { TopToolbar } from './components/Toolbar/TopToolbar';
+import { WorkbookTabBar } from './components/Toolbar/WorkbookTabBar';
+import type { AgentTaskKind } from './core/agentPrompts';
+import { usePwaStore } from './core/pwaSupport';
+import { matchesShortcutEvent } from './core/shortcuts';
+import { getActiveSheet } from './core/treeOps';
+import { useViewportMode } from './core/useViewportMode';
+import { useMcpBridgeSync } from './store/useMcpBridgeSync';
+import { useRealtimeCollab } from './store/useRealtimeCollab';
+import { useSettingsStore } from './store/useSettingsStore';
+import { useResolvedTheme, useSyncDocumentUiChrome, useUiChromeTheme } from './store/useTheme';
+import { useWorkbookStore } from './store/useWorkbookStore';
+
+export const App: React.FC = () => {
+  const activeCanvasRef = useRef<MindMapCanvasHandle | null>(null);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+
+  const initApp = useWorkbookStore((s) => s.initApp);
+  const workbook = useWorkbookStore((s) => s.workbook);
+  const openWorkbooks = useWorkbookStore((s) => s.openWorkbooks);
+  const splitMode = useWorkbookStore((s) => s.splitMode);
+  const splitRatio = useWorkbookStore((s) => s.splitRatio);
+  const activePane = useWorkbookStore((s) => s.activePane);
+  const leftWorkbookId = useWorkbookStore((s) => s.leftWorkbookId);
+  const rightWorkbookId = useWorkbookStore((s) => s.rightWorkbookId);
+  const setSplitMode = useWorkbookStore((s) => s.setSplitMode);
+  const setSplitRatio = useWorkbookStore((s) => s.setSplitRatio);
+  const setActivePane = useWorkbookStore((s) => s.setActivePane);
+  const selectTopic = useWorkbookStore((s) => s.selectTopic);
+
+  const viewMode = useWorkbookStore((s) => s.viewMode);
+  const zenMode = useWorkbookStore((s) => s.zenMode);
+  const setZenMode = useWorkbookStore((s) => s.setZenMode);
+  const toggleZenMode = useWorkbookStore((s) => s.toggleZenMode);
+  const inspectorOpen = useWorkbookStore((s) => s.inspectorOpen);
+  const setInspectorOpen = useWorkbookStore((s) => s.setInspectorOpen);
+  const outlineSidebarOpen = useWorkbookStore((s) => s.outlineSidebarOpen);
+  const setOutlineSidebarOpen = useWorkbookStore((s) => s.setOutlineSidebarOpen);
+  const toggleOutlineSidebar = useWorkbookStore((s) => s.toggleOutlineSidebar);
+  const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
+  const addChild = useWorkbookStore((s) => s.addChild);
+  const addSibling = useWorkbookStore((s) => s.addSibling);
+  const startEditing = useWorkbookStore((s) => s.startEditing);
+  const setCommandPaletteOpen = useWorkbookStore((s) => s.setCommandPaletteOpen);
+  const lightboxImage = useWorkbookStore((s) => s.lightboxImage);
+  const setLightboxImage = useWorkbookStore((s) => s.setLightboxImage);
+  const toastMessage = useWorkbookStore((s) => s.toastMessage);
+
+  const viewport = useViewportMode();
+  const isOnline = usePwaStore((s) => s.isOnline);
+  const prevCompactRef = useRef<boolean | null>(null);
+
+  const { connected: bridgeConnected } = useMcpBridgeSync();
+  useRealtimeCollab();
+
+  const [mobileMode, setMobileMode] = useState<MobileDisplayMode>('mobile-outliner');
+  const [mobileTopicSheetId, setMobileTopicSheetId] = useState<string | null>(null);
+  const [mobileInlineEditingId, setMobileInlineEditingId] = useState<string | null>(null);
+  const [pitchOpen, setPitchOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentInitialTask, setAgentInitialTask] = useState<AgentTaskKind | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [collabOpen, setCollabOpen] = useState(false);
+  const [customThemeOpen, setCustomThemeOpen] = useState(false);
+  const [customThemeEditId, setCustomThemeEditId] = useState<string | null>(null);
+  const [insertLinkOpen, setInsertLinkOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [draggingDivider, setDraggingDivider] = useState(false);
+
+  const openCustomThemeStudio = (editThemeId: string | null = null) => {
+    setCustomThemeEditId(editThemeId);
+    setCustomThemeOpen(true);
+  };
+
+  useEffect(() => {
+    void initApp();
+  }, [initApp]);
+
+  // Phase 14: Sync native standalone App window titlebar & Alt+Tab title with active workbook name
+  useEffect(() => {
+    const wbName = workbook?.name?.trim();
+    document.title = wbName ? `${wbName} — Jotbrink` : 'Jotbrink — 智慧心智圖';
+  }, [workbook?.name]);
+
+  // Phase 12: Allow canvas ink toolbar / left Layers panel to launch AI Agent directly into a specific workflow
+  useEffect(() => {
+    const handleOpenAgentEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ task?: AgentTaskKind }>).detail;
+      setInspectorOpen(false);
+      setHistoryOpen(false);
+      if (detail?.task) setAgentInitialTask(detail.task);
+      setAgentOpen(true);
+    };
+    window.addEventListener('jotbrink:open-agent', handleOpenAgentEvent);
+    return () => window.removeEventListener('jotbrink:open-agent', handleOpenAgentEvent);
+  }, [setInspectorOpen]);
+
+  // Phase 13: Long-press topic on touch canvas opens thumb-friendly MobileTopicSheet
+  useEffect(() => {
+    const handleOpenTopicSheet = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ topicId?: string }>).detail;
+      const activeSheet = getActiveSheet(useWorkbookStore.getState().workbook);
+      setMobileTopicSheetId(detail?.topicId ?? activeSheet.rootTopicId);
+    };
+    window.addEventListener('jotbrink:open-topic-sheet', handleOpenTopicSheet);
+    return () => window.removeEventListener('jotbrink:open-topic-sheet', handleOpenTopicSheet);
+  }, []);
+
+  // Phase 13: Automatically collapse docked left sidebar on phone / unfolded foldable (< 1180px)
+  useEffect(() => {
+    if (prevCompactRef.current === null) {
+      prevCompactRef.current = viewport.isCompact;
+      if (viewport.isCompact) {
+        setOutlineSidebarOpen(false);
+      }
+      return;
+    }
+    if (prevCompactRef.current !== viewport.isCompact) {
+      prevCompactRef.current = viewport.isCompact;
+      if (viewport.isCompact) {
+        setOutlineSidebarOpen(false);
+      }
+    }
+  }, [viewport.isCompact, setOutlineSidebarOpen]);
+
+  // Flush pending auto-save on tab hide / close & smart conditional beforeunload guard
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        void useWorkbookStore.getState().flushPendingSave(true);
+      }
+    };
+
+    const handlePageHide = () => {
+      void useWorkbookStore.getState().flushPendingSave(true);
+    };
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      const st = useWorkbookStore.getState();
+      const hasUnsaved = st.hasPendingSave || st.saveStatus === 'saving';
+      const hasRunningAgent = st.activeAgentTasksCount > 0;
+      if (hasUnsaved) {
+        void st.flushPendingSave(true);
+      }
+      if (hasUnsaved || hasRunningAgent) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (inspectorOpen) {
+      setAgentOpen(false);
+      setHistoryOpen(false);
+    }
+  }, [inspectorOpen]);
+
+  // Periodic 5-minute auto-snapshot when workbook has changed
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const st = useWorkbookStore.getState();
+      if (!st.initialized) return;
+      void st.createSafetySnapshot('auto-interval', '定時自動安全備份', { silent: true });
+    }, 5 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const toggleAgentPanel = () => {
+    setAgentOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setInspectorOpen(false);
+        setHistoryOpen(false);
+      }
+      return next;
+    });
+  };
+
+  const toggleHistoryPanel = () => {
+    setHistoryOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setInspectorOpen(false);
+        setAgentOpen(false);
+      }
+      return next;
+    });
+  };
+
+  // Draggable Split View Divider Handler
+  const handleDividerMouseDown = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setDraggingDivider(true);
+    const onMove = (ev: MouseEvent) => {
+      const container = splitContainerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = (ev.clientX - rect.left) / rect.width;
+      setSplitRatio(ratio);
+    };
+    const onUp = () => {
+      setDraggingDivider(false);
+      window.removeEventListener('mousemove', onMove, true);
+      window.removeEventListener('mouseup', onUp, true);
+      window.removeEventListener('blur', onUp);
+    };
+    window.addEventListener('mousemove', onMove, true);
+    window.addEventListener('mouseup', onUp, true);
+    window.addEventListener('blur', onUp);
+  };
+
+  // Global app-level shortcuts (Phase 15: centralized e.code matcher + customKeybindings)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (document.documentElement.dataset.mfRecordingShortcut === 'true') return;
+      if (e.isComposing) return;
+
+      const target = e.target as HTMLElement | null;
+      const inEditable = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+      );
+      const kb = useSettingsStore.getState().settings.customKeybindings;
+
+      if (matchesShortcutEvent(e, 'app.commandPalette', kb)) {
+        e.preventDefault();
+        setCommandPaletteOpen(!useWorkbookStore.getState().commandPaletteOpen);
+        return;
+      }
+
+      if (e.key === 'Escape' && useWorkbookStore.getState().zenMode && !inEditable) {
+        setZenMode(false);
+        return;
+      }
+
+      // Guard bare/single-key custom global shortcuts while typing inside form inputs
+      if (inEditable && !e.ctrlKey && !e.metaKey && !e.altKey && !/^F([1-9]|1[0-2])$/.test(e.key)) {
+        return;
+      }
+
+      if (matchesShortcutEvent(e, 'app.togglePitch', kb)) {
+        e.preventDefault();
+        setPitchOpen((v) => !v);
+        return;
+      }
+      if (matchesShortcutEvent(e, 'app.drillDown', kb, { allowExtraShift: true })) {
+        e.preventDefault();
+        const st = useWorkbookStore.getState();
+        const activeSheet = getActiveSheet(st.workbook);
+        if (e.shiftKey) {
+          st.exitDrillDown();
+        } else if (
+          st.focusedTopicId &&
+          (!st.selectedTopicId || st.selectedTopicId === st.focusedTopicId)
+        ) {
+          st.exitDrillDown();
+        } else if (st.selectedTopicId && st.selectedTopicId !== activeSheet.rootTopicId) {
+          st.drillDownTopic(st.selectedTopicId);
+        } else {
+          st.showToast('請先點選一個分支節點，再聚焦該分支');
+        }
+        return;
+      }
+      if (matchesShortcutEvent(e, 'app.toggleZen', kb)) {
+        e.preventDefault();
+        toggleZenMode();
+        return;
+      }
+      if (matchesShortcutEvent(e, 'app.toggleHistory', kb)) {
+        e.preventDefault();
+        toggleHistoryPanel();
+        return;
+      }
+      if (matchesShortcutEvent(e, 'app.toggleAgent', kb)) {
+        e.preventDefault();
+        toggleAgentPanel();
+        return;
+      }
+      if (matchesShortcutEvent(e, 'app.toggleSplitWorkbook', kb)) {
+        e.preventDefault();
+        const st = useWorkbookStore.getState();
+        void st.setSplitMode(st.splitMode === 'workbook' ? 'off' : 'workbook');
+        return;
+      }
+      if (matchesShortcutEvent(e, 'app.toggleOutline', kb)) {
+        e.preventDefault();
+        toggleOutlineSidebar();
+        return;
+      }
+      if (matchesShortcutEvent(e, 'app.toggleSplitNote', kb)) {
+        e.preventDefault();
+        const st = useWorkbookStore.getState();
+        if (st.splitMode === 'note') {
+          void st.setSplitMode('off');
+        } else {
+          st.openNoteInSplit(undefined, false);
+        }
+        return;
+      }
+      if (matchesShortcutEvent(e, 'view.expandAll', kb)) {
+        e.preventDefault();
+        useWorkbookStore.getState().expandAllTopicsAction();
+        return;
+      }
+      if (matchesShortcutEvent(e, 'view.collapseAll', kb)) {
+        e.preventDefault();
+        useWorkbookStore.getState().collapseAllTopicsAction();
+        return;
+      }
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || ['1', '2', '3'].includes(e.key))
+      ) {
+        e.preventDefault();
+        const depth = e.code?.startsWith('Digit') ? Number(e.code.slice(5)) : Number(e.key);
+        useWorkbookStore.getState().expandToDepthAction(depth);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setCommandPaletteOpen, toggleZenMode, setZenMode, toggleOutlineSidebar]);
+
+  const sheet = getActiveSheet(workbook);
+  const canvasTheme = useResolvedTheme(sheet.themeId);
+  const theme = useUiChromeTheme(sheet.themeId);
+  useSyncDocumentUiChrome(theme);
+  const isCanvasView = viewMode === 'canvas' && sheet.structure !== 'tree-table';
+  const isSplitActive = !zenMode && !viewport.isPhone && splitMode !== 'off';
+  const resolvedMobileTargetId =
+    selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : sheet.rootTopicId;
+
+  const requestEditTopicResponsive = (topicId: string) => {
+    if (viewport.isPhone && mobileMode === 'mobile-outliner') {
+      setMobileInlineEditingId(topicId);
+    } else {
+      startEditing(topicId);
+    }
+  };
+
+  const leftWorkbook =
+    splitMode === 'workbook'
+      ? openWorkbooks[leftWorkbookId] ?? workbook
+      : workbook;
+  const rightWorkbook =
+    splitMode === 'workbook'
+      ? rightWorkbookId
+        ? openWorkbooks[rightWorkbookId] ?? null
+        : null
+      : workbook;
+
+  const isLeftActive =
+    splitMode === 'workbook' ? activePane === 'left' : splitMode !== 'note' || activePane === 'left';
+
+  return (
+    <div
+      data-viewport-profile={viewport.profile}
+      className="flex h-[100dvh] w-screen flex-col overflow-hidden"
+    >
+      {/* Top Bar: Mobile Single-Hand Header (< 768px) vs Desktop / Foldable Toolbar (>= 768px) */}
+      {!zenMode &&
+        (viewport.isPhone ? (
+          <MobileTopBar
+            theme={theme}
+            mobileMode={mobileMode}
+            onChangeMobileMode={setMobileMode}
+            onOpenFiles={() => setFilesOpen(true)}
+            onOpenAgent={toggleAgentPanel}
+            onOpenCollab={() => setCollabOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        ) : (
+          <>
+            <TopToolbar
+              agentOpen={agentOpen}
+              onToggleAgent={toggleAgentPanel}
+              historyOpen={historyOpen}
+              onToggleHistory={toggleHistoryPanel}
+              onStartPitch={() => setPitchOpen(true)}
+              onOpenFiles={() => setFilesOpen(true)}
+              onOpenTemplates={() => setTemplatesOpen(true)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenCustomTheme={openCustomThemeStudio}
+              onOpenInsertLink={() => setInsertLinkOpen(true)}
+              onOpenExport={() => setExportOpen(true)}
+            />
+            <WorkbookTabBar theme={theme} onOpenCollab={() => setCollabOpen(true)} />
+          </>
+        ))}
+
+      {/* Subtle Offline Indicator Strip (PWA Offline Cache Active) */}
+      {!isOnline && !viewport.isPhone && (
+        <div
+          data-offline-banner
+          className="flex shrink-0 items-center justify-center gap-2 bg-amber-500/15 px-3 py-1 text-[11px] font-semibold text-amber-600 dark:text-amber-300"
+        >
+          <span>📡 目前處於離線模式 — 所有編輯會暫存於本機 PWA 快取，恢復連線後自動同步</span>
+        </div>
+      )}
+
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Left Outline / Layers / Tags Sidebar: Docked on Desktop (>= 1180px), Overlay Drawer on Foldable/Tablet */}
+        {!zenMode &&
+          !viewport.isPhone &&
+          viewMode !== 'outliner' &&
+          (viewport.isCompact ? (
+            outlineSidebarOpen && (
+              <div
+                onClick={() => setOutlineSidebarOpen(false)}
+                className="fixed inset-0 z-40 flex bg-slate-950/40 backdrop-blur-[1px]"
+              >
+                <div onClick={(e) => e.stopPropagation()} className="h-full shadow-2xl">
+                  <OutlineSidebar theme={theme} />
+                </div>
+              </div>
+            )
+          ) : (
+            <OutlineSidebar theme={theme} />
+          ))}
+
+        {/* Main Workspace: Phone Mobile Outliner vs Touch Canvas / Desktop Split Workspace */}
+        {viewport.isPhone && mobileMode === 'mobile-outliner' ? (
+          <MobileOutlinerView
+            theme={theme}
+            editingTopicId={mobileInlineEditingId}
+            onStartEdit={(id) => setMobileInlineEditingId(id)}
+            onStopEdit={() => setMobileInlineEditingId(null)}
+            onOpenTopicSheet={(id) => setMobileTopicSheetId(id)}
+          />
+        ) : (
+          <div
+            ref={splitContainerRef}
+            className={`relative flex min-h-0 min-w-0 flex-1 overflow-hidden ${
+              draggingDivider ? 'select-none' : ''
+            }`}
+          >
+            {/* Stable Left Pane (stays mounted whether single or split, active or inactive!) */}
+            <div
+              style={isSplitActive ? { width: `${splitRatio * 100}%` } : undefined}
+              className={`flex h-full overflow-hidden ${
+                isSplitActive ? 'min-w-[260px] shrink-0' : 'min-w-0 flex-1'
+              }`}
+            >
+              <WorkspacePane
+                key="pane-left"
+                pane="left"
+                workbook={leftWorkbook}
+                isActivePane={isLeftActive}
+                splitMode={viewport.isPhone ? 'off' : splitMode}
+                externalCanvasRef={activeCanvasRef}
+                onActivate={(tid) => void setActivePane('left', tid)}
+                onCloseSplit={() => void setSplitMode('off')}
+              />
+            </div>
+
+            {isSplitActive && (
+              <>
+                {/* Draggable Split Resize Divider */}
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  data-split-divider
+                  onMouseDown={handleDividerMouseDown}
+                  onDoubleClick={() => setSplitRatio(0.5)}
+                  title="左右拖曳調整並排比例（雙擊重設為 50/50）"
+                  className={`group relative z-20 flex w-1.5 shrink-0 cursor-col-resize items-center justify-center transition ${
+                    draggingDivider
+                      ? 'bg-indigo-500'
+                      : theme.isDark
+                        ? 'bg-slate-800 hover:bg-indigo-500/70'
+                        : 'bg-slate-200 hover:bg-indigo-500/60'
+                  }`}
+                >
+                  <div className="h-8 w-0.5 rounded-full bg-slate-400/60 group-hover:bg-white" />
+                </div>
+
+                {/* Stable Right Pane */}
+                <div className="flex h-full min-w-[260px] flex-1 overflow-hidden">
+                  {splitMode === 'note' ? (
+                    <NoteSplitPane
+                      theme={theme}
+                      isActive={activePane === 'right'}
+                      onActivate={() => void setActivePane('right')}
+                      onClose={() => void setSplitMode('off')}
+                    />
+                  ) : (
+                    <WorkspacePane
+                      key="pane-right"
+                      pane="right"
+                      workbook={rightWorkbook}
+                      isActivePane={splitMode === 'workbook' && activePane === 'right'}
+                      splitMode={splitMode}
+                      isSecondaryView={splitMode === 'view'}
+                      externalCanvasRef={activeCanvasRef}
+                      onActivate={(tid) => {
+                        if (splitMode === 'view') {
+                          if (tid) selectTopic(tid);
+                        } else {
+                          void setActivePane('right', tid);
+                        }
+                      }}
+                      onCloseSplit={() => void setSplitMode('off')}
+                    />
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Subtle Floating Toast */}
+        {toastMessage && (
+          <div className="pointer-events-none fixed left-1/2 top-20 z-50 max-w-[92vw] -translate-x-1/2 rounded-full bg-slate-900/90 px-4 py-2 text-center text-xs font-medium text-white shadow-xl backdrop-blur-md">
+            {toastMessage}
+          </div>
+        )}
+
+        {/* Right Side Panels: Docked on Desktop (>= 1180px), Overlay Drawers on Phone / Foldable */}
+        {!zenMode &&
+          (viewport.isCompact ? (
+            <>
+              {inspectorOpen && (
+                <div
+                  onClick={() => setInspectorOpen(false)}
+                  className="fixed inset-0 z-40 flex justify-end bg-slate-950/40 backdrop-blur-[1px]"
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="h-full max-w-[92vw] shadow-2xl"
+                  >
+                    <InspectorPanel onOpenCustomTheme={openCustomThemeStudio} />
+                  </div>
+                </div>
+              )}
+              {agentOpen && (
+                <div
+                  onClick={() => setAgentOpen(false)}
+                  className="fixed inset-0 z-40 flex justify-end bg-slate-950/40 backdrop-blur-[1px]"
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="h-full max-w-[94vw] shadow-2xl"
+                  >
+                    <AgentPanel
+                      open={agentOpen}
+                      bridgeConnected={bridgeConnected}
+                      initialTask={agentInitialTask}
+                      onConsumeInitialTask={() => setAgentInitialTask(null)}
+                      onClose={() => setAgentOpen(false)}
+                    />
+                  </div>
+                </div>
+              )}
+              {historyOpen && (
+                <div
+                  onClick={() => setHistoryOpen(false)}
+                  className="fixed inset-0 z-40 flex justify-end bg-slate-950/40 backdrop-blur-[1px]"
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="h-full max-w-[92vw] shadow-2xl"
+                  >
+                    <VersionHistoryDrawer
+                      open={historyOpen}
+                      theme={theme}
+                      onClose={() => setHistoryOpen(false)}
+                    />
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <InspectorPanel onOpenCustomTheme={openCustomThemeStudio} />
+
+              <AgentPanel
+                open={agentOpen}
+                bridgeConnected={bridgeConnected}
+                initialTask={agentInitialTask}
+                onConsumeInitialTask={() => setAgentInitialTask(null)}
+                onClose={() => setAgentOpen(false)}
+              />
+
+              <VersionHistoryDrawer
+                open={historyOpen}
+                theme={theme}
+                onClose={() => setHistoryOpen(false)}
+              />
+            </>
+          ))}
+      </div>
+
+      {/* Bottom Bar: Mobile Thumb Quick Bar (< 768px) vs Sheet Bar (>= 768px) */}
+      {!zenMode &&
+        (viewport.isPhone ? (
+          <MobileThumbBar
+            theme={theme}
+            onAddChildAndEdit={() => {
+              const created = addChild(resolvedMobileTargetId, false);
+              if (created) requestEditTopicResponsive(created);
+            }}
+            onAddSiblingAndEdit={() => {
+              const created = addSibling(resolvedMobileTargetId, 'after', false);
+              if (created) requestEditTopicResponsive(created);
+            }}
+            onOpenInsertLink={() => setInsertLinkOpen(true)}
+            onOpenTopicSheet={() => setMobileTopicSheetId(resolvedMobileTargetId)}
+          />
+        ) : (
+          <SheetBar theme={theme} />
+        ))}
+
+      {/* Phase 13: Long-Press / Thumb Action Bottom Sheet (Works on Phone & Foldable!) */}
+      <MobileTopicSheet
+        open={Boolean(mobileTopicSheetId)}
+        topicId={mobileTopicSheetId}
+        theme={theme}
+        onClose={() => setMobileTopicSheetId(null)}
+        onRequestEditTitle={requestEditTopicResponsive}
+        onOpenInsertLink={() => setInsertLinkOpen(true)}
+        onOpenInspector={() => setInspectorOpen(true)}
+      />
+
+      <PitchModeOverlay
+        open={pitchOpen}
+        sheet={sheet}
+        theme={canvasTheme}
+        onClose={() => setPitchOpen(false)}
+      />
+
+      <FileDrawer
+        open={filesOpen}
+        theme={theme}
+        onOpenTemplates={() => setTemplatesOpen(true)}
+        onClose={() => setFilesOpen(false)}
+      />
+
+      <TemplatesModal
+        open={templatesOpen}
+        theme={theme}
+        onClose={() => setTemplatesOpen(false)}
+      />
+
+      <CommandPalette
+        theme={theme}
+        onStartPitch={() => setPitchOpen(true)}
+        onOpenAgent={() => {
+          setInspectorOpen(false);
+          setHistoryOpen(false);
+          setAgentOpen(true);
+        }}
+        onOpenHistory={() => {
+          setInspectorOpen(false);
+          setAgentOpen(false);
+          setHistoryOpen(true);
+        }}
+        onOpenTemplates={() => setTemplatesOpen(true)}
+        onOpenExport={() => setExportOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenCustomTheme={() => openCustomThemeStudio(null)}
+        onOpenCollab={() => setCollabOpen(true)}
+        onOpenInsertLink={() => setInsertLinkOpen(true)}
+      />
+
+      <CollabModal open={collabOpen} theme={theme} onClose={() => setCollabOpen(false)} />
+
+      <SettingsModal
+        open={settingsOpen}
+        theme={theme}
+        onOpenCustomTheme={() => {
+          setSettingsOpen(false);
+          openCustomThemeStudio(null);
+        }}
+        onClose={() => setSettingsOpen(false)}
+      />
+
+      <CustomThemeModal
+        open={customThemeOpen}
+        theme={theme}
+        initialEditThemeId={customThemeEditId}
+        onClose={() => setCustomThemeOpen(false)}
+      />
+
+      <InsertLinkModal
+        open={insertLinkOpen}
+        theme={theme}
+        onClose={() => setInsertLinkOpen(false)}
+      />
+
+      <ExportModal
+        open={exportOpen}
+        theme={canvasTheme}
+        getLayout={() => (isCanvasView ? activeCanvasRef.current?.getLayout() ?? null : null)}
+        onClose={() => setExportOpen(false)}
+      />
+
+      <ImageLightboxModal image={lightboxImage} onClose={() => setLightboxImage(null)} />
+    </div>
+  );
+};
+
+export default App;

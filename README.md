@@ -1,0 +1,155 @@
+# Jotbrink
+
+**Local-First Visual Thinking, Real-Time Ink Collaboration & 15-Tool MCP v1.0 Workstation for AI Coding Agents**
+
+**English** | [繁體中文](README.zh-TW.md)
+
+[![CI](https://github.com/Mosim-AI/jotbrink/actions/workflows/ci.yml/badge.svg)](https://github.com/Mosim-AI/jotbrink/actions/workflows/ci.yml)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![Commercial License](https://img.shields.io/badge/Commercial%20License-Available-indigo.svg)](COMMERCIAL-LICENSE.md)
+[![Node.js 20+](https://img.shields.io/badge/Node.js-20%2B-339933.svg)](https://nodejs.org/)
+[![MCP v1.0](https://img.shields.io/badge/MCP%20v1.0-15%20Tools-7C3AED.svg)](docs/agent-mcp-guide.md)
+
+---
+
+**Jotbrink** (by **Mosim-AI**) is a local-first mind mapping and visual thinking studio engineered for developers, researchers, and AI-assisted teams. Every workbook, version snapshot, theme, and shortcut lives as plain JSON on your own disk (`~/.jotbrink/`), while a built-in **15-tool Model Context Protocol (MCP v1.0)** server lets **Codex CLI, OpenCode, Claude Code, Gemini CLI**, and any MCP-compatible agent read, annotate, reorganize, and synthesize your visual maps in real time.
+
+> **Visual Preview**: *Screenshots and an interactive workflow demo GIF (canvas + ink annotations → MCP AI synthesis) will be added upon the public `v1.2.0` release.*
+
+---
+
+## Why Jotbrink?
+
+- **True Local-First Ownership**: Zero mandatory accounts, zero cloud lock-in. Workbooks (`.jotbrink.json`), settings, version history snapshots, and image exports live outside the repo in `~/.jotbrink/`.
+- **AI-Native via MCP v1.0 (15 Full-Stack Tools)**: Instead of copying and pasting outlines manually, let Codex, Claude Code, or OpenCode inspect your map, search tasks/tags, attach links, reorganize branches, draw annotation boxes, or synthesize a brand-new map from your canvas + hand-drawn ink strokes.
+- **Spatial Ink-to-Structure Multimodal Workflow**: Sketch circles and arrows directly on top of your mind map in PureRef-style ink layers—Jotbrink computes geometric enclosures and directional arrows against node bounding boxes so multimodal agents understand *which nodes you circled* and *where your arrows point*.
+- **Conflict-Free Multi-Window & Multi-Agent Sync**: Server-authoritative FIFO queues, optimistic revision tracking, node-level 3-way merge, and automatic `pre-mcp` disk snapshots guarantee safe concurrent editing across browser windows, mobile devices, and external AI agents.
+
+---
+
+## Key Features
+
+### Visual Thinking & Structured Layouts
+- **Multiple Structures**: Mind Map, Right/Left Logic Charts (curved or rounded elbow connectors with per-branch side flip), Tree Chart, Tree Table, and Outline view.
+- **Rich Visual Elements**: Floating topics, snap-to-grid positioning, cross-branch relationships, module boundaries, branch summaries, callout bubbles, priority/symbol markers, `#labels`, and task rollups.
+- **Dual-Pane Productivity**: Side-by-side Dual-File Split (`Alt+S`), TipTap WYSIWYG Markdown Split Notes (`Alt+N`), Version History Drawer with pinned milestones (`Alt+H`), Zen Mode (`Alt+Z`), Pitch Presentation Mode (`F5`), and Branch Drill-Down (`F6`).
+- **Smart Clipboard & Embedded Media**: Paste URLs (YouTube, Bilibili, web pages, and **X / Twitter** public posts) to auto-fetch metadata, thumbnails, and offline-cached tweet cards; paste multi-level Markdown lists directly into subtrees.
+
+### AI Agents & MCP v1.0
+- **Local CLI Auto-Discovery**: One-click scan detects installed local coding agents (`Codex CLI`, `OpenCode CLI`, `Claude Code CLI`, `Gemini CLI`, `Hermes`, `Kimi`, `Grok`, etc.) with verified non-interactive flags.
+- **15-Tool MCP Server (`server/mcpServer.ts`)**: Full read/write, search, batch update, reorganization, workbook-wide label governance, visual annotations, theme palette generation, ink layer control, and multimodal SVG/PNG canvas snapshots.
+- **HTTP & GUI Fallbacks**: Supports any OpenAI-compatible API endpoint plus one-click structured Markdown handoff for GUI-only AI apps.
+
+### Collaboration, Cross-Platform & Customization
+- **Real-Time WebSocket Collaboration**: Live multi-user cursors, per-node editing locks, and synchronized world-coordinate ink layers over LAN, Tailscale, or Cloudflare Quick Tunnel.
+- **Theme & Shortcut Personalization**: WCAG contrast-protected custom theme generator (supports HEX lists & Coolors URLs) with full UI chrome color sync, plus 35 customizable cross-platform keyboard shortcuts (`e.code` physical key mapping).
+- **Interoperability**: Bidirectional `.xmind` ZIP import/export (including legacy XMind 8 XML), OPML 2.0, Markdown, JSON, Vector SVG, 2x/3x PNG, and Print-to-PDF.
+- **Desktop & Mobile Ready**: Windows silent desktop launcher (`Jotbrink.vbs` + native Chromium `--app=` window + multi-res `.ico`), macOS/Linux one-click launcher (`start-jotbrink.command`), installable Mobile/Foldable PWA with adaptive outliner/canvas views, and Docker Compose self-hosting.
+
+---
+
+## Quickstart (30 Seconds)
+
+Requires **Node.js 20+**.
+
+```bash
+git clone https://github.com/Mosim-AI/jotbrink.git
+cd jotbrink
+npm install
+npm run build
+npm start
+```
+
+Open **[http://127.0.0.1:4173](http://127.0.0.1:4173)** in your browser.
+
+### Platform Launchers
+
+| Platform | Command / File | Notes |
+| :--- | :--- | :--- |
+| **Windows (Silent App)** | `Jotbrink.vbs` or `install-desktop-shortcut.bat` | Zero console window, standalone Chromium `--app=` window, Desktop & Start Menu shortcuts. Stop anytime with `stop-jotbrink.bat`. |
+| **Windows (LAN / Mobile)** | `Jotbrink-LAN.vbs` or `start-jotbrink.bat --lan` | Binds `0.0.0.0:4173` for Wi-Fi / Tailscale mobile collaboration. |
+| **macOS / Linux** | `./start-jotbrink.command` (add `--lan` for LAN) | Auto-installs/builds on first run and opens browser (`chmod +x start-jotbrink.command`). |
+| **Docker (24/7 Self-Host)** | `cd deploy && docker compose up -d --build` | Persists data to `./deploy/jotbrink-data/`. See [`deploy/MOBILE-REMOTE-GUIDE.md`](deploy/MOBILE-REMOTE-GUIDE.md). |
+| **Development Mode** | `npm run dev` | Hot-reloading Vite dev server with full local API & WebSocket hub on port `5173`. |
+
+---
+
+## Connect Your AI Agent via MCP v1.0
+
+1. Start Jotbrink (`npm start` on port `4173`, or `npm run dev` on port `5173`).
+2. Add the following to your MCP client configuration (**Codex, Claude Code, OpenCode, Antigravity**, etc.), or copy the auto-populated snippet directly from Jotbrink's **AI Agent → MCP** tab:
+
+```json
+{
+  "mcpServers": {
+    "jotbrink": {
+      "command": "npx",
+      "args": ["tsx", "/absolute/path/to/jotbrink/server/mcpServer.ts"],
+      "env": {
+        "JOTBRINK_URL": "http://127.0.0.1:4173"
+      }
+    }
+  }
+}
+```
+
+### Included MCP Tools (15)
+
+| Category | Tools |
+| :--- | :--- |
+| **Workbooks & Search** | `jotbrink_list_open_workbooks`, `jotbrink_get_active_map`, `jotbrink_search_workbook`, `jotbrink_create_workbook`, `jotbrink_create_sheet` |
+| **Structure & Content** | `jotbrink_add_branches`, `jotbrink_add_links`, `jotbrink_update_topic`, `jotbrink_organize_topics` |
+| **Labels & Annotations** | `jotbrink_manage_labels`, `jotbrink_manage_annotations` |
+| **View & Theming** | `jotbrink_switch_view`, `jotbrink_apply_theme_palette` |
+| **Multimodal & Ink** | `jotbrink_export_canvas_snapshot`, `jotbrink_manage_ink_layers` |
+
+See the complete **[AI Agent & MCP v1.0 Guide](docs/agent-mcp-guide.md)** for workflows, prompts, and CLI auto-discovery details.
+
+---
+
+## Data Storage & Legacy Compatibility
+
+Jotbrink keeps your personal data strictly separated from source code under **`~/.jotbrink/`** (override anytime with `JOTBRINK_CONFIG_DIR`):
+
+- `workbooks/` — Mind map files (`.jotbrink.json`, also reads legacy `.mindflow.json`)
+- `settings.json` — Custom themes, 35 keybindings, agent profiles, and preferences
+- `history/` — Automatic `pre-mcp` / interval snapshots and pinned manual milestones
+- `exports/` — Canvas + ink PNG/SVG snapshots saved for multimodal AI inspection
+
+> **Upgrading from an earlier local `~/.mindflow/` install?** On first startup, Jotbrink automatically and **non-destructively copies** your `workbooks/`, `settings.json`, `history/`, and `exports/` into `~/.jotbrink/` without modifying or deleting `~/.mindflow/`. Existing `MINDFLOW_CONFIG_DIR`, `MINDFLOW_URL`, and `mindflow_*` MCP tool names also remain supported at runtime.
+
+---
+
+## Testing & Verification
+
+```bash
+npm test        # Runs 28 Vitest suites (121 unit & integration tests)
+npm run build   # Runs TypeScript check (tsc --noEmit) + Vite production build
+```
+
+---
+
+## Tech Stack
+
+- **Frontend**: React 19, TypeScript 5.7, Vite 6, Tailwind CSS v4, Zustand 5, Immer, TipTap 3, KaTeX, JSZip, IndexedDB (`idb`)
+- **Local Server & MCP**: Node.js 20+ native HTTP server, `ws` WebSocket collaboration hub, stdio JSON-RPC 2.0 MCP v1.0 server (`tsx`)
+- **Testing**: Vitest 3
+
+---
+
+## Licensing & Contribution Policy
+
+**Copyright (C) 2026 C.J. Yen (Mosim-AI).**
+
+- **Open Source License**: Licensed under the **[GNU Affero General Public License v3.0 (`AGPL-3.0-only`)](LICENSE)**.
+- **Commercial Dual License**: Need to embed Jotbrink in a proprietary product, deploy a closed-source SaaS modification, or license upcoming **Jotbrink Studio** commercial features? See **[COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)**.
+- **Open Source, Not Open Contribution**: Bug reports, feature requests, and workflow discussions are warmly welcomed in Issues and Discussions; external code pull requests are not merged to maintain single-copyright dual licensing (no CLA needed). See **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+
+---
+
+## Documentation Index
+
+- **[繁體中文完整指南](README.zh-TW.md)** — Installation, LAN/Tailscale sync, background service guide, and troubleshooting
+- **[AI Agent & MCP v1.0 Guide](docs/agent-mcp-guide.md)** ([繁體中文](docs/agent-mcp-guide.zh-TW.md))
+- **[Mobile / Foldable PWA & Docker Self-Hosting Guide](deploy/MOBILE-REMOTE-GUIDE.md)**
+- **[Changelog](CHANGELOG.md)** · **[Public Roadmap](ROADMAP.md)** · **[Security Policy](SECURITY.md)** · **[Code of Conduct](CODE_OF_CONDUCT.md)**

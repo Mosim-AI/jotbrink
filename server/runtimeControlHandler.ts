@@ -1,0 +1,172 @@
+import fs from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
+import { resolveDataBaseDir } from './dataPaths.ts';
+
+export interface RuntimeServerMeta {
+  app: 'jotbrink';
+  version: string;
+  mode: 'standalone' | 'dev';
+  pid: number;
+  host: string;
+  port: number;
+  lanMode: boolean;
+  url: string;
+  startedAt: number;
+  projectRoot: string;
+  logPath: string;
+}
+
+export interface RuntimeControlOptions {
+  getMeta: () => RuntimeServerMeta;
+  onShutdown?: () => Promise<void> | void;
+}
+
+export function getDefaultRuntimeDir(): string {
+  return resolveDataBaseDir();
+}
+
+export function getDefaultPidFilePath(): string {
+  return path.join(getDefaultRuntimeDir(), 'server.pid.json');
+}
+
+export function getDefaultLogFilePath(): string {
+  return path.join(getDefaultRuntimeDir(), 'logs', 'server.log');
+}
+
+export function isLoopbackRemoteAddress(addr?: string | null): boolean {
+  if (!addr) return false;
+  const normalized = addr.trim().toLowerCase();
+  return (
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '::ffff:127.0.0.1' ||
+    normalized === 'localhost'
+  );
+}
+
+export async function writeRuntimePidFile(
+  meta: RuntimeServerMeta,
+  pidFilePath: string = getDefaultPidFilePath()
+): Promise<void> {
+  await fs.mkdir(path.dirname(pidFilePath), { recursive: true });
+  await fs.writeFile(pidFilePath, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+}
+
+export async function readRuntimePidFile(
+  pidFilePath: string = getDefaultPidFilePath()
+): Promise<RuntimeServerMeta | null> {
+  try {
+    const raw = await fs.readFile(pidFilePath, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<RuntimeServerMeta>;
+    if (parsed.app !== 'jotbrink' || typeof parsed.pid !== 'number') {
+      return null;
+    }
+    return parsed as RuntimeServerMeta;
+  } catch {
+    return null;
+  }
+}
+
+export async function removeRuntimePidFileIfOwned(
+  pid: number,
+  pidFilePath: string = getDefaultPidFilePath()
+): Promise<boolean> {
+  try {
+    const current = await readRuntimePidFile(pidFilePath);
+    if (!current || current.pid !== pid) {
+      return false;
+    }
+    await fs.unlink(pidFilePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function createRuntimeControlHandler(options: RuntimeControlOptions) {
+  let shuttingDown = false;
+
+  return async function handleRuntimeControlHttp(
+    req: IncomingMessage,
+    res: ServerResponse
+  ): Promise<boolean> {
+    const rawUrl = req.url ?? '/';
+    const parsedUrl = new URL(rawUrl, 'http://localhost');
+    const pathname = parsedUrl.pathname;
+
+    if (!pathname.startsWith('/api/runtime/')) {
+      return false;
+    }
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (pathname === '/api/runtime/status' && req.method === 'GET') {
+      const meta = options.getMeta();
+      res.statusCode = 200;
+      res.end(
+        JSON.stringify({
+          ok: true,
+          ...meta,
+          uptimeMs: Math.max(0, Date.now() - meta.startedAt),
+          canShutdown: Boolean(options.onShutdown),
+          shuttingDown,
+        })
+      );
+      return true;
+    }
+
+    if (pathname === '/api/runtime/shutdown' && req.method === 'POST') {
+      const remoteAddress = req.socket?.remoteAddress ?? null;
+      if (!isLoopbackRemoteAddress(remoteAddress)) {
+        res.statusCode = 403;
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: '只允許本機端（127.0.0.1 / ::1）呼叫關閉背景服務',
+          })
+        );
+        return true;
+      }
+
+      if (!options.onShutdown) {
+        res.statusCode = 400;
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: '目前為開發模式（Vite），請於終端機手動關閉服務',
+          })
+        );
+        return true;
+      }
+
+      const meta = options.getMeta();
+      const alreadyStopping = shuttingDown;
+      shuttingDown = true;
+
+      res.statusCode = 200;
+      res.end(
+        JSON.stringify({
+          ok: true,
+          stopping: true,
+          alreadyStopping,
+          pid: meta.pid,
+        })
+      );
+
+      if (!alreadyStopping) {
+        setTimeout(() => {
+          void Promise.resolve(options.onShutdown?.()).catch(() => {
+            process.exit(0);
+          });
+        }, 60);
+      }
+      return true;
+    }
+
+    res.statusCode = 404;
+    res.end(JSON.stringify({ ok: false, error: 'Runtime route not found' }));
+    return true;
+  };
+}

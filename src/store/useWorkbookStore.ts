@@ -1,0 +1,3901 @@
+import { produce } from 'immer';
+import { nanoid } from 'nanoid';
+import { create } from 'zustand';
+import { computeInkLayerLocalBounds, LEGACY_STROKES_LAYER_ID } from '../core/inkStrokes';
+import {
+  detectPreliminaryMediaType,
+  formatUrlFallbackTitle,
+} from '../core/linkDisplay';
+import { cycleTaskStatus, toggleMarkerList } from '../core/markers';
+import { JOTBRINK_TEMPLATES } from '../core/templates';
+import {
+  addChildTopic,
+  addFloatingTopic,
+  addSiblingTopic,
+  cloneSubtreeData,
+  collapseAllTopics,
+  collectSiblingIds,
+  collectSubtreeIds,
+  createBlankWorkbook,
+  createNewSheet,
+  createSheetId,
+  createWelcomeWorkbook,
+  createWorkbookId,
+  deleteTopic,
+  detachTopicToFloating,
+  expandAllTopics,
+  expandAncestors,
+  expandTopicsToDepth,
+  filterTopLevelTopicIds,
+  getActiveSheet,
+  hasAnyCollapsedTopic,
+  indentTopic,
+  insertParsedForestUnder,
+  insertSubtreeUnder,
+  isLogicStructure,
+  moveTopic,
+  outdentTopic,
+  reorderSibling,
+  resolveLogicBranchOwnerId,
+  searchWorkbookMatches,
+  toggleCollapse,
+  type SerializedSubtree,
+} from '../core/treeOps';
+import type {
+  BoundaryItem,
+  FilterPreset,
+  InkLayerItem,
+  LinkDisplayMode,
+  LogicLineStyle,
+  NodeSize,
+  RelationshipItem,
+  SearchFilterState,
+  StrokeItem,
+  StructureType,
+  SummaryItem,
+  TaskStatus,
+  ThumbnailSize,
+  TopicImageAttachment,
+  TopicStyleOverride,
+  TweetCardWidth,
+  ViewMode,
+  Workbook,
+} from '../core/types';
+import { exportSheetToMarkdown, parseMarkdownToForest } from '../io/markdownCodec';
+import {
+  countSubtreeTopics,
+  type SnapshotTrigger,
+  type WorkbookSnapshotMeta,
+  type WorkbookSnapshotRecord,
+} from '../core/versionHistory';
+import { mergeWorkbooksThreeWay } from '../core/collabSync';
+import { createWorkbookSnapshot } from './historyClient';
+import { fetchLinkPreview } from './linkFetcher';
+import {
+  deleteWorkbookFromDb,
+  flushWorkbookBeacon,
+  getLastDiskWorkbooksDir,
+  listWorkbooks,
+  loadLastWorkbookId,
+  loadWorkbook,
+  pushWorkbookToCollabServer,
+  saveLastWorkbookId,
+  saveWorkbook,
+  saveWorkbookLocalCache,
+} from './storage';
+import { useSettingsStore } from './useSettingsStore';
+
+const MAX_HISTORY = 60;
+const PLACEHOLDER_TITLES = new Set(['主要主題', '子主題', '分支主題', '空白主題', '自由主題', '']);
+
+export type SplitMode = 'off' | 'workbook' | 'view' | 'note';
+export type SecondaryViewKind =
+  | 'mind-map'
+  | 'logic-right'
+  | 'logic-left'
+  | 'tree-chart'
+  | 'tree-table'
+  | 'outliner';
+
+export interface CanvasGroupMoveItem {
+  topicId: string;
+  kind: 'move-floating' | 'offset-main' | 'detach';
+  x?: number;
+  y?: number;
+  freeOffset?: { dx: number; dy: number } | null;
+  side?: 'left' | 'right';
+  logicSide?: 'left' | 'right';
+}
+
+export interface NotePinTarget {
+  workbookId: string;
+  sheetId: string;
+  topicId: string;
+}
+
+interface PerWorkbookRuntime {
+  past: Workbook[];
+  future: Workbook[];
+  selectedTopicId: string | null;
+  focusedTopicId: string | null;
+  viewMode: ViewMode;
+}
+
+export interface WorkbookSummary {
+  id: string;
+  name: string;
+  updatedAt: number;
+  topicCount: number;
+  sheetCount: number;
+  structure: StructureType;
+  linkDisplayMode: 'inherit' | LinkDisplayMode;
+}
+
+function summarizeWorkbook(wb: Workbook): WorkbookSummary {
+  const sheet = getActiveSheet(wb);
+  const totalTopics = wb.sheets.reduce((sum, s) => sum + Object.keys(s.topics).length, 0);
+  return {
+    id: wb.id,
+    name: wb.name,
+    updatedAt: wb.updatedAt,
+    topicCount: totalTopics,
+    sheetCount: wb.sheets.length,
+    structure: sheet.structure,
+    linkDisplayMode: wb.linkSettings.displayMode,
+  };
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+const SYNC_CHANNEL_NAME = 'jotbrink-sync-v1';
+
+function broadcastWorkbookOverChannel(originClientId: string, wb: Workbook): void {
+  if (typeof BroadcastChannel === 'undefined') return;
+  try {
+    const ch = new BroadcastChannel(SYNC_CHANNEL_NAME);
+    ch.postMessage({
+      type: 'workbook_updated',
+      originClientId,
+      workbookId: wb.id,
+      revision: wb.revision ?? 1,
+      workbook: wb,
+    });
+    ch.close();
+  } catch {
+    // ignore BroadcastChannel errors
+  }
+}
+
+export interface CollabStatusState {
+  connected: boolean;
+  connectedClients: number;
+  sameWorkbookPeers: number;
+}
+
+const INITIAL_SEARCH_STATE: SearchFilterState = {
+  open: false,
+  query: '',
+  preset: 'all',
+  tagFilter: null,
+  activeMatchIndex: 0,
+};
+
+interface WorkbookState {
+  initialized: boolean;
+  workbook: Workbook;
+  workbookList: WorkbookSummary[];
+  /** 多檔案頂部分頁常駐開啟中的檔案 ID 與快取 */
+  openWorkbookIds: string[];
+  openWorkbooks: Record<string, Workbook>;
+  workbookRuntimes: Record<string, PerWorkbookRuntime>;
+  /** 左右並排 Split View 與獨立 MD 備註分頁狀態 */
+  splitMode: SplitMode;
+  splitRatio: number;
+  activePane: 'left' | 'right';
+  leftWorkbookId: string;
+  rightWorkbookId: string | null;
+  secondaryViewKind: SecondaryViewKind;
+  notePinnedTarget: NotePinTarget | null;
+  selectedTopicId: string | null;
+  /** 多選節點 ID 陣列（框選或 Ctrl+Click 批次操作） */
+  selectedTopicIds: string[];
+  editingTopicId: string | null;
+  /** 全域圖片燈箱預覽 */
+  lightboxImage: TopicImageAttachment | null;
+  viewMode: ViewMode;
+  inspectorOpen: boolean;
+  /** Phase 11.1: XMind 風格左側可收合綱要導覽面板（預設開啟） */
+  outlineSidebarOpen: boolean;
+  outlineSearchFocusSeq: number;
+  zenMode: boolean;
+  minimapOpen: boolean;
+  commandPaletteOpen: boolean;
+  focusedTopicId: string | null;
+  linkingSourceId: string | null;
+  search: SearchFilterState;
+  focusTopicSignal: { topicId: string; seq: number } | null;
+  /** Phase 11.2: 塗鴉圖層選取／定位／編輯信號（與左側圖層面板雙向同步） */
+  selectedInkLayerId: string | null;
+  focusInkLayerSignal: { layerId: string; seq: number } | null;
+  editInkLayerSignal: { layerId: string; seq: number } | null;
+  clipboardSubtree: SerializedSubtree | null;
+  past: Workbook[];
+  future: Workbook[];
+  measuredSizes: Record<string, NodeSize>;
+  measureEpoch: number;
+  saveStatus: 'idle' | 'saving' | 'saved';
+  hasPendingSave: boolean;
+  diskSynced: boolean;
+  diskWorkbooksDir: string | null;
+  activeAgentTasksCount: number;
+  historySeq: number;
+  /** L2 多視窗與多 Agent 協同同步狀態 */
+  collabClientId: string;
+  collabStatus: CollabStatusState;
+  syncedBaseWorkbooks: Record<string, Workbook>;
+  toastMessage: string | null;
+
+  // Lifecycle, Persistence & Files
+  initApp: () => Promise<void>;
+  flushPendingSave: (useBeacon?: boolean) => Promise<void>;
+  setCollabStatus: (patch: Partial<CollabStatusState>) => void;
+  applyRemoteWorkbookSync: (
+    remoteWb: Workbook,
+    options?: {
+      source?: string;
+      isAgentOp?: boolean;
+      summary?: string;
+      addedLinks?: Array<{ sheetId: string; topicId: string; url: string }>;
+    }
+  ) => void;
+  beginAgentTask: () => void;
+  endAgentTask: () => void;
+  createSafetySnapshot: (
+    trigger: SnapshotTrigger,
+    label: string,
+    options?: { pinned?: boolean; silent?: boolean; workbookOverride?: Workbook }
+  ) => Promise<WorkbookSnapshotMeta | null>;
+  restoreFromSnapshot: (snapshot: WorkbookSnapshotRecord) => Promise<void>;
+  saveSnapshotAsNewWorkbook: (snapshot: WorkbookSnapshotRecord) => Promise<void>;
+  bumpHistorySeq: () => void;
+  createNewWorkbook: (name?: string) => Promise<void>;
+  openWorkbook: (id: string) => Promise<void>;
+  switchWorkbookTab: (id: string) => Promise<void>;
+  closeWorkbookTab: (id: string) => Promise<void>;
+  renameWorkbook: (name: string) => void;
+  duplicateWorkbook: (id: string) => Promise<void>;
+  removeWorkbook: (id: string) => Promise<void>;
+  importWorkbookObject: (wb: Workbook) => Promise<void>;
+  createWorkbookFromMarkdown: (
+    name: string,
+    markdown: string,
+    options?: {
+      structure?: StructureType;
+      logicLineStyle?: LogicLineStyle;
+      themeId?: string;
+      sheetTitle?: string;
+    }
+  ) => Promise<Workbook>;
+  registerRemoteCreatedWorkbook: (
+    wb: Workbook,
+    options?: { source?: string; openInUi?: boolean }
+  ) => void;
+  createWorkbookFromTemplate: (templateId: string) => Promise<void>;
+
+  // Multi-Pane Split View & Independent Markdown Note Split
+  setSplitMode: (mode: SplitMode) => Promise<void>;
+  openNoteInSplit: (topicId?: string, pin?: boolean) => void;
+  setNotePinnedTarget: (target: NotePinTarget | null) => void;
+  setSplitRatio: (ratio: number) => void;
+  setSecondaryViewKind: (kind: SecondaryViewKind) => void;
+  setRightWorkbookId: (workbookId: string) => Promise<void>;
+  setActivePane: (pane: 'left' | 'right', selectTopicId?: string) => Promise<void>;
+  updateNoteOnTarget: (target: NotePinTarget, note: string) => void;
+  copySelectedBranchToOtherPane: () => Promise<boolean>;
+
+  // Multi-Sheet Tabs
+  switchSheet: (sheetId: string) => void;
+  addSheet: (title?: string) => void;
+  renameSheet: (sheetId: string, title: string) => void;
+  duplicateSheet: (sheetId: string) => void;
+  removeSheet: (sheetId: string) => void;
+
+  // View Mode, Inspector, Structure, Theme & Per-File Link Settings
+  setViewMode: (mode: ViewMode) => void;
+  setInspectorOpen: (open: boolean) => void;
+  toggleInspector: () => void;
+  setOutlineSidebarOpen: (open: boolean) => void;
+  toggleOutlineSidebar: () => void;
+  focusOutlineSearch: () => void;
+  toggleZenMode: () => void;
+  setZenMode: (open: boolean) => void;
+  toggleMinimap: () => void;
+  setCommandPaletteOpen: (open: boolean) => void;
+  drillDownTopic: (topicId: string) => void;
+  exitDrillDown: () => void;
+  setStructure: (structure: StructureType) => void;
+  toggleLogicDirection: () => void;
+  flipLogicBranchSide: (topicIds?: string[]) => number;
+  setLogicLineStyle: (style: LogicLineStyle) => void;
+  toggleLogicLineStyle: () => void;
+  setTheme: (themeId: string) => void;
+  toggleHandDrawn: () => void;
+  setWorkbookLinkDisplayMode: (mode: 'inherit' | LinkDisplayMode) => void;
+  setWorkbookThumbnailSize: (size: 'inherit' | ThumbnailSize) => void;
+
+  // Topic Editing, Multi-Select & Tree Ops
+  selectTopic: (id: string | null) => void;
+  toggleTopicSelection: (id: string) => void;
+  setSelectedTopicIds: (ids: string[]) => void;
+  selectSubtree: (topicId: string) => void;
+  selectSiblings: (topicId: string) => void;
+  selectAllTopics: () => void;
+  clearMultiSelection: () => void;
+  batchUpdateTopicStyle: (ids: string[], patch: Partial<TopicStyleOverride>) => void;
+  batchResetStyle: (ids: string[]) => void;
+  batchToggleMarker: (ids: string[], markerId: string) => void;
+  batchSetTaskStatus: (ids: string[], status: TaskStatus) => void;
+  batchAddLabel: (ids: string[], label: string) => void;
+  batchRemoveTopics: (ids: string[]) => void;
+  startEditing: (id: string) => void;
+  stopEditing: () => void;
+  updateTopicTitle: (id: string, title: string, manual?: boolean) => void;
+  addChild: (parentId?: string, enterEdit?: boolean) => string | null;
+  addSibling: (targetId?: string, position?: 'after' | 'before', enterEdit?: boolean) => string | null;
+  removeTopic: (topicId: string) => void;
+  moveTopicAction: (
+    sourceId: string,
+    targetId: string,
+    placement: 'child' | 'before' | 'after',
+    preferredSide?: 'left' | 'right'
+  ) => void;
+  batchMoveTopicsToTarget: (
+    topicIds: string[],
+    targetId: string,
+    placement: 'child' | 'before' | 'after',
+    preferredSide?: 'left' | 'right'
+  ) => number;
+  batchMoveTopicsOnCanvas: (moves: CanvasGroupMoveItem[]) => number;
+  reorderTopic: (topicId: string, direction: 'up' | 'down') => void;
+  indentTopicAction: (topicId: string) => void;
+  outdentTopicAction: (topicId: string) => void;
+  toggleTopicCollapse: (topicId: string) => void;
+  expandAllTopicsAction: () => void;
+  collapseAllTopicsAction: () => void;
+  toggleExpandCollapseAll: () => void;
+  expandToDepthAction: (maxDepth: number) => void;
+
+  // Floating Topics & Free Branch Offsets
+  createFloatingTopic: (x: number, y: number, title?: string) => string;
+  moveFloatingTopic: (topicId: string, x: number, y: number) => void;
+  detachTopicAction: (topicId: string, worldPos?: { x: number; y: number }) => boolean;
+  setMainBranchFreeOffset: (
+    topicId: string,
+    offset: { dx: number; dy: number } | null,
+    sideOverride?: 'left' | 'right',
+    logicSideOverride?: 'left' | 'right'
+  ) => void;
+  resetAllBranchOffsets: () => void;
+
+  // Styles, Markers, Tasks, Tags, Notes & Images
+  updateTopicStyle: (topicId: string, patch: Partial<TopicStyleOverride>) => void;
+  resetTopicStyle: (topicId: string) => void;
+  toggleTopicMarker: (topicId: string, markerId: string) => void;
+  setTopicTaskStatus: (topicId: string, status: TaskStatus) => void;
+  cycleTopicTaskStatus: (topicId: string) => void;
+  addTopicLabel: (topicId: string, label: string) => void;
+  removeTopicLabel: (topicId: string, label: string) => void;
+  renameTopicLabel: (topicId: string, oldLabel: string, newLabel: string) => boolean;
+  renameLabelAcrossWorkbook: (
+    oldLabel: string,
+    newLabel: string
+  ) => { updatedTopics: number; merged: boolean };
+  deleteLabelAcrossWorkbook: (label: string) => number;
+  setTopicNote: (topicId: string, note: string) => void;
+  setTopicImage: (topicId: string, image: TopicImageAttachment | null) => void;
+  pasteImageAttachment: (
+    image: TopicImageAttachment,
+    targetTopicId?: string,
+    options?: {
+      forceChild?: boolean;
+      floatingPos?: { x: number; y: number };
+      replaceExisting?: boolean;
+    }
+  ) => string | null;
+  updateTopicImageWidth: (topicId: string, width: number) => void;
+  batchUpdateTopicImageWidth: (ids: string[], width: number) => void;
+  batchRemoveTopicImages: (ids: string[]) => void;
+  setLightboxImage: (image: TopicImageAttachment | null) => void;
+  setTopicCallout: (topicId: string, text: string, bgColor?: string) => void;
+  removeTopicCallout: (topicId: string) => void;
+
+  // Visual Elements: Boundary, Summary, Relationship
+  toggleBoundary: (topicId: string, title?: string) => void;
+  updateBoundary: (boundaryId: string, patch: Partial<Omit<BoundaryItem, 'id' | 'topicId'>>) => void;
+  removeBoundary: (boundaryId: string) => void;
+  addSummaryForTopic: (parentTopicId: string, title?: string) => void;
+  updateSummary: (summaryId: string, patch: Partial<Omit<SummaryItem, 'id' | 'parentTopicId'>>) => void;
+  removeSummary: (summaryId: string) => void;
+  startRelationshipLinking: (sourceTopicId: string) => void;
+  cancelRelationshipLinking: () => void;
+  completeRelationshipTo: (targetTopicId: string) => string | null;
+  updateRelationship: (relId: string, patch: Partial<Omit<RelationshipItem, 'id'>>) => void;
+  resetRelationshipCurve: (relId: string) => void;
+  removeRelationship: (relId: string) => void;
+
+  // Phase 11, 11.1 & 11.2: World-Space Freehand Ink Strokes & PureRef Ink Layer Manager
+  addStrokeAction: (stroke: StrokeItem) => void;
+  removeStrokeAction: (strokeId: string) => void;
+  clearStrokesAction: () => void;
+  selectInkLayer: (layerId: string | null) => void;
+  focusInkLayer: (layerId: string) => void;
+  requestEditInkLayer: (layerId: string) => void;
+  consumeFocusTopicSignal: (seq: number) => void;
+  consumeFocusInkLayerSignal: (seq: number) => void;
+  consumeEditInkLayerSignal: (seq: number) => void;
+  addStrokeToInkLayer: (layerId: string, stroke: StrokeItem, layerName?: string) => void;
+  removeStrokeFromInkLayer: (layerId: string, strokeId: string) => void;
+  updateInkLayerTransform: (
+    layerId: string,
+    patch: { x?: number; y?: number; rotation?: number }
+  ) => void;
+  renameInkLayer: (layerId: string, name: string) => void;
+  toggleInkLayerVisibility: (layerId: string) => void;
+  toggleInkLayerLock: (layerId: string) => void;
+  reorderInkLayer: (layerId: string, direction: 'up' | 'down') => void;
+  duplicateInkLayer: (layerId: string) => string | null;
+  removeInkLayer: (layerId: string) => void;
+  clearAllInkLayers: () => void;
+
+  // Subtree Clipboard & Structured Text Paste
+  copySubtree: (topicId?: string) => string | null;
+  cutSubtree: (topicId?: string) => string | null;
+  pasteSubtree: (targetParentId?: string) => boolean;
+  pasteStructuredText: (text: string, targetParentId?: string) => boolean;
+
+  // Search & Filter
+  openSearch: () => void;
+  closeSearch: () => void;
+  setSearchQuery: (query: string) => void;
+  setFilterPreset: (preset: FilterPreset) => void;
+  setTagFilter: (tag: string | null) => void;
+  stepSearchMatch: (delta: 1 | -1) => void;
+  jumpToMatch: (sheetId: string, topicId: string) => void;
+
+  // Smart Link Paste & Card Controls
+  pasteUrls: (urls: string[], targetTopicId?: string | null) => void;
+  attachLinkToTopic: (topicId: string, url: string) => void;
+  setTopicLinkDisplayOverride: (topicId: string, mode: 'inherit' | LinkDisplayMode) => void;
+  setTopicTweetWidth: (topicId: string, width: TweetCardWidth) => void;
+  refreshTopicLink: (topicId: string) => void;
+  refreshAllLinksInSheet: () => void;
+  setTopicLinkCustomThumbnail: (topicId: string, thumbnailDataUrl: string) => void;
+  detachTopicLink: (topicId: string) => void;
+
+  // History & Layout Measurement
+  undo: () => void;
+  redo: () => void;
+  reportNodeSize: (id: string, size: NodeSize) => void;
+  clearMeasuredSizes: () => void;
+  showToast: (message: string) => void;
+}
+
+const initialWb = createWelcomeWorkbook();
+
+export const useWorkbookStore = create<WorkbookState>((set, get) => {
+  const performSaveNow = async (wb: Workbook) => {
+    await saveWorkbookLocalCache(wb);
+    const { collabClientId, syncedBaseWorkbooks } = get();
+    const baseWb = syncedBaseWorkbooks[wb.id] ?? null;
+    const baseRevision = baseWb?.revision ?? wb.revision ?? 0;
+
+    // Prefer L2 authoritative push (serial queue + 3-way merge + targeted SSE notify to same-workbook peers)
+    const pushed = await pushWorkbookToCollabServer({
+      clientId: collabClientId,
+      workbook: wb,
+      baseRevision,
+      baseWorkbook: baseWb,
+    });
+
+    let finalWb = wb;
+    let diskSynced = false;
+
+    if (pushed?.ok) {
+      finalWb = pushed.workbook;
+      diskSynced = true;
+      await saveWorkbookLocalCache(finalWb);
+      broadcastWorkbookOverChannel(collabClientId, finalWb);
+    } else {
+      const res = await saveWorkbook(wb);
+      diskSynced = res.diskSynced;
+      broadcastWorkbookOverChannel(collabClientId, wb);
+    }
+
+    set((state) => {
+      const summary = summarizeWorkbook(finalWb);
+      const others = state.workbookList.filter((item) => item.id !== finalWb.id);
+      const isCurrentActive = state.workbook.id === finalWb.id;
+      const shouldAdoptMerged = Boolean(pushed?.merged);
+      const nextActiveWb = isCurrentActive
+        ? shouldAdoptMerged
+          ? finalWb
+          : { ...state.workbook, revision: finalWb.revision }
+        : state.workbook;
+      const nextOpenWb = shouldAdoptMerged
+        ? finalWb
+        : state.openWorkbooks[finalWb.id]
+          ? { ...state.openWorkbooks[finalWb.id], revision: finalWb.revision }
+          : finalWb;
+
+      return {
+        workbook: nextActiveWb,
+        openWorkbooks: { ...state.openWorkbooks, [finalWb.id]: nextOpenWb },
+        syncedBaseWorkbooks: {
+          ...state.syncedBaseWorkbooks,
+          [finalWb.id]: structuredClone(finalWb),
+        },
+        saveStatus: 'saved',
+        hasPendingSave: false,
+        diskSynced: diskSynced || state.diskSynced,
+        diskWorkbooksDir: getLastDiskWorkbooksDir() ?? state.diskWorkbooksDir,
+        workbookList: [summary, ...others].sort((a, b) => b.updatedAt - a.updatedAt),
+        ...(shouldAdoptMerged && isCurrentActive
+          ? { measureEpoch: state.measureEpoch + 1 }
+          : {}),
+      };
+    });
+
+    if (pushed?.merged) {
+      get().showToast(`🔄 已自動無衝突合併他視窗／Agent 變更 (Rev #${pushed.revision})`);
+    }
+  };
+
+  const scheduleSave = (wb: Workbook) => {
+    set({ saveStatus: 'saving', hasPendingSave: true });
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      void performSaveNow(wb);
+    }, 300);
+  };
+
+  let nextFocusSignalSeq = 1;
+  const allocateFocusSignalSeq = () => nextFocusSignalSeq++;
+
+  const commit = (
+    updater: (draft: Workbook) => void,
+    options: { recordHistory?: boolean; extraState?: Partial<WorkbookState> } = {}
+  ) => {
+    const { recordHistory = true, extraState = {} } = options;
+    const prev = get().workbook;
+    const next = produce(prev, (draft) => {
+      updater(draft);
+      draft.updatedAt = Date.now();
+    });
+
+    if (next === prev) {
+      if (Object.keys(extraState).length > 0) set(extraState);
+      return;
+    }
+
+    set((state) => ({
+      ...extraState,
+      workbook: next,
+      openWorkbooks: { ...state.openWorkbooks, [next.id]: next },
+      past: recordHistory ? [...state.past.slice(-(MAX_HISTORY - 1)), prev] : state.past,
+      future: recordHistory ? [] : state.future,
+    }));
+
+    scheduleSave(next);
+  };
+
+  const snapshotCurrentRuntime = (state: WorkbookState): PerWorkbookRuntime => ({
+    past: state.past,
+    future: state.future,
+    selectedTopicId: state.selectedTopicId,
+    focusedTopicId: state.focusedTopicId,
+    viewMode: state.viewMode,
+  });
+
+  const activateWorkbookInState = (
+    targetWb: Workbook,
+    options: {
+      forcePane?: 'left' | 'right';
+      selectTopicId?: string;
+      extraState?: Partial<WorkbookState>;
+    } = {}
+  ) => {
+    set((state) => {
+      const prevWb = state.workbook;
+      const nextRuntimes: Record<string, PerWorkbookRuntime> = {
+        ...state.workbookRuntimes,
+        [prevWb.id]: snapshotCurrentRuntime(state),
+      };
+      const nextOpenWorkbooks: Record<string, Workbook> = {
+        ...state.openWorkbooks,
+        [prevWb.id]: prevWb,
+        [targetWb.id]: targetWb,
+      };
+      const nextOpenIds = state.openWorkbookIds.includes(targetWb.id)
+        ? state.openWorkbookIds
+        : [...state.openWorkbookIds, targetWb.id];
+
+      const restoredRt = nextRuntimes[targetWb.id];
+      const activeSheet = getActiveSheet(targetWb);
+      const validSelected =
+        options.selectTopicId && activeSheet.topics[options.selectTopicId]
+          ? options.selectTopicId
+          : restoredRt?.selectedTopicId && activeSheet.topics[restoredRt.selectedTopicId]
+            ? restoredRt.selectedTopicId
+            : activeSheet.rootTopicId;
+      const validFocused =
+        restoredRt?.focusedTopicId && activeSheet.topics[restoredRt.focusedTopicId]
+          ? restoredRt.focusedTopicId
+          : null;
+
+      const targetPane = options.forcePane ?? state.activePane;
+      const nextLeftId =
+        state.splitMode === 'workbook'
+          ? targetPane === 'left'
+            ? targetWb.id
+            : state.leftWorkbookId
+          : targetWb.id;
+      const nextRightId =
+        state.splitMode === 'workbook' && targetPane === 'right'
+          ? targetWb.id
+          : state.rightWorkbookId;
+
+      return {
+        ...options.extraState,
+        workbook: targetWb,
+        openWorkbookIds: nextOpenIds,
+        openWorkbooks: nextOpenWorkbooks,
+        syncedBaseWorkbooks: {
+          ...state.syncedBaseWorkbooks,
+          [targetWb.id]: state.syncedBaseWorkbooks[targetWb.id] ?? structuredClone(targetWb),
+        },
+        workbookRuntimes: nextRuntimes,
+        activePane: targetPane,
+        leftWorkbookId: nextLeftId,
+        rightWorkbookId: nextRightId,
+        selectedTopicId: validSelected,
+        focusedTopicId: validFocused,
+        viewMode: restoredRt?.viewMode ?? 'canvas',
+        past: restoredRt?.past ?? [],
+        future: restoredRt?.future ?? [],
+        editingTopicId: null,
+        linkingSourceId: null,
+        measuredSizes: {},
+        measureEpoch: state.measureEpoch + 1,
+        saveStatus: 'saved',
+        hasPendingSave: false,
+      };
+    });
+  };
+
+  const triggerMetadataFetch = (
+    workbookId: string,
+    sheetId: string,
+    topicId: string,
+    url: string,
+    refresh = false
+  ) => {
+    const autoFetch = useSettingsStore.getState().settings.autoFetchLinkOnPaste;
+    if (!autoFetch && !refresh) return;
+
+    void fetchLinkPreview(url, { refresh })
+      .then((preview) => {
+        const curr = get().workbook;
+        if (curr.id !== workbookId) return;
+        const sheet = curr.sheets.find((s) => s.id === sheetId);
+        const topic = sheet?.topics[topicId];
+        if (!topic?.link || topic.link.url !== url) return;
+
+        commit(
+          (draft) => {
+            const draftSheet = draft.sheets.find((s) => s.id === sheetId);
+            const draftTopic = draftSheet?.topics[topicId];
+            if (!draftTopic?.link || draftTopic.link.url !== url) return;
+
+            draftTopic.link.mediaType = preview.mediaType;
+            draftTopic.link.fetchedTitle = preview.title;
+            draftTopic.link.siteName = preview.siteName;
+            draftTopic.link.thumbnailDataUrl = preview.thumbnailDataUrl;
+            draftTopic.link.faviconDataUrl = preview.faviconDataUrl;
+            draftTopic.link.duration = preview.duration;
+            draftTopic.link.author = preview.author;
+            draftTopic.link.tweet = preview.tweet;
+            draftTopic.link.status = 'ready';
+            draftTopic.link.errorMessage = undefined;
+            draftTopic.link.fetchedAt = Date.now();
+
+            if (!draftTopic.titleManuallyEdited) {
+              draftTopic.title = preview.title;
+            }
+          },
+          { recordHistory: false }
+        );
+
+        // Trigger layout re-measure so rich cards (especially embedded tweets) expand smoothly
+        set((state) => {
+          const nextSizes = { ...state.measuredSizes };
+          delete nextSizes[topicId];
+          return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+        });
+      })
+      .catch((err) => {
+        const curr = get().workbook;
+        if (curr.id !== workbookId) return;
+        const sheet = curr.sheets.find((s) => s.id === sheetId);
+        const topic = sheet?.topics[topicId];
+        if (!topic?.link || topic.link.url !== url) return;
+
+        const message = err instanceof Error ? err.message : '無法抓取連結資訊';
+        commit(
+          (draft) => {
+            const draftSheet = draft.sheets.find((s) => s.id === sheetId);
+            const draftTopic = draftSheet?.topics[topicId];
+            if (!draftTopic?.link || draftTopic.link.url !== url) return;
+            draftTopic.link.status = 'error';
+            draftTopic.link.errorMessage = message;
+          },
+          { recordHistory: false }
+        );
+      });
+  };
+
+  return {
+    initialized: false,
+    workbook: initialWb,
+    workbookList: [summarizeWorkbook(initialWb)],
+    openWorkbookIds: [initialWb.id],
+    openWorkbooks: { [initialWb.id]: initialWb },
+    workbookRuntimes: {},
+    splitMode: 'off',
+    splitRatio: 0.5,
+    activePane: 'left',
+    leftWorkbookId: initialWb.id,
+    rightWorkbookId: null,
+    secondaryViewKind: 'tree-table',
+    notePinnedTarget: null,
+    selectedTopicId: getActiveSheet(initialWb).rootTopicId,
+    selectedTopicIds: [getActiveSheet(initialWb).rootTopicId],
+    editingTopicId: null,
+    lightboxImage: null,
+    viewMode: 'canvas',
+    inspectorOpen: false,
+    outlineSidebarOpen: true,
+    outlineSearchFocusSeq: 0,
+    zenMode: false,
+    minimapOpen: false,
+    commandPaletteOpen: false,
+    focusedTopicId: null,
+    linkingSourceId: null,
+    search: { ...INITIAL_SEARCH_STATE },
+    focusTopicSignal: null,
+    selectedInkLayerId: null,
+    focusInkLayerSignal: null,
+    editInkLayerSignal: null,
+    clipboardSubtree: null,
+    past: [],
+    future: [],
+    measuredSizes: {},
+    measureEpoch: 0,
+    saveStatus: 'idle',
+    hasPendingSave: false,
+    diskSynced: false,
+    diskWorkbooksDir: null,
+    activeAgentTasksCount: 0,
+    historySeq: 0,
+    collabClientId: `client_${nanoid(8)}`,
+    collabStatus: { connected: false, connectedClients: 0, sameWorkbookPeers: 0 },
+    syncedBaseWorkbooks: { [initialWb.id]: structuredClone(initialWb) },
+    toastMessage: null,
+
+    setCollabStatus: (patch) =>
+      set((state) => ({
+        collabStatus: { ...state.collabStatus, ...patch },
+      })),
+
+    applyRemoteWorkbookSync: (remoteWb, options = {}) => {
+      const state = get();
+      const isCurrentActive = state.workbook.id === remoteWb.id;
+      const isOpenInTab = isCurrentActive || Boolean(state.openWorkbooks[remoteWb.id]);
+      if (!isOpenInTab) return;
+
+      const currentLocal = isCurrentActive
+        ? state.workbook
+        : state.openWorkbooks[remoteWb.id];
+      const currentRev = currentLocal?.revision ?? 0;
+      const incomingRev = remoteWb.revision ?? 0;
+
+      // Ignore stale revisions unless explicitly forced by a newer op
+      if (incomingRev > 0 && incomingRev <= currentRev) {
+        return;
+      }
+
+      let adoptedWb = remoteWb;
+      let mergedWithLocal = false;
+
+      // If this tab has unsaved local edits in flight for the SAME workbook, run 3-way topic merge!
+      if (isCurrentActive && state.hasPendingSave && currentLocal) {
+        const baseWb = state.syncedBaseWorkbooks[remoteWb.id] ?? null;
+        const mergedRes = mergeWorkbooksThreeWay(baseWb, currentLocal, remoteWb);
+        adoptedWb = { ...mergedRes.merged, revision: incomingRev || mergedRes.merged.revision };
+        mergedWithLocal = mergedRes.hadConflictMerge;
+      }
+
+      void saveWorkbookLocalCache(adoptedWb);
+
+      set((s) => {
+        const summary = summarizeWorkbook(adoptedWb);
+        const others = s.workbookList.filter((item) => item.id !== adoptedWb.id);
+        const nextActiveSheet = getActiveSheet(adoptedWb);
+        const validSelected =
+          isCurrentActive && s.selectedTopicId && nextActiveSheet.topics[s.selectedTopicId]
+            ? s.selectedTopicId
+            : nextActiveSheet.rootTopicId;
+
+        return {
+          workbook: isCurrentActive ? adoptedWb : s.workbook,
+          openWorkbooks: { ...s.openWorkbooks, [adoptedWb.id]: adoptedWb },
+          syncedBaseWorkbooks: {
+            ...s.syncedBaseWorkbooks,
+            [adoptedWb.id]: structuredClone(remoteWb),
+          },
+          workbookList: [summary, ...others].sort((a, b) => b.updatedAt - a.updatedAt),
+          ...(isCurrentActive
+            ? {
+                selectedTopicId: validSelected,
+                past: options.isAgentOp
+                  ? [...s.past.slice(-(MAX_HISTORY - 1)), s.workbook]
+                  : s.past,
+                future: options.isAgentOp ? [] : s.future,
+                measureEpoch: s.measureEpoch + 1,
+                historySeq: options.isAgentOp ? s.historySeq + 1 : s.historySeq,
+              }
+            : {}),
+        };
+      });
+
+      // Trigger link metadata fetching for any links added by MCP Agents
+      if (options.addedLinks && options.addedLinks.length > 0) {
+        for (const item of options.addedLinks) {
+          triggerMetadataFetch(adoptedWb.id, item.sheetId, item.topicId, item.url);
+        }
+      }
+
+      if (isCurrentActive) {
+        if (options.isAgentOp) {
+          const src = options.source || 'MCP Agent';
+          const detail = options.summary ? `：${options.summary}` : '';
+          get().showToast(
+            `🤖 ${src}${detail}（Rev #${incomingRev || adoptedWb.revision || 1} · 已自動備份）`
+          );
+        } else if (mergedWithLocal) {
+          get().showToast(`🔄 已無衝突合併其他視窗的即時修改 (Rev #${incomingRev})`);
+        } else if (options.source) {
+          get().showToast(`🔄 已同步來自「${options.source}」的更新 (Rev #${incomingRev})`);
+        }
+      }
+    },
+
+    flushPendingSave: async (useBeacon = false) => {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      const { hasPendingSave, saveStatus, workbook } = get();
+      if (!hasPendingSave && saveStatus !== 'saving') return;
+
+      if (useBeacon) {
+        flushWorkbookBeacon(workbook);
+      }
+      await performSaveNow(workbook);
+    },
+
+    beginAgentTask: () =>
+      set((state) => ({ activeAgentTasksCount: state.activeAgentTasksCount + 1 })),
+
+    endAgentTask: () =>
+      set((state) => ({ activeAgentTasksCount: Math.max(0, state.activeAgentTasksCount - 1) })),
+
+    bumpHistorySeq: () => set((state) => ({ historySeq: state.historySeq + 1 })),
+
+    createSafetySnapshot: async (trigger, label, options = {}) => {
+      // Synchronously clone BEFORE any await so pre-write backups capture exact pre-mutation state
+      const targetWb = structuredClone(options.workbookOverride ?? get().workbook);
+      try {
+        const res = await createWorkbookSnapshot({
+          workbook: targetWb,
+          trigger,
+          label,
+          pinned: options.pinned,
+        });
+        if (!res.skipped) {
+          set((state) => ({ historySeq: state.historySeq + 1 }));
+        }
+        if (!options.silent) {
+          get().showToast(
+            res.skipped
+              ? '目前內容與最新快照相同，無需重複備份'
+              : `已建立還原點「${res.meta.label}」`
+          );
+        }
+        return res.meta;
+      } catch {
+        if (!options.silent) {
+          get().showToast('建立版本快照失敗，請檢查本機服務狀態');
+        }
+        return null;
+      }
+    },
+
+    restoreFromSnapshot: async (snapshot) => {
+      await get().flushPendingSave();
+      const currentWb = get().workbook;
+      // Always capture a pre-restore safety point so restoration itself is 100% reversible
+      await get().createSafetySnapshot(
+        'pre-restore',
+        `還原至「${snapshot.meta.label}」前的安全備份`,
+        { silent: true, workbookOverride: currentWb }
+      );
+
+      const restored: Workbook = {
+        ...structuredClone(snapshot.workbook),
+        id: currentWb.id,
+        revision: currentWb.revision ?? 0,
+        updatedAt: Date.now(),
+      };
+      const targetSheet = getActiveSheet(restored);
+
+      set((state) => ({
+        workbook: restored,
+        openWorkbooks: { ...state.openWorkbooks, [restored.id]: restored },
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), currentWb],
+        future: [],
+        selectedTopicId: targetSheet.rootTopicId,
+        editingTopicId: null,
+        focusedTopicId: null,
+        linkingSourceId: null,
+        measuredSizes: {},
+        measureEpoch: state.measureEpoch + 1,
+        historySeq: state.historySeq + 1,
+      }));
+
+      await performSaveNow(restored);
+      get().showToast(`已還原至「${snapshot.meta.label}」（還原前狀態已自動備份）`);
+    },
+
+    saveSnapshotAsNewWorkbook: async (snapshot) => {
+      await get().flushPendingSave();
+      const now = Date.now();
+      const copy: Workbook = {
+        ...structuredClone(snapshot.workbook),
+        id: createWorkbookId(),
+        name: `${snapshot.workbook.name}（快照副本）`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const saveRes = await saveWorkbook(copy);
+      await saveLastWorkbookId(copy.id);
+      activateWorkbookInState(copy, {
+        extraState: {
+          workbookList: [summarizeWorkbook(copy), ...get().workbookList],
+          diskSynced: saveRes.diskSynced || get().diskSynced,
+          diskWorkbooksDir: getLastDiskWorkbooksDir() ?? get().diskWorkbooksDir,
+        },
+      });
+      get().showToast(`已將快照另存為新檔案「${copy.name}」`);
+    },
+
+    showToast: (message) => {
+      set({ toastMessage: message });
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        set({ toastMessage: null });
+      }, 2600);
+    },
+
+    initApp: async () => {
+      await useSettingsStore.getState().hydrateSettings();
+      const storedList = await listWorkbooks();
+
+      if (storedList.length === 0) {
+        const welcome = createWelcomeWorkbook();
+        const saveRes = await saveWorkbook(welcome);
+        await saveLastWorkbookId(welcome.id);
+        set({
+          initialized: true,
+          workbook: welcome,
+          workbookList: [summarizeWorkbook(welcome)],
+          openWorkbookIds: [welcome.id],
+          openWorkbooks: { [welcome.id]: welcome },
+          syncedBaseWorkbooks: { [welcome.id]: structuredClone(welcome) },
+          workbookRuntimes: {},
+          leftWorkbookId: welcome.id,
+          rightWorkbookId: null,
+          activePane: 'left',
+          selectedTopicId: getActiveSheet(welcome).rootTopicId,
+          editingTopicId: null,
+          past: [],
+          future: [],
+          measuredSizes: {},
+          measureEpoch: get().measureEpoch + 1,
+          saveStatus: 'saved',
+          hasPendingSave: false,
+          diskSynced: saveRes.diskSynced,
+          diskWorkbooksDir: getLastDiskWorkbooksDir(),
+        });
+        return;
+      }
+
+      const lastId = await loadLastWorkbookId();
+      const active =
+        (lastId ? storedList.find((wb) => wb.id === lastId) : null) ?? storedList[0];
+
+      await saveLastWorkbookId(active.id);
+      set({
+        initialized: true,
+        workbook: active,
+        workbookList: storedList.map(summarizeWorkbook),
+        openWorkbookIds: [active.id],
+        openWorkbooks: { [active.id]: active },
+        syncedBaseWorkbooks: { [active.id]: structuredClone(active) },
+        workbookRuntimes: {},
+        leftWorkbookId: active.id,
+        rightWorkbookId: null,
+        activePane: 'left',
+        selectedTopicId: getActiveSheet(active).rootTopicId,
+        editingTopicId: null,
+        past: [],
+        future: [],
+        measuredSizes: {},
+        measureEpoch: get().measureEpoch + 1,
+        saveStatus: 'saved',
+        hasPendingSave: false,
+        diskSynced: Boolean(getLastDiskWorkbooksDir()),
+        diskWorkbooksDir: getLastDiskWorkbooksDir(),
+      });
+    },
+
+    createNewWorkbook: async (name) => {
+      await get().flushPendingSave();
+      const wb = createBlankWorkbook(name || `未命名心智圖 ${get().workbookList.length + 1}`);
+      const saveRes = await saveWorkbook(wb);
+      await saveLastWorkbookId(wb.id);
+      activateWorkbookInState(wb, {
+        extraState: {
+          workbookList: [summarizeWorkbook(wb), ...get().workbookList],
+          diskSynced: saveRes.diskSynced || get().diskSynced,
+          diskWorkbooksDir: getLastDiskWorkbooksDir() ?? get().diskWorkbooksDir,
+        },
+      });
+      get().showToast(`已建立新檔案「${wb.name}」`);
+    },
+
+    createWorkbookFromTemplate: async (templateId) => {
+      await get().flushPendingSave();
+      const tpl = JOTBRINK_TEMPLATES.find((t) => t.id === templateId);
+      if (!tpl) return;
+      const wb = tpl.build();
+      const saveRes = await saveWorkbook(wb);
+      await saveLastWorkbookId(wb.id);
+      activateWorkbookInState(wb, {
+        extraState: {
+          workbookList: [summarizeWorkbook(wb), ...get().workbookList],
+          viewMode: 'canvas',
+          diskSynced: saveRes.diskSynced || get().diskSynced,
+          diskWorkbooksDir: getLastDiskWorkbooksDir() ?? get().diskWorkbooksDir,
+        },
+      });
+      get().showToast(`已從範本建立「${wb.name}」`);
+    },
+
+    openWorkbook: async (id) => {
+      await get().flushPendingSave();
+      const state = get();
+      if (state.workbook.id === id) return;
+      const cached = state.openWorkbooks[id];
+      const loaded = cached ?? (await loadWorkbook(id));
+      if (!loaded) return;
+      await saveLastWorkbookId(loaded.id);
+      activateWorkbookInState(loaded);
+    },
+
+    switchWorkbookTab: async (id) => {
+      const state = get();
+      if (state.splitMode === 'workbook') {
+        if (state.leftWorkbookId === id) {
+          await get().setActivePane('left');
+          return;
+        }
+        if (state.rightWorkbookId === id) {
+          await get().setActivePane('right');
+          return;
+        }
+      }
+      await get().openWorkbook(id);
+    },
+
+    closeWorkbookTab: async (id) => {
+      const state = get();
+      if (state.openWorkbookIds.length <= 1) {
+        get().showToast('至少需保留一個開啟中的檔案分頁');
+        return;
+      }
+      if (state.workbook.id === id) {
+        await get().flushPendingSave();
+      }
+      const nextIds = state.openWorkbookIds.filter((item) => item !== id);
+      const nextOpenWorkbooks = { ...state.openWorkbooks };
+      delete nextOpenWorkbooks[id];
+      const nextRuntimes = { ...state.workbookRuntimes };
+      delete nextRuntimes[id];
+
+      const fallbackId = nextIds[Math.max(0, state.openWorkbookIds.indexOf(id) - 1)] ?? nextIds[0];
+      const fallbackWb = nextOpenWorkbooks[fallbackId] ?? (await loadWorkbook(fallbackId));
+      if (!fallbackWb) return;
+
+      let nextSplitMode = state.splitMode;
+      let nextLeftId = state.leftWorkbookId === id ? fallbackWb.id : state.leftWorkbookId;
+      let nextRightId = state.rightWorkbookId;
+
+      if (state.rightWorkbookId === id) {
+        const another = nextIds.find((oid) => oid !== nextLeftId) ?? null;
+        if (another) {
+          nextRightId = another;
+        } else {
+          nextRightId = null;
+          if (nextSplitMode === 'workbook') nextSplitMode = 'off';
+        }
+      }
+
+      if (state.workbook.id === id) {
+        await saveLastWorkbookId(fallbackWb.id);
+        const rt = nextRuntimes[fallbackWb.id];
+        const sheet = getActiveSheet(fallbackWb);
+        set({
+          workbook: fallbackWb,
+          openWorkbookIds: nextIds,
+          openWorkbooks: { ...nextOpenWorkbooks, [fallbackWb.id]: fallbackWb },
+          workbookRuntimes: nextRuntimes,
+          splitMode: nextSplitMode,
+          leftWorkbookId: nextLeftId,
+          rightWorkbookId: nextRightId,
+          activePane: nextSplitMode === 'workbook' && nextRightId === fallbackWb.id ? 'right' : 'left',
+          selectedTopicId:
+            rt?.selectedTopicId && sheet.topics[rt.selectedTopicId]
+              ? rt.selectedTopicId
+              : sheet.rootTopicId,
+          focusedTopicId:
+            rt?.focusedTopicId && sheet.topics[rt.focusedTopicId] ? rt.focusedTopicId : null,
+          viewMode: rt?.viewMode ?? 'canvas',
+          past: rt?.past ?? [],
+          future: rt?.future ?? [],
+          editingTopicId: null,
+          measuredSizes: {},
+          measureEpoch: state.measureEpoch + 1,
+        });
+      } else {
+        set({
+          openWorkbookIds: nextIds,
+          openWorkbooks: nextOpenWorkbooks,
+          workbookRuntimes: nextRuntimes,
+          splitMode: nextSplitMode,
+          leftWorkbookId: nextLeftId,
+          rightWorkbookId: nextRightId,
+        });
+      }
+    },
+
+    // Multi-Pane Split View & Independent Markdown Note Split
+    setSplitMode: async (mode) => {
+      const state = get();
+      if (mode === 'off') {
+        if (state.splitMode === 'workbook' && state.activePane === 'right') {
+          const leftWb = state.openWorkbooks[state.leftWorkbookId] ?? state.workbook;
+          activateWorkbookInState(leftWb, {
+            forcePane: 'left',
+            extraState: { splitMode: 'off' },
+          });
+        } else {
+          set({ splitMode: 'off', activePane: 'left' });
+        }
+        return;
+      }
+
+      if (mode === 'note') {
+        if (state.splitMode === 'workbook' && state.activePane === 'right') {
+          set({
+            splitMode: 'note',
+            activePane: 'left',
+            leftWorkbookId: state.workbook.id,
+            inspectorOpen: false,
+          });
+        } else {
+          set({
+            splitMode: 'note',
+            activePane: 'left',
+            leftWorkbookId: state.workbook.id,
+            inspectorOpen: false,
+          });
+        }
+        return;
+      }
+
+      if (mode === 'view') {
+        const sheet = getActiveSheet(state.workbook);
+        const suggested: SecondaryViewKind =
+          state.viewMode === 'outliner'
+            ? 'mind-map'
+            : sheet.structure === 'tree-table'
+              ? 'mind-map'
+              : 'tree-table';
+        set({
+          splitMode: 'view',
+          activePane: 'left',
+          leftWorkbookId: state.workbook.id,
+          secondaryViewKind: suggested,
+        });
+        return;
+      }
+
+      // mode === 'workbook' (Dual-Workbook Split View)
+      await get().flushPendingSave();
+      const freshState = get();
+      const leftId = freshState.workbook.id;
+      let targetRightId =
+        freshState.rightWorkbookId && freshState.rightWorkbookId !== leftId
+          ? freshState.rightWorkbookId
+          : freshState.openWorkbookIds.find((oid) => oid !== leftId) ?? null;
+
+      if (!targetRightId) {
+        const otherSummary = freshState.workbookList.find((w) => w.id !== leftId);
+        if (otherSummary) {
+          const loaded =
+            freshState.openWorkbooks[otherSummary.id] ?? (await loadWorkbook(otherSummary.id));
+          if (loaded) {
+            targetRightId = loaded.id;
+            set((s) => ({
+              openWorkbookIds: s.openWorkbookIds.includes(loaded.id)
+                ? s.openWorkbookIds
+                : [...s.openWorkbookIds, loaded.id],
+              openWorkbooks: { ...s.openWorkbooks, [loaded.id]: loaded },
+            }));
+          }
+        }
+      }
+
+      set((s) => ({
+        splitMode: 'workbook',
+        activePane: 'left',
+        leftWorkbookId: leftId,
+        rightWorkbookId: targetRightId,
+        openWorkbooks: { ...s.openWorkbooks, [freshState.workbook.id]: freshState.workbook },
+      }));
+    },
+
+    openNoteInSplit: (topicId, pin = false) => {
+      const state = get();
+      const sheet = getActiveSheet(state.workbook);
+      const targetId =
+        topicId && sheet.topics[topicId]
+          ? topicId
+          : state.selectedTopicId && sheet.topics[state.selectedTopicId]
+            ? state.selectedTopicId
+            : sheet.rootTopicId;
+
+      set({
+        selectedTopicId: targetId,
+        splitMode: 'note',
+        activePane: 'left',
+        leftWorkbookId: state.workbook.id,
+        inspectorOpen: false,
+        notePinnedTarget: pin
+          ? { workbookId: state.workbook.id, sheetId: sheet.id, topicId: targetId }
+          : null,
+      });
+    },
+
+    setNotePinnedTarget: (target) => set({ notePinnedTarget: target }),
+
+    setSplitRatio: (ratio) => {
+      const clamped = Math.min(0.72, Math.max(0.28, ratio));
+      set({ splitRatio: clamped });
+    },
+
+    setSecondaryViewKind: (kind) => set({ secondaryViewKind: kind }),
+
+    setRightWorkbookId: async (workbookId) => {
+      const state = get();
+      const loaded = state.openWorkbooks[workbookId] ?? (await loadWorkbook(workbookId));
+      if (!loaded) return;
+      set((s) => ({
+        openWorkbookIds: s.openWorkbookIds.includes(loaded.id)
+          ? s.openWorkbookIds
+          : [...s.openWorkbookIds, loaded.id],
+        openWorkbooks: { ...s.openWorkbooks, [loaded.id]: loaded },
+        rightWorkbookId: loaded.id,
+      }));
+      if (get().activePane === 'right') {
+        await saveLastWorkbookId(loaded.id);
+        activateWorkbookInState(loaded, { forcePane: 'right' });
+      }
+    },
+
+    setActivePane: async (pane, selectTopicId) => {
+      const state = get();
+      if (state.splitMode !== 'workbook') {
+        set({
+          activePane: pane,
+          ...(selectTopicId ? { selectedTopicId: selectTopicId } : {}),
+        });
+        return;
+      }
+
+      const targetId = pane === 'left' ? state.leftWorkbookId : state.rightWorkbookId;
+      if (!targetId) {
+        set({ activePane: pane });
+        return;
+      }
+
+      if (state.workbook.id === targetId) {
+        set({
+          activePane: pane,
+          ...(selectTopicId ? { selectedTopicId: selectTopicId } : {}),
+        });
+        return;
+      }
+
+      await get().flushPendingSave();
+      const freshState = get();
+      const targetWb = freshState.openWorkbooks[targetId] ?? (await loadWorkbook(targetId));
+      if (!targetWb) return;
+      await saveLastWorkbookId(targetWb.id);
+      activateWorkbookInState(targetWb, { forcePane: pane, selectTopicId });
+    },
+
+    updateNoteOnTarget: (target, note) => {
+      const state = get();
+      if (target.workbookId === state.workbook.id) {
+        commit((draft) => {
+          const sheet = draft.sheets.find((s) => s.id === target.sheetId);
+          const topic = sheet?.topics[target.topicId];
+          if (!topic) return;
+          topic.note = note.trim() ? note : undefined;
+        });
+        return;
+      }
+
+      const otherWb = state.openWorkbooks[target.workbookId];
+      if (!otherWb) return;
+      const updated = produce(otherWb, (draft) => {
+        const sheet = draft.sheets.find((s) => s.id === target.sheetId);
+        const topic = sheet?.topics[target.topicId];
+        if (!topic) return;
+        topic.note = note.trim() ? note : undefined;
+        draft.updatedAt = Date.now();
+      });
+      if (updated === otherWb) return;
+
+      set((s) => ({
+        openWorkbooks: { ...s.openWorkbooks, [updated.id]: updated },
+      }));
+      void saveWorkbook(updated);
+    },
+
+    copySelectedBranchToOtherPane: async () => {
+      const state = get();
+      if (state.splitMode !== 'workbook') return false;
+      const sourceWb = state.workbook;
+      const targetWbId =
+        state.activePane === 'left' ? state.rightWorkbookId : state.leftWorkbookId;
+      if (!targetWbId || targetWbId === sourceWb.id) {
+        get().showToast('請先在兩側並排開啟兩份不同檔案，再跨面板複製分支');
+        return false;
+      }
+
+      const sourceSheet = getActiveSheet(sourceWb);
+      const sourceTopicId = state.selectedTopicId ?? sourceSheet.rootTopicId;
+      const sourceTopic = sourceSheet.topics[sourceTopicId];
+      if (!sourceTopic) return false;
+
+      const subtree = cloneSubtreeData(sourceSheet, sourceTopicId);
+      if (!subtree) return false;
+
+      const targetWb = state.openWorkbooks[targetWbId] ?? (await loadWorkbook(targetWbId));
+      if (!targetWb) return false;
+
+      const targetRt = state.workbookRuntimes[targetWbId];
+      const nextTarget = produce(targetWb, (draft) => {
+        const tSheet = getActiveSheet(draft);
+        const parentId =
+          targetRt?.selectedTopicId && tSheet.topics[targetRt.selectedTopicId]
+            ? targetRt.selectedTopicId
+            : tSheet.rootTopicId;
+        insertSubtreeUnder(tSheet, parentId, subtree);
+        draft.updatedAt = Date.now();
+      });
+
+      set((s) => {
+        const prevRt = s.workbookRuntimes[targetWbId];
+        const summary = summarizeWorkbook(nextTarget);
+        const others = s.workbookList.filter((item) => item.id !== nextTarget.id);
+        return {
+          openWorkbooks: { ...s.openWorkbooks, [nextTarget.id]: nextTarget },
+          workbookRuntimes: {
+            ...s.workbookRuntimes,
+            [targetWbId]: {
+              past: [...(prevRt?.past ?? []).slice(-(MAX_HISTORY - 1)), targetWb],
+              future: [],
+              selectedTopicId: prevRt?.selectedTopicId ?? getActiveSheet(nextTarget).rootTopicId,
+              focusedTopicId: prevRt?.focusedTopicId ?? null,
+              viewMode: prevRt?.viewMode ?? 'canvas',
+            },
+          },
+          workbookList: [summary, ...others].sort((a, b) => b.updatedAt - a.updatedAt),
+        };
+      });
+
+      await saveWorkbook(nextTarget);
+      get().showToast(`已將「${sourceTopic.title}」分支複製至對側檔案「${nextTarget.name}」`);
+      return true;
+    },
+
+    renameWorkbook: (name) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      commit((draft) => {
+        draft.name = trimmed;
+      });
+    },
+
+    duplicateWorkbook: async (id) => {
+      const source = get().openWorkbooks[id] ?? (await loadWorkbook(id));
+      if (!source) return;
+      const now = Date.now();
+      const copy: Workbook = {
+        ...structuredClone(source),
+        id: createWorkbookId(),
+        name: `${source.name} (副本)`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveWorkbook(copy);
+      await saveLastWorkbookId(copy.id);
+      activateWorkbookInState(copy, {
+        extraState: {
+          workbookList: [summarizeWorkbook(copy), ...get().workbookList],
+        },
+      });
+      get().showToast(`已複製為「${copy.name}」`);
+    },
+
+    removeWorkbook: async (id) => {
+      await deleteWorkbookFromDb(id);
+      const remaining = (await listWorkbooks()).filter((w) => w.id !== id);
+      if (remaining.length === 0) {
+        const fresh = createBlankWorkbook('我的心智圖');
+        await saveWorkbook(fresh);
+        await saveLastWorkbookId(fresh.id);
+        set((state) => ({
+          workbook: fresh,
+          workbookList: [summarizeWorkbook(fresh)],
+          openWorkbookIds: [fresh.id],
+          openWorkbooks: { [fresh.id]: fresh },
+          workbookRuntimes: {},
+          splitMode: state.splitMode === 'workbook' ? 'off' : state.splitMode,
+          leftWorkbookId: fresh.id,
+          rightWorkbookId: null,
+          activePane: 'left',
+          selectedTopicId: getActiveSheet(fresh).rootTopicId,
+          editingTopicId: null,
+          past: [],
+          future: [],
+          measuredSizes: {},
+          measureEpoch: state.measureEpoch + 1,
+        }));
+        return;
+      }
+
+      const currentState = get();
+      const nextOpenIds = currentState.openWorkbookIds.filter((oid) => oid !== id);
+      const nextOpenWorkbooks = { ...currentState.openWorkbooks };
+      delete nextOpenWorkbooks[id];
+      const nextRuntimes = { ...currentState.workbookRuntimes };
+      delete nextRuntimes[id];
+
+      const currentDeleted = currentState.workbook.id === id;
+      if (currentDeleted) {
+        const next = remaining[0];
+        await saveLastWorkbookId(next.id);
+        const ensuredIds = nextOpenIds.includes(next.id) ? nextOpenIds : [next.id, ...nextOpenIds];
+        set((state) => ({
+          workbook: next,
+          workbookList: remaining.map(summarizeWorkbook),
+          openWorkbookIds: ensuredIds,
+          openWorkbooks: { ...nextOpenWorkbooks, [next.id]: next },
+          workbookRuntimes: nextRuntimes,
+          splitMode: state.splitMode === 'workbook' ? 'off' : state.splitMode,
+          leftWorkbookId: next.id,
+          rightWorkbookId: state.rightWorkbookId === id ? null : state.rightWorkbookId,
+          activePane: 'left',
+          selectedTopicId: getActiveSheet(next).rootTopicId,
+          editingTopicId: null,
+          past: [],
+          future: [],
+          measuredSizes: {},
+          measureEpoch: state.measureEpoch + 1,
+        }));
+      } else {
+        set((state) => ({
+          workbookList: remaining.map(summarizeWorkbook),
+          openWorkbookIds: nextOpenIds.length > 0 ? nextOpenIds : [state.workbook.id],
+          openWorkbooks: nextOpenWorkbooks,
+          workbookRuntimes: nextRuntimes,
+          splitMode: state.rightWorkbookId === id && state.splitMode === 'workbook' ? 'off' : state.splitMode,
+          rightWorkbookId: state.rightWorkbookId === id ? null : state.rightWorkbookId,
+        }));
+      }
+      get().showToast('已刪除檔案');
+    },
+
+    importWorkbookObject: async (wb) => {
+      const now = Date.now();
+      const imported: Workbook = {
+        ...wb,
+        id: createWorkbookId(),
+        updatedAt: now,
+        createdAt: wb.createdAt || now,
+        linkSettings: wb.linkSettings ?? { displayMode: 'inherit', thumbnailSize: 'inherit' },
+      };
+      await saveWorkbook(imported);
+      await saveLastWorkbookId(imported.id);
+      activateWorkbookInState(imported, {
+        extraState: {
+          workbookList: [summarizeWorkbook(imported), ...get().workbookList],
+        },
+      });
+      get().showToast(`已匯入「${imported.name}」`);
+    },
+
+    createWorkbookFromMarkdown: async (name, markdown, options = {}) => {
+      const currentSheet = getActiveSheet(get().workbook);
+      const structure = options.structure ?? currentSheet.structure ?? 'mind-map';
+      const cleanName = name.trim() || 'AI 整理新心智圖';
+      const wb = createBlankWorkbook(cleanName, structure);
+      wb.revision = 1;
+      const newSheet = getActiveSheet(wb);
+      if (options.sheetTitle?.trim()) newSheet.title = options.sheetTitle.trim();
+      if (options.themeId?.trim()) newSheet.themeId = options.themeId.trim();
+      else newSheet.themeId = currentSheet.themeId;
+      if (options.logicLineStyle) newSheet.logicLineStyle = options.logicLineStyle;
+      else if (currentSheet.logicLineStyle) newSheet.logicLineStyle = currentSheet.logicLineStyle;
+
+      const trimmedMd = markdown.trim();
+      if (trimmedMd) {
+        const forest = parseMarkdownToForest(trimmedMd);
+        if (forest.length > 0) {
+          const root = newSheet.topics[newSheet.rootTopicId];
+          for (const cid of [...root.childrenIds]) {
+            delete newSheet.topics[cid];
+          }
+          root.childrenIds = [];
+          if (forest.length === 1 && forest[0].children.length > 0) {
+            root.title = forest[0].title || cleanName;
+            if (forest[0].noteLines.length > 0) root.note = forest[0].noteLines.join('\n');
+            if (forest[0].labels?.length) root.labels = forest[0].labels;
+            insertParsedForestUnder(newSheet, root.id, forest[0].children, true);
+          } else {
+            insertParsedForestUnder(newSheet, root.id, forest, true);
+          }
+        }
+      }
+
+      await saveWorkbook(wb);
+      await saveLastWorkbookId(wb.id);
+      activateWorkbookInState(wb, {
+        extraState: {
+          workbookList: [
+            summarizeWorkbook(wb),
+            ...get().workbookList.filter((item) => item.id !== wb.id),
+          ],
+          syncedBaseWorkbooks: {
+            ...get().syncedBaseWorkbooks,
+            [wb.id]: structuredClone(wb),
+          },
+        },
+      });
+      get().showToast(`✨ 已建立並開啟新心智圖「${wb.name}」（原檔案與塗鴉完整保留）`);
+      return wb;
+    },
+
+    registerRemoteCreatedWorkbook: (wb, options = {}) => {
+      const summary = summarizeWorkbook(wb);
+      const source = options.source || 'MCP Agent';
+      const openInUi = options.openInUi !== false;
+      void saveWorkbookLocalCache(wb);
+
+      if (openInUi) {
+        activateWorkbookInState(wb, {
+          extraState: {
+            workbookList: [
+              summary,
+              ...get().workbookList.filter((item) => item.id !== wb.id),
+            ],
+            syncedBaseWorkbooks: {
+              ...get().syncedBaseWorkbooks,
+              [wb.id]: structuredClone(wb),
+            },
+          },
+        });
+        get().showToast(`🤖 ${source} 已建立全新檔案「${wb.name}」並為您開啟新分頁`);
+      } else {
+        set((state) => ({
+          workbookList: [
+            summary,
+            ...state.workbookList.filter((item) => item.id !== wb.id),
+          ],
+          syncedBaseWorkbooks: {
+            ...state.syncedBaseWorkbooks,
+            [wb.id]: structuredClone(wb),
+          },
+        }));
+        get().showToast(`🤖 ${source} 已建立新檔案「${wb.name}」（可由檔案總管開啟）`);
+      }
+    },
+
+    // Multi-Sheet Tabs
+    switchSheet: (sheetId) => {
+      const target = get().workbook.sheets.find((s) => s.id === sheetId);
+      if (!target || target.id === get().workbook.activeSheetId) return;
+      commit(
+        (draft) => {
+          draft.activeSheetId = sheetId;
+        },
+        {
+          recordHistory: false,
+          extraState: {
+            selectedTopicId: target.rootTopicId,
+            editingTopicId: null,
+            focusedTopicId: null,
+            linkingSourceId: null,
+            selectedInkLayerId: null,
+            measuredSizes: {},
+            measureEpoch: get().measureEpoch + 1,
+          },
+        }
+      );
+    },
+
+    addSheet: (title) => {
+      const currentSheet = getActiveSheet(get().workbook);
+      const nextNum = get().workbook.sheets.length + 1;
+      const newSheet = createNewSheet(
+        title || `畫布 ${nextNum}`,
+        currentSheet.structure,
+        currentSheet.themeId
+      );
+      commit(
+        (draft) => {
+          draft.sheets.push(newSheet);
+          draft.activeSheetId = newSheet.id;
+        },
+        {
+          extraState: {
+            selectedTopicId: newSheet.rootTopicId,
+            editingTopicId: null,
+            measuredSizes: {},
+            measureEpoch: get().measureEpoch + 1,
+          },
+        }
+      );
+      get().showToast(`已新增畫布「${newSheet.title}」`);
+    },
+
+    renameSheet: (sheetId, title) => {
+      const trimmed = title.trim();
+      if (!trimmed) return;
+      commit((draft) => {
+        const s = draft.sheets.find((item) => item.id === sheetId);
+        if (s) s.title = trimmed;
+      });
+    },
+
+    duplicateSheet: (sheetId) => {
+      const src = get().workbook.sheets.find((s) => s.id === sheetId);
+      if (!src) return;
+      const copy = structuredClone(src);
+      copy.id = createSheetId();
+      copy.title = `${src.title} (副本)`;
+      commit(
+        (draft) => {
+          const idx = draft.sheets.findIndex((s) => s.id === sheetId);
+          draft.sheets.splice(idx + 1, 0, copy);
+          draft.activeSheetId = copy.id;
+        },
+        {
+          extraState: {
+            selectedTopicId: copy.rootTopicId,
+            editingTopicId: null,
+            measuredSizes: {},
+            measureEpoch: get().measureEpoch + 1,
+          },
+        }
+      );
+      get().showToast(`已複製畫布「${copy.title}」`);
+    },
+
+    removeSheet: (sheetId) => {
+      const wb = get().workbook;
+      if (wb.sheets.length <= 1) {
+        get().showToast('至少需保留一張畫布');
+        return;
+      }
+      const idx = wb.sheets.findIndex((s) => s.id === sheetId);
+      if (idx === -1) return;
+      const remaining = wb.sheets.filter((s) => s.id !== sheetId);
+      const nextActive = remaining[Math.max(0, idx - 1)] ?? remaining[0];
+      commit(
+        (draft) => {
+          draft.sheets = draft.sheets.filter((s) => s.id !== sheetId);
+          if (draft.activeSheetId === sheetId) {
+            draft.activeSheetId = nextActive.id;
+          }
+        },
+        {
+          extraState: {
+            selectedTopicId: nextActive.rootTopicId,
+            editingTopicId: null,
+            measuredSizes: {},
+            measureEpoch: get().measureEpoch + 1,
+          },
+        }
+      );
+      get().showToast('已刪除畫布');
+    },
+
+    // View Mode, Inspector, Structure, Theme & Link Settings
+    setViewMode: (viewMode) => {
+      set((state) => ({
+        viewMode,
+        editingTopicId: null,
+        measureEpoch: state.measureEpoch + 1,
+      }));
+    },
+
+    setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
+
+    toggleInspector: () => set((state) => ({ inspectorOpen: !state.inspectorOpen })),
+
+    setOutlineSidebarOpen: (outlineSidebarOpen) => set({ outlineSidebarOpen }),
+
+    toggleOutlineSidebar: () =>
+      set((state) => ({ outlineSidebarOpen: !state.outlineSidebarOpen })),
+
+    focusOutlineSearch: () =>
+      set((state) => ({
+        outlineSidebarOpen: true,
+        outlineSearchFocusSeq: state.outlineSearchFocusSeq + 1,
+      })),
+
+    toggleZenMode: () =>
+      set((state) => ({
+        zenMode: !state.zenMode,
+        inspectorOpen: !state.zenMode ? false : state.inspectorOpen,
+      })),
+
+    setZenMode: (zenMode) =>
+      set((state) => ({
+        zenMode,
+        inspectorOpen: zenMode ? false : state.inspectorOpen,
+      })),
+
+    toggleMinimap: () => set((state) => ({ minimapOpen: !state.minimapOpen })),
+
+    setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+
+    drillDownTopic: (topicId) => {
+      const sheet = getActiveSheet(get().workbook);
+      if (!sheet.topics[topicId]) return;
+      if (topicId === sheet.rootTopicId) {
+        set({ focusedTopicId: null });
+        return;
+      }
+      set((state) => ({
+        focusedTopicId: topicId,
+        selectedTopicId: topicId,
+        editingTopicId: null,
+        measureEpoch: state.measureEpoch + 1,
+      }));
+      get().showToast(`已聚焦分支「${sheet.topics[topicId].title}」`);
+    },
+
+    exitDrillDown: () => {
+      if (!get().focusedTopicId) return;
+      set((state) => ({
+        focusedTopicId: null,
+        measureEpoch: state.measureEpoch + 1,
+      }));
+      get().showToast('已返回完整心智圖');
+    },
+
+    setStructure: (structure) => {
+      commit(
+        (draft) => {
+          const sheet = getActiveSheet(draft);
+          sheet.structure = structure;
+        },
+        {
+          extraState: {
+            viewMode: 'canvas',
+            measuredSizes: {},
+            measureEpoch: get().measureEpoch + 1,
+          },
+        }
+      );
+    },
+
+    toggleLogicDirection: () => {
+      const current = getActiveSheet(get().workbook).structure;
+      const next: StructureType = current === 'logic-right' ? 'logic-left' : 'logic-right';
+      commit(
+        (draft) => {
+          const sheet = getActiveSheet(draft);
+          sheet.structure = next;
+          // Clear per-branch overrides when unifying global direction so all branches align cleanly
+          for (const t of Object.values(sheet.topics)) {
+            if (t.logicSide) delete t.logicSide;
+          }
+        },
+        {
+          extraState: {
+            viewMode: 'canvas',
+            measuredSizes: {},
+            measureEpoch: get().measureEpoch + 1,
+          },
+        }
+      );
+      get().showToast(
+        next === 'logic-right'
+          ? '⇄ 全圖已統一為「向右邏輯圖」'
+          : '⇄ 全圖已統一為「向左邏輯圖」'
+      );
+    },
+
+    flipLogicBranchSide: (topicIds) => {
+      const state = get();
+      const sheetNow = getActiveSheet(state.workbook);
+      const rawIds =
+        topicIds && topicIds.length > 0
+          ? topicIds
+          : state.selectedTopicIds.length > 0
+            ? state.selectedTopicIds
+            : state.selectedTopicId
+              ? [state.selectedTopicId]
+              : [];
+
+      const owners = Array.from(
+        new Set(
+          rawIds
+            .map((id) => resolveLogicBranchOwnerId(sheetNow, id))
+            .filter((id): id is string => Boolean(id))
+        )
+      );
+
+      // If no specific branch (e.g. center root selected), fall back to global logic direction flip!
+      if (owners.length === 0) {
+        get().toggleLogicDirection();
+        return 0;
+      }
+
+      const defaultDir: 'left' | 'right' =
+        sheetNow.structure === 'logic-left' ? 'left' : 'right';
+      let lastNextDir: 'left' | 'right' = defaultDir;
+
+      commit(
+        (draft) => {
+          const sheet = getActiveSheet(draft);
+          if (!isLogicStructure(sheet.structure)) {
+            sheet.structure = 'logic-right';
+          }
+          for (const ownerId of owners) {
+            const node = sheet.topics[ownerId];
+            if (!node) continue;
+            const currentDir = node.logicSide ?? defaultDir;
+            const nextDir: 'left' | 'right' = currentDir === 'right' ? 'left' : 'right';
+            lastNextDir = nextDir;
+            if (nextDir === defaultDir) {
+              delete node.logicSide;
+            } else {
+              node.logicSide = nextDir;
+            }
+            if (node.freeOffset) {
+              delete node.freeOffset;
+            }
+          }
+        },
+        {
+          extraState: {
+            viewMode: 'canvas',
+            measureEpoch: state.measureEpoch + 1,
+          },
+        }
+      );
+
+      get().showToast(
+        owners.length === 1
+          ? `⇄ 已將此分支翻轉為「${lastNextDir === 'left' ? '← 向左' : '向右 →'}」`
+          : `⇄ 已將 ${owners.length} 條選中分支獨立翻轉左右方向`
+      );
+      return owners.length;
+    },
+
+    setLogicLineStyle: (style) => {
+      commit(
+        (draft) => {
+          const sheet = getActiveSheet(draft);
+          sheet.logicLineStyle = style;
+        },
+        { extraState: { measureEpoch: get().measureEpoch + 1 } }
+      );
+      get().showToast(
+        style === 'curve' ? '邏輯圖連線已切換為「柔順曲線」' : '邏輯圖連線已切換為「經典圓角折線」'
+      );
+    },
+
+    toggleLogicLineStyle: () => {
+      const sheet = getActiveSheet(get().workbook);
+      const current = sheet.logicLineStyle ?? 'elbow';
+      const next: LogicLineStyle = current === 'elbow' ? 'curve' : 'elbow';
+      if (!isLogicStructure(sheet.structure)) {
+        get().setStructure('logic-right');
+      }
+      get().setLogicLineStyle(next);
+    },
+
+    setTheme: (themeId) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        sheet.themeId = themeId;
+      });
+    },
+
+    toggleHandDrawn: () => {
+      const next = !getActiveSheet(get().workbook).handDrawn;
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        sheet.handDrawn = next;
+      });
+      get().showToast(next ? '✏️ 已開啟手繪草圖風格' : '已切回標準俐落線條');
+    },
+
+    setWorkbookLinkDisplayMode: (mode) => {
+      commit(
+        (draft) => {
+          draft.linkSettings.displayMode = mode;
+        },
+        { extraState: { measuredSizes: {}, measureEpoch: get().measureEpoch + 1 } }
+      );
+    },
+
+    setWorkbookThumbnailSize: (size) => {
+      commit(
+        (draft) => {
+          draft.linkSettings.thumbnailSize = size;
+        },
+        { extraState: { measuredSizes: {}, measureEpoch: get().measureEpoch + 1 } }
+      );
+    },
+
+    // Topic Editing, Multi-Select & Tree Ops
+    selectTopic: (id) => {
+      set({ selectedTopicId: id, selectedTopicIds: id ? [id] : [] });
+    },
+
+    toggleTopicSelection: (id) => {
+      const curr = get().selectedTopicIds;
+      const exists = curr.includes(id);
+      const next = exists ? curr.filter((x) => x !== id) : [...curr, id];
+      const nextPrimary =
+        next.length > 0
+          ? exists && get().selectedTopicId === id
+            ? next[next.length - 1]
+            : id
+          : getActiveSheet(get().workbook).rootTopicId;
+      set({
+        selectedTopicIds: next.length > 0 ? next : [nextPrimary],
+        selectedTopicId: nextPrimary,
+        editingTopicId: null,
+      });
+    },
+
+    setSelectedTopicIds: (ids) => {
+      const unique = Array.from(new Set(ids));
+      if (unique.length === 0) {
+        const rootId = getActiveSheet(get().workbook).rootTopicId;
+        set({ selectedTopicIds: [rootId], selectedTopicId: rootId });
+        return;
+      }
+      set({
+        selectedTopicIds: unique,
+        selectedTopicId: unique[unique.length - 1],
+        editingTopicId: null,
+      });
+    },
+
+    selectSubtree: (topicId) => {
+      const sheet = getActiveSheet(get().workbook);
+      const ids = collectSubtreeIds(sheet, topicId);
+      if (ids.length === 0) return;
+      set({ selectedTopicIds: ids, selectedTopicId: topicId, editingTopicId: null });
+      get().showToast(`已選取整棵子樹共 ${ids.length} 個節點`);
+    },
+
+    selectSiblings: (topicId) => {
+      const sheet = getActiveSheet(get().workbook);
+      const ids = collectSiblingIds(sheet, topicId);
+      if (ids.length === 0) return;
+      set({ selectedTopicIds: ids, selectedTopicId: topicId, editingTopicId: null });
+      get().showToast(`已選取同層共 ${ids.length} 個節點`);
+    },
+
+    selectAllTopics: () => {
+      const sheet = getActiveSheet(get().workbook);
+      const ids = Object.keys(sheet.topics);
+      if (ids.length === 0) return;
+      set({
+        selectedTopicIds: ids,
+        selectedTopicId: get().selectedTopicId ?? sheet.rootTopicId,
+        editingTopicId: null,
+      });
+      get().showToast(`已全選本畫布共 ${ids.length} 個節點`);
+    },
+
+    clearMultiSelection: () => {
+      const primary = get().selectedTopicId ?? getActiveSheet(get().workbook).rootTopicId;
+      set({ selectedTopicIds: primary ? [primary] : [] });
+    },
+
+    batchUpdateTopicStyle: (ids, patch) => {
+      if (ids.length === 0) return;
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        for (const id of ids) {
+          const node = sheet.topics[id];
+          if (!node) continue;
+          node.style = { ...node.style, ...patch };
+        }
+      });
+      set((state) => ({ measureEpoch: state.measureEpoch + 1 }));
+      get().showToast(`已批次套用樣式至 ${ids.length} 個節點`);
+    },
+
+    batchResetStyle: (ids) => {
+      if (ids.length === 0) return;
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        for (const id of ids) {
+          const node = sheet.topics[id];
+          if (node) delete node.style;
+        }
+      });
+      set((state) => ({ measureEpoch: state.measureEpoch + 1 }));
+      get().showToast(`已批次重設 ${ids.length} 個節點樣式`);
+    },
+
+    batchToggleMarker: (ids, markerId) => {
+      if (ids.length === 0) return;
+      const sheet = getActiveSheet(get().workbook);
+      const allHave = ids.every((id) => sheet.topics[id]?.markers?.includes(markerId));
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        for (const id of ids) {
+          const node = s.topics[id];
+          if (!node) continue;
+          const has = node.markers?.includes(markerId);
+          if (allHave) {
+            if (has) node.markers = toggleMarkerList(node.markers, markerId);
+          } else if (!has) {
+            node.markers = toggleMarkerList(node.markers, markerId);
+          }
+        }
+      });
+      set((state) => ({ measureEpoch: state.measureEpoch + 1 }));
+    },
+
+    batchSetTaskStatus: (ids, status) => {
+      if (ids.length === 0) return;
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        for (const id of ids) {
+          const node = sheet.topics[id];
+          if (!node) continue;
+          node.taskStatus = status;
+        }
+      });
+      get().showToast(`已批次更新 ${ids.length} 個節點任務狀態`);
+    },
+
+    batchAddLabel: (ids, label) => {
+      const clean = label.trim().replace(/^#/, '');
+      if (!clean || ids.length === 0) return;
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        for (const id of ids) {
+          const node = sheet.topics[id];
+          if (!node) continue;
+          const setLabels = new Set(node.labels ?? []);
+          setLabels.add(clean);
+          node.labels = Array.from(setLabels);
+        }
+      });
+      set((state) => ({ measureEpoch: state.measureEpoch + 1 }));
+      get().showToast(`已為 ${ids.length} 個節點加上標籤 #${clean}`);
+    },
+
+    batchRemoveTopics: (ids) => {
+      const wb = get().workbook;
+      const sheet = getActiveSheet(wb);
+      const deletable = ids.filter((id) => id !== sheet.rootTopicId && Boolean(sheet.topics[id]));
+      if (deletable.length === 0) return;
+
+      if (deletable.length >= 2) {
+        void get().createSafetySnapshot(
+          'pre-bulk-delete',
+          `批次刪除 ${deletable.length} 個節點前自動備份`,
+          { silent: true, workbookOverride: wb }
+        );
+      }
+
+      commit(
+        (draft) => {
+          const s = getActiveSheet(draft);
+          for (const id of deletable) {
+            if (s.topics[id]) {
+              deleteTopic(s, id);
+            }
+          }
+        },
+        {
+          extraState: {
+            selectedTopicId: sheet.rootTopicId,
+            selectedTopicIds: [sheet.rootTopicId],
+            editingTopicId: null,
+          },
+        }
+      );
+      get().showToast(`已批次刪除 ${deletable.length} 個節點（可按 Ctrl+Z 復原）`);
+    },
+
+    startEditing: (id) => {
+      set({ selectedTopicId: id, editingTopicId: id });
+    },
+
+    stopEditing: () => {
+      set({ editingTopicId: null });
+    },
+
+    updateTopicTitle: (id, title, manual = true) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        const topic = sheet.topics[id];
+        if (!topic) return;
+        topic.title = title;
+        if (manual && topic.link) {
+          topic.titleManuallyEdited = true;
+        }
+      });
+    },
+
+    addChild: (parentId, enterEdit = true) => {
+      const activeSheet = getActiveSheet(get().workbook);
+      const targetParentId = parentId ?? get().selectedTopicId ?? activeSheet.rootTopicId;
+      let createdId: string | null = null;
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        createdId = addChildTopic(sheet, targetParentId);
+      });
+      if (createdId) {
+        set({
+          selectedTopicId: createdId,
+          editingTopicId: enterEdit ? createdId : null,
+        });
+      }
+      return createdId;
+    },
+
+    addSibling: (targetId, position = 'after', enterEdit = true) => {
+      const activeSheet = getActiveSheet(get().workbook);
+      const refId = targetId ?? get().selectedTopicId ?? activeSheet.rootTopicId;
+      let createdId: string | null = null;
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        createdId = addSiblingTopic(sheet, refId, position);
+      });
+      if (createdId) {
+        set({
+          selectedTopicId: createdId,
+          editingTopicId: enterEdit ? createdId : null,
+        });
+      }
+      return createdId;
+    },
+
+    removeTopic: (topicId) => {
+      const currWb = get().workbook;
+      const currSheet = getActiveSheet(currWb);
+      const targetTopic = currSheet.topics[topicId];
+      if (targetTopic && topicId !== currSheet.rootTopicId) {
+        const subtreeCount = countSubtreeTopics(currSheet, topicId);
+        if (subtreeCount >= 3) {
+          void get().createSafetySnapshot(
+            'pre-bulk-delete',
+            `刪除「${targetTopic.title.slice(0, 18) || '分支'}」等 ${subtreeCount} 個節點前備份`,
+            { silent: true, workbookOverride: currWb }
+          );
+        }
+      }
+      let nextSelected: string | null = null;
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        const res = deleteTopic(sheet, topicId);
+        if (res) {
+          nextSelected = res.nextSelectedId;
+        }
+      });
+      if (nextSelected) {
+        set({ selectedTopicId: nextSelected, editingTopicId: null });
+      }
+    },
+
+    moveTopicAction: (sourceId, targetId, placement, preferredSide) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        moveTopic(sheet, sourceId, targetId, placement, preferredSide);
+      });
+    },
+
+    reorderTopic: (topicId, direction) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        reorderSibling(sheet, topicId, direction);
+      });
+    },
+
+    indentTopicAction: (topicId) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        indentTopic(sheet, topicId);
+      });
+    },
+
+    outdentTopicAction: (topicId) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        outdentTopic(sheet, topicId);
+      });
+    },
+
+    toggleTopicCollapse: (topicId) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        toggleCollapse(sheet, topicId);
+      });
+    },
+
+    expandAllTopicsAction: () => {
+      let count = 0;
+      commit(
+        (draft) => {
+          count = expandAllTopics(getActiveSheet(draft));
+        },
+        { extraState: { measureEpoch: get().measureEpoch + 1 } }
+      );
+      get().showToast(count > 0 ? `已展開全部 ${count} 個收合分支` : '所有分支皆已展開');
+    },
+
+    collapseAllTopicsAction: () => {
+      let count = 0;
+      commit(
+        (draft) => {
+          count = collapseAllTopics(getActiveSheet(draft));
+        },
+        { extraState: { measureEpoch: get().measureEpoch + 1 } }
+      );
+      get().showToast(count > 0 ? `已收合全部 ${count} 個分支` : '所有分支皆已收合');
+    },
+
+    toggleExpandCollapseAll: () => {
+      const sheet = getActiveSheet(get().workbook);
+      if (hasAnyCollapsedTopic(sheet)) {
+        get().expandAllTopicsAction();
+      } else {
+        get().collapseAllTopicsAction();
+      }
+    },
+
+    expandToDepthAction: (maxDepth) => {
+      commit(
+        (draft) => {
+          expandTopicsToDepth(getActiveSheet(draft), maxDepth);
+        },
+        { extraState: { measureEpoch: get().measureEpoch + 1 } }
+      );
+      get().showToast(`已切換顯示至第 ${maxDepth} 層分支`);
+    },
+
+    // Floating Topics & Free Branch Offsets
+    createFloatingTopic: (x, y, title = '自由主題') => {
+      let createdId = '';
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        createdId = addFloatingTopic(sheet, Math.round(x), Math.round(y), title);
+      });
+      set({
+        selectedTopicId: createdId,
+        selectedTopicIds: [createdId],
+        editingTopicId: createdId,
+      });
+      return createdId;
+    },
+
+    moveFloatingTopic: (topicId, x, y) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        const ref = sheet.floatingTopics?.find((f) => f.topicId === topicId);
+        if (ref) {
+          ref.x = Math.round(x);
+          ref.y = Math.round(y);
+        }
+      });
+    },
+
+    batchMoveTopicsToTarget: (topicIds, targetId, placement, preferredSide) => {
+      const sheetNow = getActiveSheet(get().workbook);
+      const topIds = filterTopLevelTopicIds(sheetNow, topicIds).filter((id) => id !== targetId);
+      if (topIds.length === 0 || !sheetNow.topics[targetId]) return 0;
+
+      let movedCount = 0;
+      const movedIds: string[] = [];
+      commit(
+        (draft) => {
+          const sheet = getActiveSheet(draft);
+          // For 'after', preserve original visual order by reversing insertion or stepping anchor
+          let anchorId = targetId;
+          for (const sourceId of topIds) {
+            const ok = moveTopic(sheet, sourceId, anchorId, placement, preferredSide);
+            if (ok) {
+              movedCount += 1;
+              movedIds.push(sourceId);
+              if (placement === 'after') {
+                anchorId = sourceId;
+              }
+            }
+          }
+        },
+        {
+          extraState: {
+            measuredSizes: {},
+            measureEpoch: get().measureEpoch + 1,
+          },
+        }
+      );
+
+      if (movedCount > 0) {
+        set({
+          selectedTopicId: movedIds[0],
+          selectedTopicIds: movedIds,
+          editingTopicId: null,
+        });
+        get().showToast(`已整體搬移 ${movedCount} 個節點`);
+      }
+      return movedCount;
+    },
+
+    batchMoveTopicsOnCanvas: (moves) => {
+      if (moves.length === 0) return 0;
+      let movedCount = 0;
+      let detachedCount = 0;
+      const affectedIds: string[] = [];
+
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        for (const item of moves) {
+          const node = sheet.topics[item.topicId];
+          if (!node || item.topicId === sheet.rootTopicId) continue;
+
+          if (item.kind === 'move-floating' && typeof item.x === 'number' && typeof item.y === 'number') {
+            const ref = sheet.floatingTopics?.find((f) => f.topicId === item.topicId);
+            if (ref) {
+              ref.x = Math.round(item.x);
+              ref.y = Math.round(item.y);
+              movedCount += 1;
+              affectedIds.push(item.topicId);
+            }
+          } else if (item.kind === 'offset-main') {
+            if (node.parentId === sheet.rootTopicId) {
+              if (item.side) node.side = item.side;
+              if (item.logicSide) {
+                const defaultDir = sheet.structure === 'logic-left' ? 'left' : 'right';
+                if (item.logicSide === defaultDir) delete node.logicSide;
+                else node.logicSide = item.logicSide;
+              }
+              if (
+                !item.freeOffset ||
+                (Math.abs(item.freeOffset.dx) < 1 && Math.abs(item.freeOffset.dy) < 1)
+              ) {
+                delete node.freeOffset;
+              } else {
+                node.freeOffset = {
+                  dx: Math.round(item.freeOffset.dx),
+                  dy: Math.round(item.freeOffset.dy),
+                };
+              }
+              movedCount += 1;
+              affectedIds.push(item.topicId);
+            }
+          } else if (item.kind === 'detach' && typeof item.x === 'number' && typeof item.y === 'number') {
+            const ok = detachTopicToFloating(sheet, item.topicId, item.x, item.y);
+            if (ok) {
+              movedCount += 1;
+              detachedCount += 1;
+              affectedIds.push(item.topicId);
+            }
+          }
+        }
+      });
+
+      if (movedCount > 0) {
+        set({
+          selectedTopicId: affectedIds[0],
+          selectedTopicIds: affectedIds,
+          editingTopicId: null,
+        });
+        if (detachedCount === movedCount && detachedCount > 1) {
+          get().showToast(`已整體脫離 ${detachedCount} 個節點為自由主題（保留相對位置）`);
+        } else if (movedCount > 1) {
+          get().showToast(`已整體移動 ${movedCount} 個選中節點`);
+        }
+      }
+      return movedCount;
+    },
+
+    detachTopicAction: (topicId, worldPos) => {
+      const sheet = getActiveSheet(get().workbook);
+      if (topicId === sheet.rootTopicId || !sheet.topics[topicId]) {
+        get().showToast('中心主題無法脫離為自由主題');
+        return false;
+      }
+      const fallbackX = worldPos?.x ?? 260;
+      const fallbackY = worldPos?.y ?? 160;
+      let detached = false;
+      commit((draft) => {
+        detached = detachTopicToFloating(getActiveSheet(draft), topicId, fallbackX, fallbackY);
+      });
+      if (detached) {
+        set({ selectedTopicId: topicId, selectedTopicIds: [topicId], editingTopicId: null });
+        get().showToast('已脫離為自由主題（可任意拖曳位置，拖回其他節點可重新接上）');
+      }
+      return detached;
+    },
+
+    setMainBranchFreeOffset: (topicId, offset, sideOverride, logicSideOverride) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        const node = sheet.topics[topicId];
+        if (!node || node.parentId !== sheet.rootTopicId) return;
+        if (sideOverride) node.side = sideOverride;
+        if (logicSideOverride) {
+          const defaultDir = sheet.structure === 'logic-left' ? 'left' : 'right';
+          if (logicSideOverride === defaultDir) delete node.logicSide;
+          else node.logicSide = logicSideOverride;
+        }
+        if (!offset || (Math.abs(offset.dx) < 1 && Math.abs(offset.dy) < 1)) {
+          delete node.freeOffset;
+        } else {
+          node.freeOffset = { dx: Math.round(offset.dx), dy: Math.round(offset.dy) };
+        }
+      });
+    },
+
+    resetAllBranchOffsets: () => {
+      let cleared = 0;
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        for (const t of Object.values(sheet.topics)) {
+          if (t.freeOffset) {
+            delete t.freeOffset;
+            cleared++;
+          }
+        }
+      });
+      get().showToast(cleared > 0 ? `已重置 ${cleared} 條主分支自由位置並自動對齊` : '所有主分支皆已自動對齊');
+    },
+
+    // Styles, Markers, Tasks, Tags, Notes & Images
+    updateTopicStyle: (topicId, patch) => {
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node) return;
+        node.style = { ...(node.style ?? {}), ...patch };
+      });
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        delete nextSizes[topicId];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+    },
+
+    resetTopicStyle: (topicId) => {
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node) return;
+        delete node.style;
+      });
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        delete nextSizes[topicId];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+    },
+
+    toggleTopicMarker: (topicId, markerId) => {
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node) return;
+        const next = toggleMarkerList(node.markers, markerId);
+        node.markers = next.length > 0 ? next : undefined;
+      });
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        delete nextSizes[topicId];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+    },
+
+    setTopicTaskStatus: (topicId, status) => {
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node) return;
+        node.taskStatus = status === 'none' ? undefined : status;
+      });
+      set((state) => ({ measureEpoch: state.measureEpoch + 1 }));
+    },
+
+    cycleTopicTaskStatus: (topicId) => {
+      const node = getActiveSheet(get().workbook).topics[topicId];
+      if (!node) return;
+      get().setTopicTaskStatus(topicId, cycleTaskStatus(node.taskStatus));
+    },
+
+    addTopicLabel: (topicId, rawLabel) => {
+      const label = rawLabel.trim().replace(/^#/, '');
+      if (!label) return;
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node) return;
+        const list = node.labels ?? [];
+        if (!list.includes(label)) {
+          node.labels = [...list, label];
+        }
+      });
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        delete nextSizes[topicId];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+    },
+
+    removeTopicLabel: (topicId, label) => {
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node?.labels) return;
+        const next = node.labels.filter((l) => l !== label);
+        node.labels = next.length > 0 ? next : undefined;
+      });
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        delete nextSizes[topicId];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+    },
+
+    renameTopicLabel: (topicId, rawOldLabel, rawNewLabel) => {
+      const oldLabel = rawOldLabel.trim().replace(/^#/, '');
+      const newLabel = rawNewLabel.trim().replace(/^#/, '');
+      if (!oldLabel || !newLabel || oldLabel === newLabel) return false;
+
+      let changed = false;
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node?.labels || !node.labels.includes(oldLabel)) return;
+        const next: string[] = [];
+        const seen = new Set<string>();
+        for (const lbl of node.labels) {
+          const mapped = lbl === oldLabel ? newLabel : lbl;
+          if (!seen.has(mapped)) {
+            seen.add(mapped);
+            next.push(mapped);
+          }
+        }
+        node.labels = next;
+        changed = true;
+      });
+
+      if (changed) {
+        set((state) => {
+          const nextSizes = { ...state.measuredSizes };
+          delete nextSizes[topicId];
+          return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+        });
+        get().showToast(`已將此節點的 #${oldLabel} 改為 #${newLabel}`);
+      }
+      return changed;
+    },
+
+    renameLabelAcrossWorkbook: (rawOldLabel, rawNewLabel) => {
+      const oldLabel = rawOldLabel.trim().replace(/^#/, '');
+      const newLabel = rawNewLabel.trim().replace(/^#/, '');
+      if (!oldLabel || !newLabel || oldLabel === newLabel) {
+        return { updatedTopics: 0, merged: false };
+      }
+
+      const wb = get().workbook;
+      let alreadyHasTarget = false;
+      for (const s of wb.sheets) {
+        for (const t of Object.values(s.topics)) {
+          if (t.labels?.includes(newLabel)) {
+            alreadyHasTarget = true;
+            break;
+          }
+        }
+        if (alreadyHasTarget) break;
+      }
+
+      let updatedTopics = 0;
+      const touchedActiveTopicIds: string[] = [];
+      const activeSheetId = wb.activeSheetId;
+
+      commit((draft) => {
+        for (const sheet of draft.sheets) {
+          for (const topic of Object.values(sheet.topics)) {
+            if (!topic.labels || !topic.labels.includes(oldLabel)) continue;
+            const next: string[] = [];
+            const seen = new Set<string>();
+            for (const lbl of topic.labels) {
+              const mapped = lbl === oldLabel ? newLabel : lbl;
+              if (!seen.has(mapped)) {
+                seen.add(mapped);
+                next.push(mapped);
+              }
+            }
+            topic.labels = next;
+            updatedTopics += 1;
+            if (sheet.id === activeSheetId) {
+              touchedActiveTopicIds.push(topic.id);
+            }
+          }
+        }
+      });
+
+      if (updatedTopics > 0) {
+        set((state) => {
+          const nextSizes = { ...state.measuredSizes };
+          for (const id of touchedActiveTopicIds) delete nextSizes[id];
+          const nextSearch =
+            state.search.tagFilter === oldLabel
+              ? { ...state.search, tagFilter: newLabel, activeMatchIndex: 0 }
+              : state.search;
+          return {
+            measuredSizes: nextSizes,
+            measureEpoch: state.measureEpoch + 1,
+            search: nextSearch,
+          };
+        });
+        get().showToast(
+          alreadyHasTarget
+            ? `已將 #${oldLabel} 合併至 #${newLabel}（同步更新 ${updatedTopics} 個節點，可 Ctrl+Z 復原）`
+            : `已將全檔 ${updatedTopics} 個節點的 #${oldLabel} 改為 #${newLabel}（可 Ctrl+Z 復原）`
+        );
+      }
+
+      return { updatedTopics, merged: alreadyHasTarget };
+    },
+
+    deleteLabelAcrossWorkbook: (rawLabel) => {
+      const targetLabel = rawLabel.trim().replace(/^#/, '');
+      if (!targetLabel) return 0;
+
+      let updatedTopics = 0;
+      const touchedActiveTopicIds: string[] = [];
+      const activeSheetId = get().workbook.activeSheetId;
+
+      commit((draft) => {
+        for (const sheet of draft.sheets) {
+          for (const topic of Object.values(sheet.topics)) {
+            if (!topic.labels || !topic.labels.includes(targetLabel)) continue;
+            const next = topic.labels.filter((l) => l !== targetLabel);
+            topic.labels = next.length > 0 ? next : undefined;
+            updatedTopics += 1;
+            if (sheet.id === activeSheetId) {
+              touchedActiveTopicIds.push(topic.id);
+            }
+          }
+        }
+      });
+
+      if (updatedTopics > 0) {
+        set((state) => {
+          const nextSizes = { ...state.measuredSizes };
+          for (const id of touchedActiveTopicIds) delete nextSizes[id];
+          const nextSearch =
+            state.search.tagFilter === targetLabel
+              ? { ...state.search, tagFilter: null, activeMatchIndex: 0 }
+              : state.search;
+          return {
+            measuredSizes: nextSizes,
+            measureEpoch: state.measureEpoch + 1,
+            search: nextSearch,
+          };
+        });
+        get().showToast(`已從全檔 ${updatedTopics} 個節點移除 #${targetLabel}（可 Ctrl+Z 復原）`);
+      }
+
+      return updatedTopics;
+    },
+
+    setTopicNote: (topicId, note) => {
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node) return;
+        node.note = note.trim() ? note : undefined;
+      });
+    },
+
+    setTopicImage: (topicId, image) => {
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node) return;
+        node.image = image ?? undefined;
+      });
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        delete nextSizes[topicId];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+    },
+
+    pasteImageAttachment: (image, targetTopicId, options = {}) => {
+      const sheet = getActiveSheet(get().workbook);
+      let resultingId: string | null = null;
+
+      if (options.floatingPos) {
+        const cleanTitle =
+          image.name?.replace(/\.[^.]+$/, '').slice(0, 32) || '貼上圖片';
+        commit((draft) => {
+          const s = getActiveSheet(draft);
+          const newId = addFloatingTopic(
+            s,
+            options.floatingPos!.x,
+            options.floatingPos!.y,
+            cleanTitle
+          );
+          if (s.topics[newId]) {
+            s.topics[newId].image = image;
+          }
+          resultingId = newId;
+        });
+      } else {
+        const resolvedTargetId =
+          targetTopicId && sheet.topics[targetTopicId]
+            ? targetTopicId
+            : get().selectedTopicId && sheet.topics[get().selectedTopicId!]
+              ? get().selectedTopicId!
+              : sheet.rootTopicId;
+        const targetNode = sheet.topics[resolvedTargetId];
+        const defaultBehavior = useSettingsStore.getState().settings.imagePasteBehavior ?? 'child';
+        const shouldCreateChild =
+          options.forceChild ||
+          (!options.replaceExisting &&
+            (defaultBehavior === 'child' ||
+              resolvedTargetId === sheet.rootTopicId ||
+              Boolean(targetNode?.image?.dataUrl)));
+
+        if (shouldCreateChild) {
+          const cleanTitle =
+            image.name?.replace(/\.[^.]+$/, '').slice(0, 32) || '圖片節點';
+          commit((draft) => {
+            const s = getActiveSheet(draft);
+            const newId = addChildTopic(s, resolvedTargetId, { title: cleanTitle });
+            if (newId && s.topics[newId]) {
+              s.topics[newId].image = image;
+              resultingId = newId;
+            }
+          });
+        } else {
+          commit((draft) => {
+            const node = getActiveSheet(draft).topics[resolvedTargetId];
+            if (!node) return;
+            node.image = image;
+            resultingId = resolvedTargetId;
+          });
+        }
+      }
+
+      if (resultingId) {
+        set((state) => {
+          const nextSizes = { ...state.measuredSizes };
+          delete nextSizes[resultingId!];
+          return {
+            selectedTopicId: resultingId,
+            selectedTopicIds: [resultingId!],
+            measuredSizes: nextSizes,
+            measureEpoch: state.measureEpoch + 1,
+          };
+        });
+        get().showToast(`🖼️ 已貼上圖片「${image.name || '圖片'}」（點擊可放大燈箱）`);
+      }
+      return resultingId;
+    },
+
+    updateTopicImageWidth: (topicId, width) => {
+      const clamped = Math.max(64, Math.min(560, Math.round(width)));
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node?.image) return;
+        node.image.width = clamped;
+        if (node.image.naturalWidth && node.image.naturalHeight) {
+          node.image.height = Math.max(
+            36,
+            Math.round((clamped / node.image.naturalWidth) * node.image.naturalHeight)
+          );
+        }
+      });
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        delete nextSizes[topicId];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+    },
+
+    batchUpdateTopicImageWidth: (ids, width) => {
+      const clamped = Math.max(64, Math.min(560, Math.round(width)));
+      let updatedCount = 0;
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        for (const id of ids) {
+          const node = sheet.topics[id];
+          if (!node?.image?.dataUrl) continue;
+          node.image.width = clamped;
+          if (node.image.naturalWidth && node.image.naturalHeight) {
+            node.image.height = Math.max(
+              36,
+              Math.round((clamped / node.image.naturalWidth) * node.image.naturalHeight)
+            );
+          }
+          updatedCount++;
+        }
+      });
+      if (updatedCount > 0) {
+        set((state) => {
+          const nextSizes = { ...state.measuredSizes };
+          for (const id of ids) delete nextSizes[id];
+          return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+        });
+        get().showToast(`已批次調整 ${updatedCount} 張圖片寬度為 ${clamped}px`);
+      }
+    },
+
+    batchRemoveTopicImages: (ids) => {
+      let removedCount = 0;
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        for (const id of ids) {
+          const node = sheet.topics[id];
+          if (node?.image) {
+            delete node.image;
+            removedCount++;
+          }
+        }
+      });
+      if (removedCount > 0) {
+        set((state) => {
+          const nextSizes = { ...state.measuredSizes };
+          for (const id of ids) delete nextSizes[id];
+          return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+        });
+        get().showToast(`已批次移除 ${removedCount} 張圖片附件`);
+      }
+    },
+
+    setLightboxImage: (lightboxImage) => set({ lightboxImage }),
+
+    setTopicCallout: (topicId, text, bgColor) => {
+      const trimmed = text.trim();
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node) return;
+        if (!trimmed) {
+          delete node.callout;
+        } else {
+          node.callout = {
+            text: trimmed,
+            bgColor: bgColor ?? node.callout?.bgColor,
+          };
+        }
+      });
+    },
+
+    removeTopicCallout: (topicId) => {
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node) return;
+        delete node.callout;
+      });
+    },
+
+    // Visual Elements: Boundary, Summary, Relationship
+    toggleBoundary: (topicId, title) => {
+      const sheet = getActiveSheet(get().workbook);
+      if (!sheet.topics[topicId]) return;
+      const existing = (sheet.boundaries ?? []).find((b) => b.topicId === topicId);
+      if (existing) {
+        commit((draft) => {
+          const s = getActiveSheet(draft);
+          s.boundaries = (s.boundaries ?? []).filter((b) => b.id !== existing.id);
+        });
+        get().showToast('已移除外框');
+        return;
+      }
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (!s.boundaries) s.boundaries = [];
+        s.boundaries.push({
+          id: `bnd_${nanoid(8)}`,
+          topicId,
+          title: title ?? '外框分組',
+          dashed: true,
+        });
+      });
+      get().showToast('已新增外框分組');
+    },
+
+    updateBoundary: (boundaryId, patch) => {
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        const item = s.boundaries?.find((b) => b.id === boundaryId);
+        if (item) Object.assign(item, patch);
+      });
+    },
+
+    removeBoundary: (boundaryId) => {
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (s.boundaries) {
+          s.boundaries = s.boundaries.filter((b) => b.id !== boundaryId);
+        }
+      });
+    },
+
+    addSummaryForTopic: (parentTopicId, title = '階段概要') => {
+      const sheet = getActiveSheet(get().workbook);
+      const node = sheet.topics[parentTopicId];
+      if (!node) return;
+
+      // 若選取的是無子節點的葉節點，自動改為對其父節點下的同級範圍建立概要
+      let targetParentId = parentTopicId;
+      let range: [number, number] = [0, Math.max(0, node.childrenIds.length - 1)];
+
+      if (node.childrenIds.length === 0) {
+        if (!node.parentId || !sheet.topics[node.parentId]) {
+          get().showToast('此節點沒有子主題可供建立概要');
+          return;
+        }
+        const parent = sheet.topics[node.parentId];
+        targetParentId = parent.id;
+        range = [0, Math.max(0, parent.childrenIds.length - 1)];
+      }
+
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (!s.summaries) s.summaries = [];
+        s.summaries.push({
+          id: `sum_${nanoid(8)}`,
+          parentTopicId: targetParentId,
+          range,
+          title,
+        });
+      });
+      get().showToast('已新增花括號概要');
+    },
+
+    updateSummary: (summaryId, patch) => {
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        const item = s.summaries?.find((x) => x.id === summaryId);
+        if (item) Object.assign(item, patch);
+      });
+    },
+
+    removeSummary: (summaryId) => {
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (s.summaries) {
+          s.summaries = s.summaries.filter((x) => x.id !== summaryId);
+        }
+      });
+    },
+
+    startRelationshipLinking: (sourceTopicId) => {
+      const sheet = getActiveSheet(get().workbook);
+      if (!sheet.topics[sourceTopicId]) return;
+      set({ linkingSourceId: sourceTopicId, editingTopicId: null });
+      get().showToast('請移動滑鼠指向目標節點並點擊建立關聯線（按 Esc 或右鍵取消）');
+    },
+
+    cancelRelationshipLinking: () => {
+      set({ linkingSourceId: null });
+    },
+
+    completeRelationshipTo: (targetTopicId) => {
+      const srcId = get().linkingSourceId;
+      if (!srcId || srcId === targetTopicId) {
+        set({ linkingSourceId: null });
+        return null;
+      }
+      const newRelId = `rel_${nanoid(8)}`;
+      commit(
+        (draft) => {
+          const s = getActiveSheet(draft);
+          if (!s.relationships) s.relationships = [];
+          s.relationships.push({
+            id: newRelId,
+            sourceTopicId: srcId,
+            targetTopicId,
+            title: '關聯',
+            dashed: true,
+            arrowMode: 'end',
+          });
+        },
+        { extraState: { linkingSourceId: null } }
+      );
+      get().showToast('已建立關聯線（拖曳中央圓點可調弧度，拖曳端點可改接節點）');
+      return newRelId;
+    },
+
+    updateRelationship: (relId, patch) => {
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        const item = s.relationships?.find((r) => r.id === relId);
+        if (item) {
+          Object.assign(item, patch);
+          if ('cp1Offset' in patch && patch.cp1Offset === undefined) delete item.cp1Offset;
+          if ('cp2Offset' in patch && patch.cp2Offset === undefined) delete item.cp2Offset;
+        }
+      });
+    },
+
+    resetRelationshipCurve: (relId) => {
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        const item = s.relationships?.find((r) => r.id === relId);
+        if (item) {
+          delete item.cp1Offset;
+          delete item.cp2Offset;
+        }
+      });
+      get().showToast('已重置關聯線預設曲線');
+    },
+
+    removeRelationship: (relId) => {
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (s.relationships) {
+          s.relationships = s.relationships.filter((r) => r.id !== relId);
+        }
+      });
+      get().showToast('已移除關聯線');
+    },
+
+    // Phase 11 & 11.1: World-Space Freehand Ink Strokes & PureRef Ink Layers
+    addStrokeAction: (stroke) => {
+      if (!stroke.points || stroke.points.length === 0) return;
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (!s.strokes) s.strokes = [];
+        s.strokes.push(stroke);
+      });
+    },
+
+    removeStrokeAction: (strokeId) => {
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (s.strokes) {
+          s.strokes = s.strokes.filter((st) => st.id !== strokeId);
+        }
+        if (s.inkLayers) {
+          for (const layer of s.inkLayers) {
+            layer.strokes = layer.strokes.filter((st) => st.id !== strokeId);
+          }
+          s.inkLayers = s.inkLayers.filter((l) => l.strokes.length > 0);
+        }
+      });
+    },
+
+    clearStrokesAction: () => {
+      const sheetNow = getActiveSheet(get().workbook);
+      const flatCount = (sheetNow.strokes ?? []).length;
+      const layerStrokeCount = (sheetNow.inkLayers ?? []).reduce((sum, l) => sum + l.strokes.length, 0);
+      const total = flatCount + layerStrokeCount;
+      if (total === 0) return;
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        s.strokes = [];
+        s.inkLayers = [];
+      });
+      set({ selectedInkLayerId: null });
+      get().showToast(`已清空 ${total} 筆塗鴉（可按 Ctrl+Z 復原）`);
+    },
+
+    selectInkLayer: (layerId) => {
+      set({ selectedInkLayerId: layerId });
+    },
+
+    focusInkLayer: (layerId) => {
+      set({
+        selectedInkLayerId: layerId,
+        focusInkLayerSignal: {
+          layerId,
+          seq: allocateFocusSignalSeq(),
+        },
+      });
+    },
+
+    requestEditInkLayer: (layerId) => {
+      set({
+        selectedInkLayerId: layerId === '__new__' ? null : layerId,
+        editInkLayerSignal: {
+          layerId,
+          seq: allocateFocusSignalSeq(),
+        },
+      });
+    },
+
+    consumeFocusTopicSignal: (seq) => {
+      set((state) => (state.focusTopicSignal?.seq === seq ? { focusTopicSignal: null } : state));
+    },
+
+    consumeFocusInkLayerSignal: (seq) => {
+      set((state) =>
+        state.focusInkLayerSignal?.seq === seq ? { focusInkLayerSignal: null } : state
+      );
+    },
+
+    consumeEditInkLayerSignal: (seq) => {
+      set((state) =>
+        state.editInkLayerSignal?.seq === seq ? { editInkLayerSignal: null } : state
+      );
+    },
+
+    addStrokeToInkLayer: (layerId, stroke, layerName) => {
+      if (!stroke.points || stroke.points.length === 0) return;
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (!s.inkLayers) s.inkLayers = [];
+        // Migrate legacy flat strokes if user edits the virtual legacy layer
+        if (layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
+          s.inkLayers.unshift({
+            id: LEGACY_STROKES_LAYER_ID,
+            name: '塗鴉圖層',
+            x: 0,
+            y: 0,
+            rotation: 0,
+            strokes: [...s.strokes],
+            createdAt: s.strokes[0]?.createdAt ?? Date.now(),
+            updatedAt: Date.now(),
+          });
+          s.strokes = [];
+        }
+        const existing = s.inkLayers.find((l) => l.id === layerId);
+        if (existing) {
+          existing.strokes.push(stroke);
+          existing.updatedAt = Date.now();
+        } else {
+          const nextNum = s.inkLayers.length + 1;
+          const newLayer: InkLayerItem = {
+            id: layerId,
+            name: layerName || `塗鴉圖層 #${nextNum}`,
+            x: 0,
+            y: 0,
+            rotation: 0,
+            strokes: [stroke],
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          };
+          s.inkLayers.push(newLayer);
+        }
+      });
+    },
+
+    removeStrokeFromInkLayer: (layerId, strokeId) => {
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
+          s.strokes = s.strokes.filter((st) => st.id !== strokeId);
+          return;
+        }
+        if (!s.inkLayers) return;
+        const target = s.inkLayers.find((l) => l.id === layerId);
+        if (!target) return;
+        target.strokes = target.strokes.filter((st) => st.id !== strokeId);
+        target.updatedAt = Date.now();
+        if (target.strokes.length === 0) {
+          s.inkLayers = s.inkLayers.filter((l) => l.id !== layerId);
+        }
+      });
+    },
+
+    updateInkLayerTransform: (layerId, patch) => {
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (!s.inkLayers) s.inkLayers = [];
+        if (layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
+          s.inkLayers.unshift({
+            id: LEGACY_STROKES_LAYER_ID,
+            name: '塗鴉圖層',
+            x: 0,
+            y: 0,
+            rotation: 0,
+            strokes: [...s.strokes],
+            createdAt: s.strokes[0]?.createdAt ?? Date.now(),
+            updatedAt: Date.now(),
+          });
+          s.strokes = [];
+        }
+        const target = s.inkLayers.find((l) => l.id === layerId);
+        if (!target) return;
+        if (typeof patch.x === 'number' && Number.isFinite(patch.x)) {
+          target.x = Math.round(patch.x * 10) / 10;
+        }
+        if (typeof patch.y === 'number' && Number.isFinite(patch.y)) {
+          target.y = Math.round(patch.y * 10) / 10;
+        }
+        if (typeof patch.rotation === 'number' && Number.isFinite(patch.rotation)) {
+          // Freeze rotation pivot on first rotation so future edits inside this layer never drift!
+          if (!target.pivot) {
+            const lb = computeInkLayerLocalBounds(target);
+            if (lb) target.pivot = { cx: lb.cx, cy: lb.cy };
+          }
+          // Normalize rotation to [-180, 180]
+          let norm = ((patch.rotation + 180) % 360 + 360) % 360 - 180;
+          if (Math.abs(norm) < 0.05) norm = 0;
+          target.rotation = Math.round(norm * 10) / 10;
+        }
+        target.updatedAt = Date.now();
+      });
+    },
+
+    renameInkLayer: (layerId, rawName) => {
+      const name = rawName.trim();
+      if (!name) return;
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (!s.inkLayers) s.inkLayers = [];
+        if (layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
+          s.inkLayers.unshift({
+            id: LEGACY_STROKES_LAYER_ID,
+            name: '塗鴉圖層',
+            x: 0,
+            y: 0,
+            rotation: 0,
+            strokes: s.strokes.map((st) => ({
+              ...st,
+              points: st.points.map((p) => ({ x: p.x, y: p.y })),
+            })),
+            createdAt: s.strokes[0]?.createdAt ?? Date.now(),
+            updatedAt: Date.now(),
+          });
+          s.strokes = [];
+        }
+        const target = s.inkLayers.find((l) => l.id === layerId);
+        if (!target) return;
+        target.name = name;
+        target.updatedAt = Date.now();
+      });
+    },
+
+    toggleInkLayerVisibility: (layerId) => {
+      let nextVisible: boolean | null = null;
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (!s.inkLayers) s.inkLayers = [];
+        if (layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
+          s.inkLayers.unshift({
+            id: LEGACY_STROKES_LAYER_ID,
+            name: '塗鴉圖層',
+            x: 0,
+            y: 0,
+            rotation: 0,
+            strokes: s.strokes.map((st) => ({
+              ...st,
+              points: st.points.map((p) => ({ x: p.x, y: p.y })),
+            })),
+            createdAt: s.strokes[0]?.createdAt ?? Date.now(),
+            updatedAt: Date.now(),
+          });
+          s.strokes = [];
+        }
+        const target = s.inkLayers.find((l) => l.id === layerId);
+        if (!target) return;
+        const currentlyVisible = target.visible !== false;
+        target.visible = !currentlyVisible;
+        target.updatedAt = Date.now();
+        nextVisible = target.visible;
+      });
+      if (nextVisible !== null) {
+        get().showToast(nextVisible ? '已顯示塗鴉圖層' : '已隱藏塗鴉圖層');
+      }
+    },
+
+    toggleInkLayerLock: (layerId) => {
+      let nextLocked: boolean | null = null;
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (!s.inkLayers) s.inkLayers = [];
+        if (layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
+          s.inkLayers.unshift({
+            id: LEGACY_STROKES_LAYER_ID,
+            name: '塗鴉圖層',
+            x: 0,
+            y: 0,
+            rotation: 0,
+            strokes: s.strokes.map((st) => ({
+              ...st,
+              points: st.points.map((p) => ({ x: p.x, y: p.y })),
+            })),
+            createdAt: s.strokes[0]?.createdAt ?? Date.now(),
+            updatedAt: Date.now(),
+          });
+          s.strokes = [];
+        }
+        const target = s.inkLayers.find((l) => l.id === layerId);
+        if (!target) return;
+        target.locked = !Boolean(target.locked);
+        target.updatedAt = Date.now();
+        nextLocked = target.locked;
+      });
+      if (nextLocked !== null) {
+        get().showToast(nextLocked ? '🔒 已鎖定塗鴉圖層（畫布點擊將穿透）' : '🔓 已解鎖塗鴉圖層');
+      }
+    },
+
+    reorderInkLayer: (layerId, direction) => {
+      let moved = false;
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (!s.inkLayers) s.inkLayers = [];
+        if (s.strokes && s.strokes.length > 0) {
+          const alreadyMigrated = s.inkLayers.some((l) => l.id === LEGACY_STROKES_LAYER_ID);
+          if (!alreadyMigrated) {
+            s.inkLayers.unshift({
+              id: LEGACY_STROKES_LAYER_ID,
+              name: '塗鴉圖層',
+              x: 0,
+              y: 0,
+              rotation: 0,
+              strokes: s.strokes.map((st) => ({
+                ...st,
+                points: st.points.map((p) => ({ x: p.x, y: p.y })),
+              })),
+              createdAt: s.strokes[0]?.createdAt ?? Date.now(),
+              updatedAt: Date.now(),
+            });
+          }
+          s.strokes = [];
+        }
+        const idx = s.inkLayers.findIndex((l) => l.id === layerId);
+        if (idx === -1) return;
+        // SVG paints later array elements on top: 'up' moves toward end (higher z-order), 'down' moves toward 0.
+        const nextIdx = direction === 'up' ? idx + 1 : idx - 1;
+        if (nextIdx < 0 || nextIdx >= s.inkLayers.length) return;
+        const [item] = s.inkLayers.splice(idx, 1);
+        s.inkLayers.splice(nextIdx, 0, item);
+        moved = true;
+      });
+      if (moved) {
+        get().showToast(direction === 'up' ? '已將圖層上移一層' : '已將圖層下移一層');
+      }
+    },
+
+    duplicateInkLayer: (layerId) => {
+      let createdId: string | null = null;
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (!s.inkLayers) s.inkLayers = [];
+        let source = s.inkLayers.find((l) => l.id === layerId);
+        if (!source && layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
+          source = {
+            id: LEGACY_STROKES_LAYER_ID,
+            name: '塗鴉圖層',
+            x: 0,
+            y: 0,
+            rotation: 0,
+            strokes: [...s.strokes],
+            createdAt: s.strokes[0]?.createdAt ?? Date.now(),
+            updatedAt: Date.now(),
+          };
+          s.inkLayers.unshift(source);
+          s.strokes = [];
+        }
+        if (!source || source.strokes.length === 0) return;
+        const newId = `ink_layer_${nanoid(8)}`;
+        const now = Date.now();
+        const copy: InkLayerItem = {
+          id: newId,
+          name: `${source.name || '塗鴉圖層'} 複本`,
+          groupId: source.groupId,
+          x: source.x + 28,
+          y: source.y + 28,
+          rotation: source.rotation,
+          pivot: source.pivot ? { cx: source.pivot.cx, cy: source.pivot.cy } : undefined,
+          visible: source.visible,
+          locked: source.locked,
+          strokes: source.strokes.map((st) => ({
+            id: `strk_${nanoid(8)}`,
+            tool: st.tool,
+            color: st.color,
+            width: st.width,
+            opacity: st.opacity,
+            points: st.points.map((p) => ({ x: p.x, y: p.y })),
+            dashed: st.dashed,
+            arrowMode: st.arrowMode,
+            fillOpacity: st.fillOpacity,
+            authorName: st.authorName,
+            authorColor: st.authorColor,
+            createdAt: now,
+          })),
+          createdAt: now,
+          updatedAt: now,
+        };
+        s.inkLayers.push(copy);
+        createdId = newId;
+      });
+      if (createdId) {
+        get().showToast('已複製塗鴉圖層');
+      }
+      return createdId;
+    },
+
+    removeInkLayer: (layerId) => {
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (layerId === LEGACY_STROKES_LAYER_ID) {
+          s.strokes = [];
+        }
+        if (s.inkLayers) {
+          s.inkLayers = s.inkLayers.filter((l) => l.id !== layerId);
+        }
+      });
+      if (get().selectedInkLayerId === layerId) {
+        set({ selectedInkLayerId: null });
+      }
+      get().showToast('已刪除塗鴉圖層（可按 Ctrl+Z 復原）');
+    },
+
+    clearAllInkLayers: () => {
+      get().clearStrokesAction();
+    },
+
+    // Subtree Clipboard & Markdown Paste
+    copySubtree: (topicId) => {
+      const sheet = getActiveSheet(get().workbook);
+      const id = topicId ?? get().selectedTopicId;
+      if (!id || !sheet.topics[id]) return null;
+      const cloned = cloneSubtreeData(sheet, id);
+      if (!cloned) return null;
+      set({ clipboardSubtree: cloned });
+
+      // Generate plain Markdown string for system clipboard interoperability
+      const tempSheet = {
+        ...sheet,
+        rootTopicId: cloned.rootId,
+        topics: cloned.topics,
+        floatingTopics: [],
+      };
+      const md = exportSheetToMarkdown(tempSheet);
+      get().showToast(`已複製子樹「${sheet.topics[id].title}」`);
+      return md;
+    },
+
+    cutSubtree: (topicId) => {
+      const sheet = getActiveSheet(get().workbook);
+      const id = topicId ?? get().selectedTopicId;
+      if (!id || id === sheet.rootTopicId || !sheet.topics[id]) return null;
+      const md = get().copySubtree(id);
+      if (md !== null) {
+        get().removeTopic(id);
+        get().showToast('已剪下分支');
+      }
+      return md;
+    },
+
+    pasteSubtree: (targetParentId) => {
+      const sub = get().clipboardSubtree;
+      if (!sub) return false;
+      const sheet = getActiveSheet(get().workbook);
+      const parentId = targetParentId ?? get().selectedTopicId ?? sheet.rootTopicId;
+      let newRootId: string | null = null;
+      commit((draft) => {
+        const draftSheet = getActiveSheet(draft);
+        newRootId = insertSubtreeUnder(draftSheet, parentId, sub);
+      });
+      if (newRootId) {
+        set({ selectedTopicId: newRootId, editingTopicId: null });
+        get().showToast('已貼上子樹分支');
+        return true;
+      }
+      return false;
+    },
+
+    pasteStructuredText: (text, targetParentId) => {
+      const forest = parseMarkdownToForest(text);
+      if (forest.length === 0) return false;
+      const wb = get().workbook;
+      const sheet = getActiveSheet(wb);
+      const parentId = targetParentId ?? get().selectedTopicId ?? sheet.rootTopicId;
+      const autoFetch = useSettingsStore.getState().settings.autoFetchLinkOnPaste;
+
+      let result: { createdIds: string[]; linkPairs: Array<{ topicId: string; url: string }> } = {
+        createdIds: [],
+        linkPairs: [],
+      };
+
+      commit((draft) => {
+        const draftSheet = getActiveSheet(draft);
+        result = insertParsedForestUnder(draftSheet, parentId, forest, autoFetch);
+      });
+
+      if (result.createdIds.length > 0) {
+        set({
+          selectedTopicId: result.createdIds[result.createdIds.length - 1],
+          editingTopicId: null,
+        });
+        get().showToast(`已從文字大綱貼上 ${result.createdIds.length} 個分支`);
+        if (autoFetch) {
+          for (const pair of result.linkPairs) {
+            triggerMetadataFetch(wb.id, sheet.id, pair.topicId, pair.url);
+          }
+        }
+        return true;
+      }
+      return false;
+    },
+
+    // Search & Filter (respects global enableFloatingSearchBar setting)
+    openSearch: () => {
+      const enableFloating = Boolean(useSettingsStore.getState().settings.enableFloatingSearchBar);
+      const st = get();
+      if (enableFloating || st.viewMode === 'outliner' || st.zenMode) {
+        set((state) => ({
+          search: { ...state.search, open: true },
+        }));
+      } else {
+        set((state) => ({
+          outlineSidebarOpen: true,
+          outlineSearchFocusSeq: state.outlineSearchFocusSeq + 1,
+        }));
+      }
+    },
+
+    closeSearch: () =>
+      set({
+        search: { ...INITIAL_SEARCH_STATE },
+      }),
+
+    setSearchQuery: (query) => {
+      set((state) => ({
+        search: { ...state.search, query, activeMatchIndex: 0 },
+      }));
+      const st = get();
+      const matches = searchWorkbookMatches(
+        st.workbook,
+        query,
+        st.search.preset,
+        st.search.tagFilter
+      );
+      if (matches.length > 0) {
+        get().jumpToMatch(matches[0].sheetId, matches[0].topicId);
+      }
+    },
+
+    setFilterPreset: (preset) => {
+      set((state) => ({
+        search: { ...state.search, preset, activeMatchIndex: 0 },
+      }));
+    },
+
+    setTagFilter: (tagFilter) => {
+      set((state) => ({
+        search: { ...state.search, tagFilter, activeMatchIndex: 0 },
+      }));
+    },
+
+    stepSearchMatch: (delta) => {
+      const st = get();
+      const matches = searchWorkbookMatches(
+        st.workbook,
+        st.search.query,
+        st.search.preset,
+        st.search.tagFilter
+      );
+      if (matches.length === 0) return;
+      const nextIdx = (st.search.activeMatchIndex + delta + matches.length) % matches.length;
+      set((state) => ({
+        search: { ...state.search, activeMatchIndex: nextIdx },
+      }));
+      get().jumpToMatch(matches[nextIdx].sheetId, matches[nextIdx].topicId);
+    },
+
+    jumpToMatch: (sheetId, topicId) => {
+      const wb = get().workbook;
+      const targetSheet = wb.sheets.find((s) => s.id === sheetId);
+      if (!targetSheet || !targetSheet.topics[topicId]) return;
+
+      const needsSheetSwitch = wb.activeSheetId !== sheetId;
+      commit(
+        (draft) => {
+          draft.activeSheetId = sheetId;
+          const draftSheet = draft.sheets.find((s) => s.id === sheetId);
+          if (draftSheet) {
+            expandAncestors(draftSheet, topicId);
+          }
+        },
+        {
+          recordHistory: false,
+          extraState: {
+            selectedTopicId: topicId,
+            editingTopicId: null,
+            ...(needsSheetSwitch
+              ? { measuredSizes: {}, measureEpoch: get().measureEpoch + 1 }
+              : {}),
+            focusTopicSignal: { topicId, seq: allocateFocusSignalSeq() },
+          },
+        }
+      );
+    },
+
+    // Smart Link Paste & Card Controls
+    // Always inserts pasted URL(s) as child node(s) under the selected topic (never overwrites selected node).
+    pasteUrls: (urls, targetTopicId) => {
+      if (urls.length === 0) return;
+      const autoFetch = useSettingsStore.getState().settings.autoFetchLinkOnPaste;
+      const wb = get().workbook;
+      const activeSheet = getActiveSheet(wb);
+      const selectedId = targetTopicId ?? get().selectedTopicId ?? activeSheet.rootTopicId;
+
+      const createdPairs: { topicId: string; url: string }[] = [];
+
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        const parentId = sheet.topics[selectedId] ? selectedId : sheet.rootTopicId;
+        for (const url of urls) {
+          const newId = addChildTopic(sheet, parentId, {
+            title: formatUrlFallbackTitle(url),
+            link: {
+              url,
+              mediaType: detectPreliminaryMediaType(url),
+              status: autoFetch ? 'loading' : 'ready',
+              displayModeOverride: 'inherit',
+            },
+          });
+          if (newId) {
+            createdPairs.push({ topicId: newId, url });
+          }
+        }
+      });
+
+      if (createdPairs.length > 0) {
+        const last = createdPairs[createdPairs.length - 1];
+        set({ selectedTopicId: last.topicId, editingTopicId: null });
+        if (autoFetch) {
+          get().showToast(
+            createdPairs.length === 1
+              ? '已貼上連結，正在擷取標題與縮圖…'
+              : `已批次貼上 ${createdPairs.length} 筆連結，背景擷取中…`
+          );
+          for (const pair of createdPairs) {
+            triggerMetadataFetch(wb.id, activeSheet.id, pair.topicId, pair.url);
+          }
+        }
+      }
+    },
+
+    attachLinkToTopic: (topicId, url) => {
+      const wb = get().workbook;
+      const activeSheet = getActiveSheet(wb);
+      const autoFetch = useSettingsStore.getState().settings.autoFetchLinkOnPaste;
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        const node = sheet.topics[topicId];
+        if (!node) return;
+        const isPlaceholder = PLACEHOLDER_TITLES.has(node.title.trim());
+        if (isPlaceholder) {
+          node.title = formatUrlFallbackTitle(url);
+          node.titleManuallyEdited = false;
+        }
+        node.link = {
+          url,
+          mediaType: detectPreliminaryMediaType(url),
+          status: autoFetch ? 'loading' : 'ready',
+          displayModeOverride: 'inherit',
+        };
+      });
+      if (autoFetch) {
+        triggerMetadataFetch(wb.id, activeSheet.id, topicId, url);
+      }
+    },
+
+    setTopicLinkDisplayOverride: (topicId, mode) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        const node = sheet.topics[topicId];
+        if (!node?.link) return;
+        node.link.displayModeOverride = mode;
+      });
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        delete nextSizes[topicId];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+    },
+
+    setTopicTweetWidth: (topicId, width) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        const node = sheet.topics[topicId];
+        if (!node?.link) return;
+        node.link.tweetWidth = width;
+      });
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        delete nextSizes[topicId];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+    },
+
+    refreshTopicLink: (topicId) => {
+      const wb = get().workbook;
+      const sheet = getActiveSheet(wb);
+      const node = sheet.topics[topicId];
+      if (!node?.link) return;
+      const url = node.link.url;
+      commit(
+        (draft) => {
+          const draftNode = getActiveSheet(draft).topics[topicId];
+          if (!draftNode?.link) return;
+          draftNode.link.status = 'loading';
+          draftNode.link.errorMessage = undefined;
+          draftNode.titleManuallyEdited = false;
+        },
+        { recordHistory: false }
+      );
+      triggerMetadataFetch(wb.id, sheet.id, topicId, url, true);
+    },
+
+    refreshAllLinksInSheet: () => {
+      const wb = get().workbook;
+      const sheet = getActiveSheet(wb);
+      const linkTargets = Object.values(sheet.topics).filter((t) => Boolean(t.link?.url));
+      if (linkTargets.length === 0) {
+        get().showToast('目前畫布中沒有連結節點可刷新');
+        return;
+      }
+      commit(
+        (draft) => {
+          const draftSheet = getActiveSheet(draft);
+          for (const t of linkTargets) {
+            const dn = draftSheet.topics[t.id];
+            if (dn?.link) {
+              dn.link.status = 'loading';
+              dn.link.errorMessage = undefined;
+            }
+          }
+        },
+        { recordHistory: false }
+      );
+      for (const t of linkTargets) {
+        if (t.link?.url) {
+          triggerMetadataFetch(wb.id, sheet.id, t.id, t.link.url, true);
+        }
+      }
+      get().showToast(`🔄 正在批次重新抓取 ${linkTargets.length} 筆連結資訊與縮圖…`);
+    },
+
+    setTopicLinkCustomThumbnail: (topicId, thumbnailDataUrl) => {
+      commit((draft) => {
+        const node = getActiveSheet(draft).topics[topicId];
+        if (!node?.link) return;
+        node.link.thumbnailDataUrl = thumbnailDataUrl;
+        node.link.status = 'ready';
+        node.link.errorMessage = undefined;
+      });
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        delete nextSizes[topicId];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+      get().showToast('已更新此連結的自訂縮圖');
+    },
+
+    detachTopicLink: (topicId) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        const node = sheet.topics[topicId];
+        if (!node) return;
+        delete node.link;
+        node.titleManuallyEdited = undefined;
+      });
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        delete nextSizes[topicId];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+    },
+
+    // History & Layout Measurement
+    undo: () => {
+      const { past, workbook, future, measureEpoch, openWorkbooks } = get();
+      if (past.length === 0) return;
+      const previous = past[past.length - 1];
+      set({
+        workbook: previous,
+        openWorkbooks: { ...openWorkbooks, [previous.id]: previous },
+        past: past.slice(0, -1),
+        future: [workbook, ...future.slice(0, MAX_HISTORY - 1)],
+        editingTopicId: null,
+        measuredSizes: {},
+        measureEpoch: measureEpoch + 1,
+      });
+      scheduleSave(previous);
+    },
+
+    redo: () => {
+      const { past, workbook, future, measureEpoch, openWorkbooks } = get();
+      if (future.length === 0) return;
+      const next = future[0];
+      set({
+        workbook: next,
+        openWorkbooks: { ...openWorkbooks, [next.id]: next },
+        past: [...past.slice(-(MAX_HISTORY - 1)), workbook],
+        future: future.slice(1),
+        editingTopicId: null,
+        measuredSizes: {},
+        measureEpoch: measureEpoch + 1,
+      });
+      scheduleSave(next);
+    },
+
+    reportNodeSize: (id, size) => {
+      const prev = get().measuredSizes[id];
+      if (
+        prev &&
+        Math.abs(prev.width - size.width) < 1.5 &&
+        Math.abs(prev.height - size.height) < 1.5
+      ) {
+        return;
+      }
+      set((state) => ({
+        measuredSizes: {
+          ...state.measuredSizes,
+          [id]: size,
+        },
+      }));
+    },
+
+    clearMeasuredSizes: () => {
+      set((state) => ({ measuredSizes: {}, measureEpoch: state.measureEpoch + 1 }));
+    },
+  };
+});

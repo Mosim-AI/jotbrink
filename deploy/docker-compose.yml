@@ -1,0 +1,15 @@
+services:
+  jotbrink:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: jotbrink
+    restart: unless-stopped
+    ports:
+      - "4173:4173"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=4173
+      - JOTBRINK_CONFIG_DIR=/data
+    volumes:
+      - ./jotbrink-data:/data

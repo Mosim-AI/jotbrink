@@ -1,0 +1,38 @@
+name: External PR Policy Notice
+
+on:
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  post-policy-notice:
+    name: Post Open Source, Not Open Contribution Notice
+    runs-on: ubuntu-latest
+    if: >-
+      github.event.pull_request.author_association != 'OWNER' &&
+      github.event.pull_request.author_association != 'MEMBER'
+    steps:
+      - name: Comment with contribution policy
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = [
+              'Thank you for your interest in **Jotbrink**!',
+              '',
+              'Please note that Jotbrink follows an **Open Source, Not Open Contribution** policy (similar to SQLite) to preserve single-copyright dual licensing (`AGPL-3.0-only` + Commercial License), so external code pull requests are not merged.',
+              '',
+              '- If this PR addresses a bug or proposes a feature, please open a [GitHub Issue](https://github.com/Mosim-AI/jotbrink/issues/new/choose) describing the problem and desired behavior — maintainers will review it and implement fixes independently.',
+              '- You are always welcome to maintain your own fork under the terms of the GNU AGPL v3.0.',
+              '',
+              'See [`CONTRIBUTING.md`](https://github.com/Mosim-AI/jotbrink/blob/main/CONTRIBUTING.md) for full details.',
+            ].join('\n');
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });

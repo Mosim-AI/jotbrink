@@ -1,0 +1,227 @@
+import { create } from 'zustand';
+import { DEFAULT_GLOBAL_SETTINGS, mergeGlobalSettings } from '../core/linkDisplay';
+import { sanitizeCustomTheme, sanitizeCustomThemes } from '../core/themes';
+import type { AgentProfile, GlobalSettings, MindMapTheme } from '../core/types';
+import { loadGlobalSettings, saveGlobalSettings } from './storage';
+
+interface SettingsState {
+  settings: GlobalSettings;
+  hydrated: boolean;
+  configFilePath: string | null;
+  diskSynced: boolean;
+  /** 非持久化：自訂色票主題產生器開啟時的畫布即時預覽覆寫 */
+  previewTheme: MindMapTheme | null;
+  setPreviewTheme: (theme: MindMapTheme | null) => void;
+  hydrateSettings: () => Promise<void>;
+  updateSettings: (patch: Partial<GlobalSettings>) => void;
+  upsertAgentProfile: (profile: AgentProfile) => void;
+  setAgentProfiles: (profiles: AgentProfile[], nextActiveId?: string) => void;
+  deleteAgentProfile: (profileId: string) => void;
+  upsertCustomTheme: (theme: MindMapTheme) => MindMapTheme;
+  deleteCustomTheme: (themeId: string) => void;
+  importCustomThemes: (themes: MindMapTheme[]) => MindMapTheme[];
+  importSettingsObject: (raw: Partial<GlobalSettings>) => void;
+  resetSettings: () => void;
+}
+
+async function persistSettingsToDisk(next: GlobalSettings): Promise<{
+  ok: boolean;
+  filePath?: string;
+}> {
+  if (typeof fetch === 'undefined') return { ok: false };
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(next),
+    });
+    if (!res.ok) return { ok: false };
+    const data = (await res.json()) as { filePath?: string };
+    return { ok: true, filePath: data.filePath };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export const useSettingsStore = create<SettingsState>((set, get) => {
+  const persistBoth = (next: GlobalSettings) => {
+    void saveGlobalSettings(next);
+    void persistSettingsToDisk(next).then((res) => {
+      if (res.ok) {
+        set({ diskSynced: true, configFilePath: res.filePath ?? get().configFilePath });
+      }
+    });
+  };
+
+  return {
+    settings: mergeGlobalSettings(DEFAULT_GLOBAL_SETTINGS),
+    hydrated: false,
+    configFilePath: null,
+    diskSynced: false,
+    previewTheme: null,
+
+    setPreviewTheme: (theme) => {
+      set({ previewTheme: theme });
+    },
+
+    hydrateSettings: async () => {
+      // 1. Prefer standalone disk config file (~/.jotbrink/settings.json)
+      if (typeof fetch !== 'undefined') {
+        try {
+          const res = await fetch('/api/settings');
+          if (res.ok) {
+            const data = (await res.json()) as {
+              filePath?: string;
+              settings?: Partial<GlobalSettings>;
+            };
+            if (data.settings) {
+              const merged = mergeGlobalSettings(data.settings);
+              set({
+                settings: merged,
+                hydrated: true,
+                configFilePath: data.filePath ?? null,
+                diskSynced: true,
+              });
+              void saveGlobalSettings(merged);
+              return;
+            }
+          }
+        } catch {
+          // Fallback to IndexedDB when running purely offline without local server
+        }
+      }
+
+      const loaded = await loadGlobalSettings();
+      set({ settings: mergeGlobalSettings(loaded), hydrated: true });
+    },
+
+    updateSettings: (patch) => {
+      const next = mergeGlobalSettings({ ...get().settings, ...patch });
+      set({ settings: next });
+      persistBoth(next);
+    },
+
+    upsertAgentProfile: (profile) => {
+      const current = get().settings.agentProfiles ?? [];
+      const exists = current.some((p) => p.id === profile.id);
+      const nextProfiles = exists
+        ? current.map((p) => (p.id === profile.id ? profile : p))
+        : [...current, profile];
+      const next = mergeGlobalSettings({
+        ...get().settings,
+        agentProfiles: nextProfiles,
+        activeAgentProfileId: profile.id,
+      });
+      set({ settings: next });
+      persistBoth(next);
+    },
+
+    setAgentProfiles: (profiles, nextActiveId) => {
+      const next = mergeGlobalSettings({
+        ...get().settings,
+        agentProfiles: profiles,
+        ...(nextActiveId ? { activeAgentProfileId: nextActiveId } : {}),
+      });
+      set({ settings: next });
+      persistBoth(next);
+    },
+
+    deleteAgentProfile: (profileId) => {
+      const current = get().settings.agentProfiles ?? [];
+      const nextProfiles = current.filter((p) => p.id !== profileId);
+      const nextActive =
+        get().settings.activeAgentProfileId === profileId
+          ? nextProfiles[0]?.id
+          : get().settings.activeAgentProfileId;
+      const next: GlobalSettings = {
+        ...get().settings,
+        agentProfiles: nextProfiles,
+        activeAgentProfileId: nextActive,
+      };
+      set({ settings: next });
+      persistBoth(next);
+    },
+
+    upsertCustomTheme: (rawTheme) => {
+      const sanitized = sanitizeCustomTheme(rawTheme) ?? {
+        ...rawTheme,
+        id: rawTheme.id || `custom-${Date.now().toString(36)}`,
+        isCustom: true,
+      };
+      const now = Date.now();
+      const current = get().settings.customThemes ?? [];
+      const existing = current.find((t) => t.id === sanitized.id);
+      const savedTheme: MindMapTheme = {
+        ...sanitized,
+        isCustom: true,
+        createdAt: existing?.createdAt ?? sanitized.createdAt ?? now,
+        updatedAt: now,
+      };
+      const nextThemes = existing
+        ? current.map((t) => (t.id === savedTheme.id ? savedTheme : t))
+        : [...current, savedTheme];
+      const next = mergeGlobalSettings({
+        ...get().settings,
+        customThemes: nextThemes,
+      });
+      set({ settings: next });
+      persistBoth(next);
+      return savedTheme;
+    },
+
+    deleteCustomTheme: (themeId) => {
+      const current = get().settings.customThemes ?? [];
+      const nextThemes = current.filter((t) => t.id !== themeId);
+      const next = mergeGlobalSettings({
+        ...get().settings,
+        customThemes: nextThemes,
+      });
+      set({ settings: next });
+      persistBoth(next);
+    },
+
+    importCustomThemes: (incoming) => {
+      const sanitizedIncoming = sanitizeCustomThemes(incoming);
+      if (sanitizedIncoming.length === 0) return [];
+      const now = Date.now();
+      const current = [...(get().settings.customThemes ?? [])];
+      const imported: MindMapTheme[] = [];
+
+      for (const item of sanitizedIncoming) {
+        const idx = current.findIndex((t) => t.id === item.id);
+        const ready: MindMapTheme = {
+          ...item,
+          isCustom: true,
+          createdAt: idx >= 0 ? current[idx].createdAt ?? now : item.createdAt ?? now,
+          updatedAt: now,
+        };
+        if (idx >= 0) {
+          current[idx] = ready;
+        } else {
+          current.push(ready);
+        }
+        imported.push(ready);
+      }
+
+      const next = mergeGlobalSettings({
+        ...get().settings,
+        customThemes: current,
+      });
+      set({ settings: next });
+      persistBoth(next);
+      return imported;
+    },
+
+    importSettingsObject: (raw) => {
+      const next = mergeGlobalSettings(raw);
+      set({ settings: next });
+      persistBoth(next);
+    },
+
+    resetSettings: () => {
+      const next = mergeGlobalSettings(null);
+      set({ settings: next });
+      persistBoth(next);
+    },
+  };
+});
