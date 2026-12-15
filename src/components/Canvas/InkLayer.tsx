@@ -8,10 +8,12 @@ import {
   computeInkLayerLocalBounds,
   computeInkLayerWorldBounds,
   getEllipseGeometryFromPoints,
+  getLegacyInkLayerName,
   getRectGeometryFromPoints,
   inkLayerLocalToWorld,
 } from '../../core/inkStrokes';
 import type { InkLayerItem, StrokeItem } from '../../core/types';
+import { useI18n } from '../../i18n';
 import { usePresenceStore } from '../../store/usePresenceStore';
 
 export interface InkLayerTransformOverride {
@@ -220,6 +222,7 @@ export const InkLayer: React.FC<InkLayerProps> = React.memo(
     onDuplicateLayer,
     onDeleteLayer,
   }) => {
+    const { t, locale } = useI18n();
     const liveStrokesMap = usePresenceStore((s) => s.liveStrokes);
 
     const remoteLiveStrokes = useMemo(
@@ -483,7 +486,7 @@ export const InkLayer: React.FC<InkLayerProps> = React.memo(
                   }`}
                 >
                   {selectedLayer.locked ? '🔒 ' : ''}
-                  {selectedLayer.name || '塗鴉圖層'} ({selectedLayer.strokes.length})
+                  {selectedLayer.name || getLegacyInkLayerName(locale)} ({selectedLayer.strokes.length})
                 </span>
                 <span className="h-3.5 w-px bg-slate-400/25" />
                 {selectedLayer.locked ? (
@@ -491,11 +494,11 @@ export const InkLayer: React.FC<InkLayerProps> = React.memo(
                     type="button"
                     data-ink-layer-lock-btn
                     onClick={() => onToggleLockLayer?.(selectedLayer.id)}
-                    title="解鎖圖層後即可移動、旋轉或編輯筆跡"
+                    title={t('canvas.inkLayer.unlockTitle')}
                     className="flex items-center gap-1 whitespace-nowrap rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-500 transition hover:bg-amber-500/25"
                   >
                     <Unlock className="h-3 w-3" />
-                    <span>解鎖</span>
+                    <span>{t('canvas.inkLayer.unlock')}</span>
                   </button>
                 ) : (
                   <>
@@ -503,18 +506,18 @@ export const InkLayer: React.FC<InkLayerProps> = React.memo(
                       type="button"
                       data-ink-layer-edit-btn
                       onClick={() => onDoubleClickLayer?.(selectedLayer.id)}
-                      title="雙擊圖層也可重新進入補畫或擦除"
+                      title={t('canvas.inkLayer.editTitle')}
                       className="flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition hover:bg-indigo-500/15 hover:text-indigo-500"
                     >
                       <Pencil className="h-3 w-3" />
-                      <span>編輯</span>
+                      <span>{t('common.edit')}</span>
                     </button>
                     {Math.abs(selectedLayer.rotation) > 0.5 && (
                       <button
                         type="button"
                         data-ink-layer-reset-rot-btn
                         onClick={() => onResetLayerRotation?.(selectedLayer.id)}
-                        title={`重設角度（目前 ${rotateAngleLabel}）`}
+                        title={t('canvas.inkLayer.resetRotationTitle', { angle: rotateAngleLabel })}
                         className="flex items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold transition hover:bg-amber-500/15 hover:text-amber-500"
                       >
                         <RotateCcw className="h-3 w-3" />
@@ -525,7 +528,7 @@ export const InkLayer: React.FC<InkLayerProps> = React.memo(
                       type="button"
                       data-ink-layer-lock-btn
                       onClick={() => onToggleLockLayer?.(selectedLayer.id)}
-                      title="鎖定圖層（畫布點擊將穿透至下方節點）"
+                      title={t('canvas.inkLayer.lockTitle')}
                       className="rounded-md p-1 transition hover:bg-amber-500/15 hover:text-amber-500"
                     >
                       <Lock className="h-3 w-3" />
@@ -534,7 +537,7 @@ export const InkLayer: React.FC<InkLayerProps> = React.memo(
                       type="button"
                       data-ink-layer-dup-btn
                       onClick={() => onDuplicateLayer?.(selectedLayer.id)}
-                      title="複製此塗鴉圖層"
+                      title={t('canvas.inkLayer.duplicateTitle')}
                       className="rounded-md p-1 transition hover:bg-slate-500/15"
                     >
                       <Copy className="h-3 w-3" />
@@ -543,13 +546,13 @@ export const InkLayer: React.FC<InkLayerProps> = React.memo(
                       type="button"
                       data-ink-layer-del-btn
                       onClick={() => onDeleteLayer?.(selectedLayer.id)}
-                      title="刪除此塗鴉圖層 (Delete)"
+                      title={t('canvas.inkLayer.deleteTitle')}
                       className="rounded-md p-1 text-rose-500 transition hover:bg-rose-500/15"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
                     <span className="hidden whitespace-nowrap pl-1 text-[9px] opacity-55 sm:inline">
-                      拖曳移動 · 按住 Ctrl 旋轉
+                      {t('canvas.inkLayer.dragRotateHint')}
                     </span>
                   </>
                 )}

@@ -33,10 +33,11 @@ import {
   Table2,
   Undo2,
 } from 'lucide-react';
-import { LINK_DISPLAY_MODE_LABELS } from '../../core/linkDisplay';
-import { BUILTIN_THEMES } from '../../core/themes';
+import { getLinkDisplayModeMeta } from '../../core/linkDisplay';
+import { BUILTIN_THEMES, getThemeDisplayName } from '../../core/themes';
 import { getActiveSheet, hasAnyCollapsedTopic, isLogicStructure } from '../../core/treeOps';
 import type { LinkDisplayMode, ThumbnailSize } from '../../core/types';
+import { useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useCustomThemes, useUiChromeTheme } from '../../store/useTheme';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
@@ -105,6 +106,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const showToast = useWorkbookStore((s) => s.showToast);
 
   const globalSettings = useSettingsStore((s) => s.settings);
+  const { t, locale } = useI18n();
 
   const sheet = getActiveSheet(workbook);
   const theme = useUiChromeTheme(sheet.themeId);
@@ -136,13 +138,16 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const fileThumbSize = workbook.linkSettings.thumbnailSize;
 
   const globalSummaryText = globalSettings.separateMediaLinkRules
-    ? `影片:${LINK_DISPLAY_MODE_LABELS[globalSettings.videoLinkDisplayMode].shortLabel} / 網頁:${LINK_DISPLAY_MODE_LABELS[globalSettings.webpageLinkDisplayMode].shortLabel}`
-    : LINK_DISPLAY_MODE_LABELS[globalSettings.defaultLinkDisplayMode].shortLabel;
+    ? t('toolbar.link.globalSeparateSummary', {
+        video: getLinkDisplayModeMeta(globalSettings.videoLinkDisplayMode, locale).shortLabel,
+        web: getLinkDisplayModeMeta(globalSettings.webpageLinkDisplayMode, locale).shortLabel,
+      })
+    : getLinkDisplayModeMeta(globalSettings.defaultLinkDisplayMode, locale).shortLabel;
 
   const linkButtonLabel =
     fileLinkMode === 'inherit'
-      ? `跟隨全局`
-      : LINK_DISPLAY_MODE_LABELS[fileLinkMode].shortLabel;
+      ? t('toolbar.link.followGlobal')
+      : getLinkDisplayModeMeta(fileLinkMode, locale).shortLabel;
 
   const surfaceCls = isDark
     ? 'border-slate-800 mf-surface-glass text-slate-100'
@@ -168,7 +173,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             type="button"
             data-toolbar-outline-btn
             onClick={toggleOutlineSidebar}
-            title={outlineSidebarOpen ? '收合左側綱要面板 (Alt+O)' : '展開左側綱要面板 (Alt+O)'}
+            title={
+              outlineSidebarOpen
+                ? t('toolbar.outline.collapseTitle')
+                : t('toolbar.outline.expandTitle')
+            }
             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition ${
               outlineSidebarOpen ? 'bg-indigo-600 text-white' : subtleBtnCls
             }`}
@@ -180,21 +189,21 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button
           type="button"
           onClick={onOpenFiles}
-          title="檔案總管"
+          title={t('toolbar.files.title')}
           className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-semibold transition ${subtleBtnCls}`}
         >
           <FolderOpen className="h-4 w-4 shrink-0 text-indigo-500" />
-          <span className="hidden sm:inline">檔案</span>
+          <span className="hidden sm:inline">{t('toolbar.files.label')}</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenTemplates}
-          title="開箱範本庫"
+          title={t('toolbar.templates.title')}
           className={`hidden h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-semibold transition 2xl:flex ${subtleBtnCls}`}
         >
           <LayoutTemplate className="h-3.5 w-3.5 shrink-0 text-violet-500" />
-          <span>範本</span>
+          <span>{t('toolbar.templates.label')}</span>
         </button>
 
         <div className="h-5 w-px bg-slate-400/25" />
@@ -225,7 +234,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           <button
             type="button"
             onClick={() => setEditingName(true)}
-            title="點擊重新命名檔案"
+            title={t('toolbar.workbook.renameTitle')}
             className={`max-w-[110px] truncate rounded-md px-1.5 py-1 text-left text-sm font-semibold transition xl:max-w-[155px] ${subtleBtnCls}`}
           >
             {workbook.name}
@@ -241,7 +250,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 : 'bg-emerald-50 text-emerald-600'
           }`}
         >
-          {saveStatus === 'saving' ? '儲存中…' : '已儲存'}
+          {saveStatus === 'saving' ? t('toolbar.save.saving') : t('toolbar.save.saved')}
         </span>
       </div>
 
@@ -265,7 +274,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             }`}
           >
             <Network className="h-3.5 w-3.5 shrink-0" />
-            <span>心智圖</span>
+            <span>{t('toolbar.structure.mindMap')}</span>
           </button>
 
           <div className="flex shrink-0 items-center">
@@ -277,7 +286,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   isLogicStructure(sheet.structure) ? sheet.structure : 'logic-right'
                 )
               }
-              title="邏輯圖（所有分支統一朝左或朝右展開，適合因果拆解與流程梳理）"
+              title={t('toolbar.structure.logicTitle')}
               className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold transition 2xl:px-2 ${
                 viewMode === 'canvas' && isLogicStructure(sheet.structure)
                   ? isDark
@@ -287,14 +296,14 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               }`}
             >
               <GitBranch className="h-3.5 w-3.5 shrink-0" />
-              <span>邏輯圖</span>
+              <span>{t('toolbar.structure.logic')}</span>
             </button>
             {viewMode === 'canvas' && isLogicStructure(sheet.structure) && (
               <button
                 type="button"
                 data-toolbar-toggle-logic-dir
                 onClick={toggleLogicDirection}
-                title="全圖一鍵統一翻轉邏輯圖方向：全部朝右 ⇄ 全部朝左（Alt+Shift+F；單獨翻轉選中分支請按 Alt+F 或畫布左上角「翻轉分支」）"
+                title={t('toolbar.structure.toggleLogicDirTitle')}
                 className={`ml-0.5 flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] font-bold transition ${
                   isDark
                     ? 'bg-indigo-500/25 text-indigo-200 hover:bg-indigo-500/40'
@@ -302,7 +311,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 }`}
               >
                 <ArrowLeftRight className="h-3 w-3 shrink-0" />
-                <span>{sheet.structure === 'logic-left' ? '全左' : '全右'}</span>
+                <span>
+                  {sheet.structure === 'logic-left'
+                    ? t('toolbar.structure.allLeft')
+                    : t('toolbar.structure.allRight')}
+                </span>
               </button>
             )}
           </div>
@@ -319,7 +332,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             }`}
           >
             <ListTree className="h-3.5 w-3.5 shrink-0" />
-            <span>樹狀圖</span>
+            <span>{t('toolbar.structure.treeChart')}</span>
           </button>
 
           <button
@@ -334,7 +347,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             }`}
           >
             <Table2 className="h-3.5 w-3.5 shrink-0" />
-            <span>樹狀表格</span>
+            <span>{t('toolbar.structure.treeTable')}</span>
           </button>
 
           <div className="mx-0.5 h-4 w-px bg-slate-400/30" />
@@ -342,7 +355,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           <button
             type="button"
             onClick={() => setViewMode(viewMode === 'outliner' ? 'canvas' : 'outliner')}
-            title="切換全頁大綱視圖（與圖表即時雙向同步）"
+            title={t('toolbar.structure.outlinerTitle')}
             className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold transition 2xl:px-2 ${
               viewMode === 'outliner'
                 ? isDark
@@ -352,7 +365,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             }`}
           >
             <AlignLeft className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden md:inline">大綱</span>
+            <span className="hidden md:inline">{t('toolbar.structure.outliner')}</span>
           </button>
         </div>
 
@@ -368,7 +381,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   ? 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-800'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
-            title={`點擊切換此檔案的連結顯示模式（全局目前為：${globalSummaryText}）`}
+            title={t('toolbar.link.buttonTitle', { summary: globalSummaryText })}
           >
             <Link2 className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
             <span className="max-w-[120px] truncate">{linkButtonLabel}</span>
@@ -380,9 +393,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               className={`absolute right-0 top-full mt-2 w-72 rounded-xl border p-2.5 shadow-2xl ${popoverCls}`}
             >
               <div className="mb-1.5 flex items-center justify-between px-1">
-                <span className="text-xs font-bold">本檔案連結顯示方式</span>
+                <span className="text-xs font-bold">{t('toolbar.link.popoverTitle')}</span>
                 <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-500">
-                  僅套用於此檔
+                  {t('toolbar.link.thisFileOnly')}
                 </span>
               </div>
 
@@ -391,7 +404,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   type="button"
                   onClick={() => {
                     setWorkbookLinkDisplayMode('inherit');
-                    showToast('此檔案連結顯示已改為「跟隨全局設定」');
+                    showToast(t('toolbar.link.toastFollowGlobal'));
                     setOpenMenu(null);
                   }}
                   className={`flex w-full items-start justify-between rounded-lg px-2.5 py-2 text-left transition ${
@@ -403,56 +416,59 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   }`}
                 >
                   <div>
-                    <div className="text-xs font-semibold">跟隨全局設定</div>
+                    <div className="text-xs font-semibold">{t('toolbar.link.followGlobalOption')}</div>
                     <div className="mt-0.5 text-[11px] opacity-70">{globalSummaryText}</div>
                   </div>
                   {fileLinkMode === 'inherit' && <Check className="mt-0.5 h-4 w-4 shrink-0" />}
                 </button>
 
                 {(['both', 'title-only', 'thumbnail-only', 'url-raw'] as LinkDisplayMode[]).map(
-                  (mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => {
-                        setWorkbookLinkDisplayMode(mode);
-                        showToast(`此檔案連結已切換為「${LINK_DISPLAY_MODE_LABELS[mode].label}」`);
-                        setOpenMenu(null);
-                      }}
-                      className={`flex w-full items-start justify-between rounded-lg px-2.5 py-2 text-left transition ${
-                        fileLinkMode === mode
-                          ? 'bg-indigo-500/15 text-indigo-500'
-                          : isDark
-                            ? 'hover:bg-slate-800'
-                            : 'hover:bg-slate-100'
-                      }`}
-                    >
-                      <div>
-                        <div className="text-xs font-semibold">
-                          {LINK_DISPLAY_MODE_LABELS[mode].label}
+                  (mode) => {
+                    const modeMeta = getLinkDisplayModeMeta(mode, locale);
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => {
+                          setWorkbookLinkDisplayMode(mode);
+                          showToast(t('toolbar.link.toastSwitched', { mode: modeMeta.label }));
+                          setOpenMenu(null);
+                        }}
+                        className={`flex w-full items-start justify-between rounded-lg px-2.5 py-2 text-left transition ${
+                          fileLinkMode === mode
+                            ? 'bg-indigo-500/15 text-indigo-500'
+                            : isDark
+                              ? 'hover:bg-slate-800'
+                              : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <div>
+                          <div className="text-xs font-semibold">{modeMeta.label}</div>
+                          <div className="mt-0.5 text-[11px] opacity-65">
+                            {modeMeta.description}
+                          </div>
                         </div>
-                        <div className="mt-0.5 text-[11px] opacity-65">
-                          {LINK_DISPLAY_MODE_LABELS[mode].description}
-                        </div>
-                      </div>
-                      {fileLinkMode === mode && <Check className="mt-0.5 h-4 w-4 shrink-0" />}
-                    </button>
-                  )
+                        {fileLinkMode === mode && <Check className="mt-0.5 h-4 w-4 shrink-0" />}
+                      </button>
+                    );
+                  }
                 )}
               </div>
 
               <div className="my-2.5 h-px bg-slate-400/20" />
 
               <div className="px-1">
-                <div className="mb-1.5 text-[11px] font-semibold opacity-75">本檔縮圖尺寸</div>
+                <div className="mb-1.5 text-[11px] font-semibold opacity-75">
+                  {t('toolbar.link.thumbSizeTitle')}
+                </div>
                 <div className="grid grid-cols-5 gap-1">
                   {(
                     [
-                      { value: 'inherit', label: '全局' },
+                      { value: 'inherit', label: t('toolbar.link.thumb.inherit') },
                       { value: 'xs', label: '64px' },
-                      { value: 'sm', label: '小' },
-                      { value: 'md', label: '中' },
-                      { value: 'lg', label: '大' },
+                      { value: 'sm', label: t('toolbar.link.thumb.sm') },
+                      { value: 'md', label: t('toolbar.link.thumb.md') },
+                      { value: 'lg', label: t('toolbar.link.thumb.lg') },
                     ] as { value: 'inherit' | ThumbnailSize; label: string }[]
                   ).map((opt) => (
                     <button
@@ -487,7 +503,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 }`}
               >
                 <RefreshCw className="h-3.5 w-3.5 text-emerald-500" />
-                <span>批次刷新本畫布所有連結與縮圖</span>
+                <span>{t('toolbar.link.batchRefresh')}</span>
               </button>
 
               <button
@@ -499,7 +515,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-500/30 py-1.5 text-xs font-semibold text-indigo-500 transition hover:bg-indigo-500/10"
               >
                 <Settings className="h-3.5 w-3.5" />
-                <span>開啟全局連結設定…</span>
+                <span>{t('toolbar.link.openGlobalSettings')}</span>
               </button>
             </div>
           )}
@@ -511,21 +527,21 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button
           type="button"
           onClick={() => addChild(undefined, true)}
-          title="新增子主題 (Tab)"
+          title={t('toolbar.addSubtopic.title')}
           className={`hidden h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-medium transition 2xl:flex ${subtleBtnCls}`}
         >
           <GitBranch className="h-3.5 w-3.5 shrink-0" />
-          <span>子主題</span>
+          <span>{t('toolbar.addSubtopic.label')}</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenInsertLink}
-          title="插入網頁或影片連結（也可直接 Ctrl+V 貼上）"
+          title={t('toolbar.insertLink.title')}
           className="flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-indigo-600 px-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500"
         >
           <Plus className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden xl:inline">貼上連結</span>
+          <span className="hidden xl:inline">{t('toolbar.insertLink.label')}</span>
         </button>
 
         <div className="mx-0.5 h-5 w-px bg-slate-400/25" />
@@ -534,7 +550,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           onClick={undo}
           disabled={pastLen === 0}
-          title="復原 (Ctrl+Z)"
+          title={t('toolbar.undo.title')}
           className={`flex h-8 w-7 items-center justify-center rounded-lg transition disabled:opacity-30 2xl:w-8 ${subtleBtnCls}`}
         >
           <Undo2 className="h-4 w-4" />
@@ -544,7 +560,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           onClick={redo}
           disabled={futureLen === 0}
-          title="重做 (Ctrl+Y)"
+          title={t('toolbar.redo.title')}
           className={`flex h-8 w-7 items-center justify-center rounded-lg transition disabled:opacity-30 2xl:w-8 ${subtleBtnCls}`}
         >
           <Redo2 className="h-4 w-4" />
@@ -557,8 +573,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             onClick={toggleExpandCollapseAll}
             title={
               anyCollapsed
-                ? '一鍵展開全部分支 (Alt+Shift+E)'
-                : '一鍵收合全部分支 (Alt+Shift+C)'
+                ? t('toolbar.fold.expandAllTitle')
+                : t('toolbar.fold.collapseAllTitle')
             }
             className={`flex h-8 w-8 items-center justify-center rounded-l-lg transition ${subtleBtnCls}`}
           >
@@ -571,7 +587,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           <button
             type="button"
             onClick={() => setOpenMenu((m) => (m === 'fold' ? null : 'fold'))}
-            title="依層級展開／收合分支"
+            title={t('toolbar.fold.menuBtnTitle')}
             className={`flex h-8 w-4 items-center justify-center rounded-r-lg transition ${subtleBtnCls}`}
           >
             <ChevronDown className="h-3 w-3 opacity-60" />
@@ -581,7 +597,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             <div
               className={`absolute right-0 top-full mt-2 w-48 rounded-xl border p-1.5 shadow-2xl ${popoverCls}`}
             >
-              <div className="mb-1 px-2 py-1 text-[11px] font-bold opacity-65">展開與收合</div>
+              <div className="mb-1 px-2 py-1 text-[11px] font-bold opacity-65">
+                {t('toolbar.fold.menuHeader')}
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -592,7 +610,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
                 }`}
               >
-                <span>全部展開</span>
+                <span>{t('toolbar.fold.expandAll')}</span>
                 <kbd className="font-mono text-[10px] opacity-60">Alt+Shift+E</kbd>
               </button>
               <button
@@ -605,7 +623,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
                 }`}
               >
-                <span>全部收合</span>
+                <span>{t('toolbar.fold.collapseAll')}</span>
                 <kbd className="font-mono text-[10px] opacity-60">Alt+Shift+C</kbd>
               </button>
               <div className="my-1.5 h-px bg-slate-400/20" />
@@ -621,7 +639,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                     isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
                   }`}
                 >
-                  <span>展開至第 {lvl} 層</span>
+                  <span>{t('toolbar.fold.expandToLevel', { level: lvl })}</span>
                   <kbd className="font-mono text-[10px] opacity-60">Alt+{lvl}</kbd>
                 </button>
               ))}
@@ -635,7 +653,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             type="button"
             data-toolbar-theme-menu-btn
             onClick={() => setOpenMenu((m) => (m === 'theme' ? null : 'theme'))}
-            title="切換色彩主題與自訂色票"
+            title={t('toolbar.theme.menuTitle')}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${subtleBtnCls}`}
           >
             <Palette className="h-4 w-4" />
@@ -645,17 +663,19 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             <div
               className={`absolute right-0 top-full mt-2 w-60 rounded-xl border p-1.5 shadow-2xl ${popoverCls}`}
             >
-              <div className="mb-1 px-2 py-1 text-[11px] font-bold opacity-65">內建畫布主題</div>
-              {BUILTIN_THEMES.map((t) => (
+              <div className="mb-1 px-2 py-1 text-[11px] font-bold opacity-65">
+                {t('toolbar.theme.builtinHeader')}
+              </div>
+              {BUILTIN_THEMES.map((themeItem) => (
                 <button
-                  key={t.id}
+                  key={themeItem.id}
                   type="button"
                   onClick={() => {
-                    setTheme(t.id);
+                    setTheme(themeItem.id);
                     setOpenMenu(null);
                   }}
                   className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-                    sheet.themeId === t.id
+                    sheet.themeId === themeItem.id
                       ? 'bg-indigo-500/15 text-indigo-500'
                       : isDark
                         ? 'hover:bg-slate-800'
@@ -665,16 +685,19 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   <div className="flex items-center gap-2">
                     <span
                       className="flex h-4 w-4 items-center justify-center rounded-full border"
-                      style={{ backgroundColor: t.canvasBg, borderColor: t.branchColors[0] }}
+                      style={{
+                        backgroundColor: themeItem.canvasBg,
+                        borderColor: themeItem.branchColors[0],
+                      }}
                     >
                       <span
                         className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: t.branchColors[0] }}
+                        style={{ backgroundColor: themeItem.branchColors[0] }}
                       />
                     </span>
-                    <span>{t.name}</span>
+                    <span>{getThemeDisplayName(themeItem, locale)}</span>
                   </div>
-                  {sheet.themeId === t.id && <Check className="h-3.5 w-3.5" />}
+                  {sheet.themeId === themeItem.id && <Check className="h-3.5 w-3.5" />}
                 </button>
               ))}
 
@@ -682,14 +705,14 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 <>
                   <div className="my-1.5 h-px bg-slate-400/20" />
                   <div className="mb-1 px-2 py-0.5 text-[11px] font-bold opacity-65">
-                    自訂色票主題 ({customThemes.length})
+                    {t('toolbar.theme.customHeader', { count: customThemes.length })}
                   </div>
                   <div className="max-h-44 space-y-0.5 overflow-y-auto">
-                    {customThemes.map((t) => (
+                    {customThemes.map((themeItem) => (
                       <div
-                        key={t.id}
+                        key={themeItem.id}
                         className={`flex items-center justify-between rounded-lg pr-1 transition ${
-                          sheet.themeId === t.id
+                          sheet.themeId === themeItem.id
                             ? 'bg-indigo-500/15 text-indigo-500'
                             : isDark
                               ? 'hover:bg-slate-800'
@@ -699,30 +722,34 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            setTheme(t.id);
+                            setTheme(themeItem.id);
                             setOpenMenu(null);
                           }}
                           className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left text-xs font-medium"
                         >
                           <span className="flex shrink-0 -space-x-1">
-                            {[t.rootBg, ...t.branchColors.slice(0, 2)].map((hex, i) => (
-                              <span
-                                key={`${t.id}-${i}`}
-                                className="h-3.5 w-3.5 rounded-full border border-white/70"
-                                style={{ backgroundColor: hex }}
-                              />
-                            ))}
+                            {[themeItem.rootBg, ...themeItem.branchColors.slice(0, 2)].map(
+                              (hex, i) => (
+                                <span
+                                  key={`${themeItem.id}-${i}`}
+                                  className="h-3.5 w-3.5 rounded-full border border-white/70"
+                                  style={{ backgroundColor: hex }}
+                                />
+                              )
+                            )}
                           </span>
-                          <span className="truncate">{t.name}</span>
-                          {sheet.themeId === t.id && <Check className="h-3.5 w-3.5 shrink-0" />}
+                          <span className="truncate">{getThemeDisplayName(themeItem, locale)}</span>
+                          {sheet.themeId === themeItem.id && (
+                            <Check className="h-3.5 w-3.5 shrink-0" />
+                          )}
                         </button>
                         <button
                           type="button"
                           onClick={() => {
                             setOpenMenu(null);
-                            onOpenCustomTheme(t.id);
+                            onOpenCustomTheme(themeItem.id);
                           }}
-                          title="編輯此自訂主題"
+                          title={t('toolbar.theme.editCustomTitle')}
                           className="rounded p-1 opacity-55 transition hover:bg-slate-500/20 hover:opacity-100"
                         >
                           <Pencil className="h-3 w-3" />
@@ -745,7 +772,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               >
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>自訂色票主題產生器…</span>
+                  <span>{t('toolbar.theme.openGenerator')}</span>
                 </div>
                 <Plus className="h-3.5 w-3.5" />
               </button>
@@ -768,10 +795,12 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               >
                 <div className="flex items-center gap-2">
                   <PenTool className="h-3.5 w-3.5 text-amber-500" />
-                  <span>手繪草圖風格</span>
+                  <span>{t('toolbar.theme.handDrawn')}</span>
                 </div>
                 <span className="text-[10px] font-bold">
-                  {sheet.handDrawn ? '已開啟 ✓' : '關閉'}
+                  {sheet.handDrawn
+                    ? t('toolbar.theme.handDrawnOn')
+                    : t('toolbar.theme.handDrawnOff')}
                 </span>
               </button>
             </div>
@@ -781,7 +810,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          title="快捷命令面板 (Ctrl+K)"
+          title={t('toolbar.commandPalette.title')}
           className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${subtleBtnCls}`}
         >
           <Command className="h-4 w-4" />
@@ -795,10 +824,14 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             } else if (selectedTopicId && selectedTopicId !== sheet.rootTopicId) {
               drillDownTopic(selectedTopicId);
             } else {
-              showToast('請先點選一個非根節點的分支，再點擊「聚焦分支 (F6)」');
+              showToast(t('toolbar.drillDown.selectNonRootToast'));
             }
           }}
-          title={focusedTopicId ? '退出聚焦分支 / 聚焦子分支 (F6)' : '聚焦目前選取分支 Drill Down (F6)'}
+          title={
+            focusedTopicId
+              ? t('toolbar.drillDown.activeTitle')
+              : t('toolbar.drillDown.inactiveTitle')
+          }
           className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${
             focusedTopicId ? 'bg-indigo-600 text-white' : subtleBtnCls
           }`}
@@ -809,7 +842,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button
           type="button"
           onClick={onStartPitch}
-          title="演說簡報模式 Pitch Mode (F5)"
+          title={t('toolbar.pitch.title')}
           className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${subtleBtnCls}`}
         >
           <Presentation className="h-4 w-4 text-rose-500" />
@@ -818,7 +851,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button
           type="button"
           onClick={onToggleAgent}
-          title="AI Agent 思維助手（CLI / HTTP / GUI / MCP，Alt+A）"
+          title={t('toolbar.agent.title')}
           className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${
             agentOpen ? 'bg-indigo-600 text-white' : subtleBtnCls
           }`}
@@ -830,7 +863,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           data-open-history
           onClick={onToggleHistory}
-          title="版本歷史與自動備份還原點 (Alt+H)"
+          title={t('toolbar.history.title')}
           className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${
             historyOpen ? 'bg-indigo-600 text-white' : subtleBtnCls
           }`}
@@ -841,7 +874,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button
           type="button"
           onClick={toggleZenMode}
-          title="ZEN 專注模式 (Alt+Z)"
+          title={t('toolbar.zen.title')}
           className={`hidden h-8 w-7 items-center justify-center rounded-lg transition sm:flex 2xl:w-8 ${subtleBtnCls}`}
         >
           <Maximize className="h-4 w-4" />
@@ -852,7 +885,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             type="button"
             data-toolbar-floating-search-btn
             onClick={() => (searchOpen ? closeSearch() : openSearch())}
-            title="浮動搜尋與篩選列 (Ctrl+F)"
+            title={t('toolbar.search.title')}
             className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${
               searchOpen ? 'bg-indigo-600 text-white' : subtleBtnCls
             }`}
@@ -864,7 +897,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button
           type="button"
           onClick={onOpenExport}
-          title="匯出 .xmind / PNG / SVG / PDF / Markdown / OPML / JSON"
+          title={t('toolbar.export.title')}
           className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${subtleBtnCls}`}
         >
           <Download className="h-4 w-4" />
@@ -874,7 +907,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           data-toolbar-settings-btn
           onClick={onOpenSettings}
-          title="全局設定"
+          title={t('toolbar.settings.title')}
           className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${subtleBtnCls}`}
         >
           <Settings className="h-4 w-4" />
@@ -884,7 +917,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           data-toolbar-sidebar-btn
           onClick={toggleInspector}
-          title="右側格式、標記與備註檢查器（側邊欄）"
+          title={t('toolbar.inspector.title')}
           className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${
             inspectorOpen ? 'bg-indigo-600 text-white' : subtleBtnCls
           }`}

@@ -1,4 +1,6 @@
 import { nanoid } from 'nanoid';
+import { getActiveLocale, type ResolvedLocale } from '../i18n/core';
+import { t } from '../i18n/messages';
 import type { ParsedBranchNode } from '../io/markdownCodec';
 import { detectPreliminaryMediaType } from './linkDisplay';
 import type {
@@ -24,17 +26,18 @@ export function createWorkbookId(): string {
 }
 
 export function createNewSheet(
-  title = '新畫布',
+  title?: string,
   structure: StructureType = 'mind-map',
   themeId = 'rainbow-light'
 ): Sheet {
+  const resolvedTitle = title ?? t('sheet.new');
   const rootId = createTopicId();
   const c1 = createTopicId();
   const c2 = createTopicId();
 
   return {
     id: createSheetId(),
-    title,
+    title: resolvedTitle,
     rootTopicId: rootId,
     floatingTopics: [],
     structure,
@@ -42,20 +45,20 @@ export function createNewSheet(
     topics: {
       [rootId]: {
         id: rootId,
-        title,
+        title: resolvedTitle,
         parentId: null,
         childrenIds: [c1, c2],
       },
       [c1]: {
         id: c1,
-        title: '主要主題 1',
+        title: t('topic.mainNumbered', { index: 1 }),
         parentId: rootId,
         childrenIds: [],
         side: 'right',
       },
       [c2]: {
         id: c2,
-        title: '主要主題 2',
+        title: t('topic.mainNumbered', { index: 2 }),
         parentId: rootId,
         childrenIds: [],
         side: 'left',
@@ -64,7 +67,8 @@ export function createNewSheet(
   };
 }
 
-export function createBlankWorkbook(name = '未命名心智圖', structure: StructureType = 'mind-map'): Workbook {
+export function createBlankWorkbook(name?: string, structure: StructureType = 'mind-map'): Workbook {
+  const resolvedName = name ?? t('workbook.untitled');
   const now = Date.now();
   const rootId = createTopicId();
   const c1 = createTopicId();
@@ -75,27 +79,27 @@ export function createBlankWorkbook(name = '未命名心智圖', structure: Stru
   const topics: Record<string, TopicNode> = {
     [rootId]: {
       id: rootId,
-      title: name,
+      title: resolvedName,
       parentId: null,
       childrenIds: [c1, c2, c3],
     },
     [c1]: {
       id: c1,
-      title: '主要主題 1',
+      title: t('topic.mainNumbered', { index: 1 }),
       parentId: rootId,
       childrenIds: [],
       side: 'right',
     },
     [c2]: {
       id: c2,
-      title: '主要主題 2',
+      title: t('topic.mainNumbered', { index: 2 }),
       parentId: rootId,
       childrenIds: [],
       side: 'right',
     },
     [c3]: {
       id: c3,
-      title: '主要主題 3',
+      title: t('topic.mainNumbered', { index: 3 }),
       parentId: rootId,
       childrenIds: [],
       side: 'left',
@@ -104,7 +108,7 @@ export function createBlankWorkbook(name = '未命名心智圖', structure: Stru
 
   return {
     id: createWorkbookId(),
-    name,
+    name: resolvedName,
     schemaVersion: 1,
     createdAt: now,
     updatedAt: now,
@@ -116,7 +120,7 @@ export function createBlankWorkbook(name = '未命名心智圖', structure: Stru
     sheets: [
       {
         id: sheetId,
-        title: '畫布 1',
+        title: t('sheet.numbered', { index: 1 }),
         rootTopicId: rootId,
         topics,
         floatingTopics: [],
@@ -127,7 +131,7 @@ export function createBlankWorkbook(name = '未命名心智圖', structure: Stru
   };
 }
 
-export function createWelcomeWorkbook(): Workbook {
+export function createWelcomeWorkbook(locale: ResolvedLocale = getActiveLocale()): Workbook {
   const now = Date.now();
   const rootId = createTopicId();
   const b1 = createTopicId();
@@ -140,18 +144,271 @@ export function createWelcomeWorkbook(): Workbook {
   const b3 = createTopicId();
   const b3a = createTopicId();
   const b3b = createTopicId();
+  const b4 = createTopicId();
+  const b4a = createTopicId();
+  const b4b = createTopicId();
   const sheetId = createSheetId();
+
+  if (locale === 'zh-TW') {
+    const topics: Record<string, TopicNode> = {
+      [rootId]: {
+        id: rootId,
+        title: 'Jotbrink 智慧心智圖',
+        parentId: null,
+        childrenIds: [b1, b2, b3, b4],
+      },
+      [b1]: {
+        id: b1,
+        title: '極速鍵盤流',
+        parentId: rootId,
+        childrenIds: [b1a, b1b, b1c],
+        side: 'right',
+        markers: ['priority-1'],
+      },
+      [b1a]: {
+        id: b1a,
+        title: 'Tab 新增子主題 / Enter 新增同級',
+        parentId: b1,
+        childrenIds: [],
+        taskStatus: 'done',
+      },
+      [b1b]: {
+        id: b1b,
+        title: '空白鍵或直接輸入編輯（支援中文注音）',
+        parentId: b1,
+        childrenIds: [],
+        taskStatus: 'done',
+      },
+      [b1c]: {
+        id: b1c,
+        title: '方向鍵移動 · Alt+↑↓ 調整順序 · Ctrl+K 指令面板',
+        parentId: b1,
+        childrenIds: [],
+        taskStatus: 'in-progress',
+      },
+      [b2]: {
+        id: b2,
+        title: '智慧連結卡片 ✨',
+        parentId: rootId,
+        childrenIds: [b2a, b2b],
+        side: 'right',
+        labels: ['主打功能'],
+      },
+      [b2a]: {
+        id: b2a,
+        title: '直接 Ctrl+V 貼上 YouTube / X 推文 / 網頁網址試試！',
+        parentId: b2,
+        childrenIds: [],
+      },
+      [b2b]: {
+        id: b2b,
+        title: '上方工具列可按檔案獨立切換「縮圖＋標題 / 僅標題 / 僅縮圖」',
+        parentId: b2,
+        childrenIds: [],
+      },
+      [b3]: {
+        id: b3,
+        title: '多結構切換與檢查器',
+        parentId: rootId,
+        childrenIds: [b3a, b3b],
+        side: 'left',
+        labels: ['心智圖', '邏輯圖', '樹狀表格'],
+      },
+      [b3a]: {
+        id: b3a,
+        title: '一鍵無損切換「心智圖 ↔ 邏輯圖 ↔ 樹狀圖 ↔ 樹狀表格 ↔ 大綱」',
+        parentId: b3,
+        childrenIds: [],
+      },
+      [b3b]: {
+        id: b3b,
+        title: '右側檢查器支援標記、標籤、備註、樣式與圖片；可匯出 PNG/SVG/PDF/XMind',
+        parentId: b3,
+        childrenIds: [],
+        note: '點擊右側檢查器圖示或按 Alt+N 開啟並排筆記，即可編輯此節點的 Markdown 備註。',
+      },
+      [b4]: {
+        id: b4,
+        title: 'PureRef 塗鴉與 AI MCP 橋接',
+        parentId: rootId,
+        childrenIds: [b4a, b4b],
+        side: 'left',
+        labels: ['塗鴉', 'MCP'],
+      },
+      [b4a]: {
+        id: b4a,
+        title: '按 Ctrl+Shift+D 進入塗鴉模式，畫圈／箭頭自動打包為可旋轉圖層',
+        parentId: b4,
+        childrenIds: [],
+      },
+      [b4b]: {
+        id: b4b,
+        title: '按 Alt+A 開啟 AI 助理與 MCP 反向接入，讓 Codex / Claude / Antigravity 即時協作',
+        parentId: b4,
+        childrenIds: [],
+      },
+    };
+
+    return {
+      id: createWorkbookId(),
+      name: '歡迎使用 Jotbrink',
+      schemaVersion: 1,
+      createdAt: now,
+      updatedAt: now,
+      linkSettings: {
+        displayMode: 'inherit',
+        thumbnailSize: 'inherit',
+      },
+      activeSheetId: sheetId,
+      sheets: [
+        {
+          id: sheetId,
+          title: '快速開始',
+          rootTopicId: rootId,
+          topics,
+          floatingTopics: [],
+          structure: 'mind-map',
+          themeId: 'rainbow-light',
+        },
+      ],
+    };
+  }
+
+  if (locale === 'zh-CN') {
+    const topics: Record<string, TopicNode> = {
+      [rootId]: {
+        id: rootId,
+        title: 'Jotbrink 智能思维导图',
+        parentId: null,
+        childrenIds: [b1, b2, b3, b4],
+      },
+      [b1]: {
+        id: b1,
+        title: '极速键盘流',
+        parentId: rootId,
+        childrenIds: [b1a, b1b, b1c],
+        side: 'right',
+        markers: ['priority-1'],
+      },
+      [b1a]: {
+        id: b1a,
+        title: 'Tab 新增子主题 / Enter 新增同级主题',
+        parentId: b1,
+        childrenIds: [],
+        taskStatus: 'done',
+      },
+      [b1b]: {
+        id: b1b,
+        title: '空格键或直接输入即可编辑（原生支持中文拼音输入法）',
+        parentId: b1,
+        childrenIds: [],
+        taskStatus: 'done',
+      },
+      [b1c]: {
+        id: b1c,
+        title: '方向键移动 · Alt+↑↓ 调整顺序 · Ctrl+K 命令面板',
+        parentId: b1,
+        childrenIds: [],
+        taskStatus: 'in-progress',
+      },
+      [b2]: {
+        id: b2,
+        title: '智能链接卡片 ✨',
+        parentId: rootId,
+        childrenIds: [b2a, b2b],
+        side: 'right',
+        labels: ['主打功能'],
+      },
+      [b2a]: {
+        id: b2a,
+        title: '直接 Ctrl+V 粘贴 YouTube / B站 / X 推文或网页链接试试！',
+        parentId: b2,
+        childrenIds: [],
+      },
+      [b2b]: {
+        id: b2b,
+        title: '顶部工具栏可按文件独立切换“缩略图＋标题 / 仅标题 / 仅缩略图”',
+        parentId: b2,
+        childrenIds: [],
+      },
+      [b3]: {
+        id: b3,
+        title: '多结构切换与检查器',
+        parentId: rootId,
+        childrenIds: [b3a, b3b],
+        side: 'left',
+        labels: ['思维导图', '逻辑图', '树状表格'],
+      },
+      [b3a]: {
+        id: b3a,
+        title: '一键无损切换“思维导图 ↔ 逻辑图 ↔ 树状图 ↔ 树状表格 ↔ 大纲”',
+        parentId: b3,
+        childrenIds: [],
+      },
+      [b3b]: {
+        id: b3b,
+        title: '右侧检查器支持标记、标签、备注、样式与图片；可导出 PNG/SVG/PDF/XMind',
+        parentId: b3,
+        childrenIds: [],
+        note: '点击右侧检查器图标或按 Alt+N 打开并排笔记，即可编辑此节点的 Markdown 备注。',
+      },
+      [b4]: {
+        id: b4,
+        title: 'PureRef 涂鸦与 AI MCP 桥接',
+        parentId: rootId,
+        childrenIds: [b4a, b4b],
+        side: 'left',
+        labels: ['涂鸦', 'MCP'],
+      },
+      [b4a]: {
+        id: b4a,
+        title: '按 Ctrl+Shift+D 进入涂鸦模式，画圈／箭头自动打包为可旋转图层',
+        parentId: b4,
+        childrenIds: [],
+      },
+      [b4b]: {
+        id: b4b,
+        title: '按 Alt+A 打开 AI 助手与 MCP 反向接入，让 Codex / Claude / Antigravity 实时协作',
+        parentId: b4,
+        childrenIds: [],
+      },
+    };
+
+    return {
+      id: createWorkbookId(),
+      name: '欢迎使用 Jotbrink',
+      schemaVersion: 1,
+      createdAt: now,
+      updatedAt: now,
+      linkSettings: {
+        displayMode: 'inherit',
+        thumbnailSize: 'inherit',
+      },
+      activeSheetId: sheetId,
+      sheets: [
+        {
+          id: sheetId,
+          title: '快速开始',
+          rootTopicId: rootId,
+          topics,
+          floatingTopics: [],
+          structure: 'mind-map',
+          themeId: 'rainbow-light',
+        },
+      ],
+    };
+  }
 
   const topics: Record<string, TopicNode> = {
     [rootId]: {
       id: rootId,
-      title: 'Jotbrink 智慧心智圖',
+      title: 'Jotbrink Visual Thinking',
       parentId: null,
-      childrenIds: [b1, b2, b3],
+      childrenIds: [b1, b2, b3, b4],
     },
     [b1]: {
       id: b1,
-      title: '極速鍵盤流',
+      title: 'Fast Keyboard Flow',
       parentId: rootId,
       childrenIds: [b1a, b1b, b1c],
       side: 'right',
@@ -159,71 +416,91 @@ export function createWelcomeWorkbook(): Workbook {
     },
     [b1a]: {
       id: b1a,
-      title: 'Tab 新增子主題 / Enter 新增同級',
+      title: 'Tab adds a subtopic / Enter adds a sibling',
       parentId: b1,
       childrenIds: [],
       taskStatus: 'done',
     },
     [b1b]: {
       id: b1b,
-      title: '空白鍵或直接輸入編輯（支援中文注音）',
+      title: 'Press Space or start typing directly to edit any node',
       parentId: b1,
       childrenIds: [],
       taskStatus: 'done',
     },
     [b1c]: {
       id: b1c,
-      title: '方向鍵移動 · Alt+↑↓ 調整順序 · Ctrl+F 搜尋',
+      title: 'Arrow keys navigate · Alt+↑↓ reorder · Ctrl+K Command Palette',
       parentId: b1,
       childrenIds: [],
       taskStatus: 'in-progress',
     },
     [b2]: {
       id: b2,
-      title: '智慧連結卡片 ✨',
+      title: 'Smart Link Cards ✨',
       parentId: rootId,
       childrenIds: [b2a, b2b],
       side: 'right',
-      labels: ['主打功能'],
+      labels: ['Highlight'],
     },
     [b2a]: {
       id: b2a,
-      title: '直接 Ctrl+V 貼上 YouTube / 網頁網址試試！',
+      title: 'Paste any YouTube, X/Twitter, or webpage URL with Ctrl+V!',
       parentId: b2,
       childrenIds: [],
     },
     [b2b]: {
       id: b2b,
-      title: '上方工具列可按檔案獨立切換「縮圖＋標題 / 僅標題 / 僅縮圖」',
+      title: 'Switch Thumbnail + Title / Title Only / Thumbnail Only per file in the toolbar',
       parentId: b2,
       childrenIds: [],
     },
     [b3]: {
       id: b3,
-      title: '三大結構與大綱視圖',
+      title: 'Multi-View & Inspector',
       parentId: rootId,
       childrenIds: [b3a, b3b],
       side: 'left',
-      labels: ['心智圖', '樹狀圖', '樹狀表格'],
+      labels: ['MindMap', 'LogicChart', 'TreeTable'],
     },
     [b3a]: {
       id: b3a,
-      title: '一鍵無損切換「心智圖 ↔ 樹狀圖 ↔ 樹狀表格 ↔ 大綱」',
+      title: 'Switch losslessly: Mind Map ↔ Logic Chart ↔ Tree Chart ↔ Tree Table ↔ Outliner',
       parentId: b3,
       childrenIds: [],
     },
     [b3b]: {
       id: b3b,
-      title: '右側檢查器支援標記、標籤、備註、樣式與圖片；可匯出 PNG/SVG/Markdown',
+      title: 'Style nodes, add badges, Markdown notes & images; export PNG / SVG / PDF / XMind',
       parentId: b3,
       childrenIds: [],
-      note: '點擊右側檢查器圖示即可編輯此節點的 Markdown 備註與樣式。',
+      note: 'Open the Inspector or Split Notes pane (Alt+N) to write rich Markdown notes for any topic.',
+    },
+    [b4]: {
+      id: b4,
+      title: 'PureRef Ink & AI MCP Bridge',
+      parentId: rootId,
+      childrenIds: [b4a, b4b],
+      side: 'left',
+      labels: ['Ink', 'MCP'],
+    },
+    [b4a]: {
+      id: b4a,
+      title: 'Press Ctrl+Shift+D to sketch circles & arrows on rotatable ink layers',
+      parentId: b4,
+      childrenIds: [],
+    },
+    [b4b]: {
+      id: b4b,
+      title: 'Connect Codex, Claude Code, or Antigravity via MCP (Alt+A) for live AI editing',
+      parentId: b4,
+      childrenIds: [],
     },
   };
 
   return {
     id: createWorkbookId(),
-    name: '歡迎使用 Jotbrink',
+    name: 'Welcome to Jotbrink',
     schemaVersion: 1,
     createdAt: now,
     updatedAt: now,
@@ -235,7 +512,7 @@ export function createWelcomeWorkbook(): Workbook {
     sheets: [
       {
         id: sheetId,
-        title: '快速開始',
+        title: 'Quick Start',
         rootTopicId: rootId,
         topics,
         floatingTopics: [],
@@ -288,7 +565,7 @@ export function addChildTopic(
 
   const newTopic: TopicNode = {
     id,
-    title: options.title ?? (isRootParent ? '主要主題' : '子主題'),
+    title: options.title ?? (isRootParent ? t('topic.main') : t('topic.sub')),
     parentId,
     childrenIds: [],
     side,
@@ -326,7 +603,7 @@ export function addSiblingTopic(
 
   const newTopic: TopicNode = {
     id,
-    title: options.title ?? (isLevel1 ? '主要主題' : '分支主題'),
+    title: options.title ?? (isLevel1 ? t('topic.main') : t('topic.branch')),
     parentId: parent.id,
     childrenIds: [],
     side: isLevel1 ? (options.side ?? target.side ?? 'right') : undefined,
@@ -343,12 +620,12 @@ export function addFloatingTopic(
   sheet: Sheet,
   x: number,
   y: number,
-  title = '自由主題'
+  title?: string
 ): string {
   const id = createTopicId();
   sheet.topics[id] = {
     id,
-    title,
+    title: title ?? t('topic.floating'),
     parentId: null,
     childrenIds: [],
   };
@@ -917,7 +1194,7 @@ export function searchWorkbookMatches(
           sheetId: sheet.id,
           sheetTitle: sheet.title,
           topicId: node.id,
-          title: node.title || '空白主題',
+          title: node.title || t('topic.blank'),
         });
       }
       for (const cid of node.childrenIds) walk(cid);

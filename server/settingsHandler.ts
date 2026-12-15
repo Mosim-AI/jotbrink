@@ -52,7 +52,7 @@ async function readJsonBody(req: IncomingMessage, maxBytes = 512 * 1024): Promis
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
     if (total > maxBytes) {
-      throw new Error('設定內容過大');
+      throw new Error('Settings payload too large');
     }
     chunks.push(buf);
   }
@@ -98,7 +98,7 @@ export async function handleSettingsHttp(
   } catch (err) {
     res.statusCode = 500;
     res.end(
-      JSON.stringify({ error: err instanceof Error ? err.message : '讀寫獨立設定檔失敗' })
+      JSON.stringify({ error: err instanceof Error ? err.message : 'Failed to read or write standalone settings file' })
     );
     return true;
   }

@@ -16,7 +16,7 @@ import {
 } from '../../core/imageUtils';
 import {
   extractUrlsFromPaste,
-  LINK_DISPLAY_MODE_LABELS,
+  getLinkDisplayModeMeta,
   resolveLinkDisplayMode,
   resolveThumbnailSize,
   THUMBNAIL_DIMENSIONS,
@@ -30,6 +30,7 @@ import {
   topicMatchesFilter,
 } from '../../core/treeOps';
 import type { LinkDisplayMode, TopicNode, Workbook } from '../../core/types';
+import { useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { matchesShortcutEvent } from '../../core/shortcuts';
 import { useResolvedTheme } from '../../store/useTheme';
@@ -48,6 +49,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
   workbookOverride,
   onRequestActivatePane,
 }) => {
+  const { t, locale } = useI18n();
   const storeWorkbook = useWorkbookStore((s) => s.workbook);
   const workbook = workbookOverride ?? storeWorkbook;
   const isSameWorkbookAsStore = workbook.id === storeWorkbook.id;
@@ -297,7 +299,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
             pasteImageAttachment(att, targetId);
           })
           .catch(() => {
-            showToast('剪貼簿圖片讀取失敗');
+            showToast(t('treetable.toast.clipboardImageFailed'));
           });
         return;
       }
@@ -334,6 +336,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
     pasteStructuredText,
     pasteImageAttachment,
     showToast,
+    t,
   ]);
 
   const handleSelectCell = (topicId: string) => {
@@ -377,11 +380,11 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
         if (isComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
-          updateTopicTitle(topic.id, draftTitle.trim() || topic.title || '空白主題', true);
+          updateTopicTitle(topic.id, draftTitle.trim() || topic.title || t('topic.blank'), true);
           stopEditing();
         } else if (e.key === 'Tab') {
           e.preventDefault();
-          updateTopicTitle(topic.id, draftTitle.trim() || topic.title || '空白主題', true);
+          updateTopicTitle(topic.id, draftTitle.trim() || topic.title || t('topic.blank'), true);
           stopEditing();
           addChild(topic.id, true);
         } else if (e.key === 'Escape') {
@@ -405,7 +408,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
         }
       }}
       onBlur={() => {
-        updateTopicTitle(topic.id, draftTitle.trim() || topic.title || '空白主題', true);
+        updateTopicTitle(topic.id, draftTitle.trim() || topic.title || t('topic.blank'), true);
         stopEditing();
       }}
       className="w-full resize-none rounded-md border border-indigo-500 bg-transparent px-2 py-1 text-sm font-medium outline-none"
@@ -446,7 +449,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
             {resolvedMode === 'both' &&
             thumbSize === 'xs' &&
             (link.thumbnailDataUrl || link.status === 'loading') ? (
-              /* 64px 精巧橫排：左圖 64×36 ＋ 右側標題 */
+              /* Compact 64px row: 64x36 thumbnail + title on right */
               <div className="flex items-center gap-2.5">
                 <div
                   className="relative shrink-0 overflow-hidden rounded-md bg-slate-500/10"
@@ -500,7 +503,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  title={`開啟 ${link.url}`}
+                  title={t('treetable.openLinkTitle', { url: link.url })}
                   className="shrink-0 rounded p-1 opacity-60 transition hover:bg-slate-500/15 hover:opacity-100"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
@@ -522,7 +525,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                       {link.status === 'loading' ? (
                         <div className="animate-pulse-subtle flex h-full w-full items-center justify-center gap-1.5 text-xs opacity-60">
                           <Loader2 className="h-4 w-4 animate-spin" />
-                          {thumbSize !== 'xs' && <span>擷取縮圖…</span>}
+                          {thumbSize !== 'xs' && <span>{t('treetable.loadingThumb')}</span>}
                         </div>
                       ) : (
                         <>
@@ -539,7 +542,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                             ) : (
                               <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded bg-slate-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                                 <Play className="h-2.5 w-2.5 fill-current" />
-                                <span>{link.duration || '影片'}</span>
+                                <span>{link.duration || t('treetable.videoBadge')}</span>
                               </div>
                             ))}
                         </>
@@ -601,7 +604,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      title={`開啟 ${link.url}`}
+                      title={t('treetable.openLinkTitle', { url: link.url })}
                       className="shrink-0 rounded p-1 opacity-60 transition hover:bg-slate-500/15 hover:opacity-100"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
@@ -630,18 +633,25 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                   }`}
                 >
                   <option value="inherit">
-                    跟隨檔案 ({LINK_DISPLAY_MODE_LABELS[resolvedMode ?? 'both'].shortLabel})
+                    {t('treetable.linkMode.inherit', {
+                      mode: getLinkDisplayModeMeta(resolvedMode ?? 'both', locale).shortLabel,
+                    })}
                   </option>
-                  <option value="both">單獨：縮圖＋標題</option>
-                  <option value="title-only">單獨：僅標題</option>
-                  <option value="thumbnail-only">單獨：僅縮圖</option>
-                  <option value="url-raw">單獨：原網址</option>
+                  {(['both', 'title-only', 'thumbnail-only', 'url-raw'] as LinkDisplayMode[]).map(
+                    (mode) => (
+                      <option key={mode} value={mode}>
+                        {t('treetable.linkMode.single', {
+                          mode: getLinkDisplayModeMeta(mode, locale).shortLabel,
+                        })}
+                      </option>
+                    )
+                  )}
                 </select>
                 <button
                   type="button"
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={() => refreshTopicLink(topic.id)}
-                  title="重新抓取標題與縮圖"
+                  title={t('treetable.refreshLinkTitle')}
                   className="rounded p-1 opacity-70 hover:bg-slate-500/15 hover:opacity-100"
                 >
                   <RefreshCw className="h-3 w-3" />
@@ -659,7 +669,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                   e.stopPropagation();
                   setLightboxImage(topic.image!);
                 }}
-                title="點擊開啟大圖燈箱檢視"
+                title={t('treetable.openLightboxTitle')}
                 className="w-fit max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-slate-500/20 bg-slate-950/5"
               >
                 <img
@@ -695,7 +705,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                   fontStyle: topic.style?.italic ? 'italic' : 'normal',
                 }}
               >
-                <RichTopicTitle text={topic.title || '空白主題'} />
+                <RichTopicTitle text={topic.title || t('topic.blank')} />
               </span>
             </div>
           </div>
@@ -728,7 +738,9 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
               }}
               className="inline-flex h-4.5 items-center rounded-full border px-1.5 text-[10px] font-bold transition hover:opacity-90"
             >
-              {topic.collapsed ? `+${hiddenCount} 已收合` : '− 收合'}
+              {topic.collapsed
+                ? t('treetable.collapsedBadge', { count: hiddenCount })
+                : t('treetable.collapseBtn')}
             </button>
           )}
           <button
@@ -738,13 +750,13 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
               e.stopPropagation();
               addChild(topic.id, true);
             }}
-            title="新增子層欄位 (Tab)"
+            title={t('treetable.addChildTitle')}
             className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium opacity-0 transition group-hover/cell:opacity-80 hover:opacity-100 ${
               isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'
             }`}
           >
             <Plus className="h-2.5 w-2.5" />
-            <span>子項目</span>
+            <span>{t('treetable.addChildShort')}</span>
           </button>
         </div>
       </div>
@@ -799,7 +811,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                       ) : (
                         <div className="flex items-center gap-2">
                           <span className="text-lg font-bold tracking-tight">
-                            {rootTopic?.title || '未命名主題'}
+                            {rootTopic?.title || t('topic.untitled')}
                           </span>
                           {rootTopic && (
                             <TopicInlineBadges
@@ -813,7 +825,10 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                       )}
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs opacity-75">
                         <span>
-                          樹狀表格（{model.rowCount} 列 × {model.maxDepth} 層）· 按 Tab 往右增層 · 按 Enter 新增同級列 · Ctrl+V 貼上圖片／連結
+                          {t('treetable.headerSummary', {
+                            rows: model.rowCount,
+                            depth: model.maxDepth,
+                          })}
                         </span>
                         {floatingRoots.length > 0 && (
                           <button
@@ -827,7 +842,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                             }}
                             className="rounded-full bg-amber-400/25 px-2 py-0.5 text-[11px] font-bold text-amber-200 transition hover:bg-amber-400/35"
                           >
-                            📌 含 {floatingRoots.length} 個獨立自由主題 ↓
+                            {t('treetable.floatingPill', { count: floatingRoots.length })}
                           </button>
                         )}
                       </div>
@@ -842,7 +857,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                       className="flex shrink-0 items-center gap-1 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/25"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      <span>新增主列</span>
+                      <span>{t('treetable.addMainRow')}</span>
                     </button>
                   </div>
                 </th>
@@ -863,7 +878,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                       idx > 0 ? (isDark ? 'border-l border-slate-800' : 'border-l border-slate-200') : ''
                     }`}
                   >
-                    {idx === 0 ? '主要主題' : `第 ${idx + 1} 層`}
+                    {idx === 0 ? t('topic.main') : t('treetable.levelHeader', { level: idx + 1 })}
                   </th>
                 ))}
               </tr>
@@ -876,7 +891,9 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                     colSpan={model.maxDepth}
                     className="px-6 py-12 text-center text-sm opacity-60"
                   >
-                    目前尚無分支主題，點擊右上角「新增主列」或按 <kbd className="rounded bg-slate-500/15 px-1.5 py-0.5 font-mono text-xs">Tab</kbd> 開始建立
+                    {t('treetable.emptyPrefix')}
+                    <kbd className="rounded bg-slate-500/15 px-1.5 py-0.5 font-mono text-xs">Tab</kbd>
+                    {t('treetable.emptySuffix')}
                   </td>
                 </tr>
               ) : (
@@ -949,7 +966,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                 className="flex items-center gap-1.5 text-xs font-bold opacity-85"
               >
                 <Link2 className="h-3.5 w-3.5 text-amber-500" />
-                <span>獨立自由主題（{floatingRoots.length}）— 與心智圖／樹狀圖即時同步</span>
+                <span>{t('treetable.floatingSectionHeader', { count: floatingRoots.length })}</span>
               </div>
             </div>
 
@@ -1014,10 +1031,10 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                                     className="rounded px-1.5 py-0.5 text-[10px] font-bold text-white"
                                     style={{ backgroundColor: ftColor }}
                                   >
-                                    自由主題
+                                    {t('topic.floating')}
                                   </span>
                                   <span className="text-sm font-bold">
-                                    <RichTopicTitle text={ft.title || '自由主題'} />
+                                    <RichTopicTitle text={ft.title || t('topic.floating')} />
                                   </span>
                                   <TopicInlineBadges
                                     topic={ft}
@@ -1053,7 +1070,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                                 }`}
                               >
                                 <Plus className="h-3 w-3" />
-                                <span>新增子列</span>
+                                <span>{t('treetable.addSubRow')}</span>
                               </button>
                               <button
                                 type="button"
@@ -1063,10 +1080,10 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                                   e.stopPropagation();
                                   moveTopicAction(ft.id, sheet.rootTopicId, 'child');
                                 }}
-                                title="將此自由主題（連同其子樹）重新掛回中心主題下方"
+                                title={t('treetable.reattachTitle')}
                                 className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
                               >
-                                掛回主樹
+                                {t('treetable.reattachBtn')}
                               </button>
                             </div>
                           </div>

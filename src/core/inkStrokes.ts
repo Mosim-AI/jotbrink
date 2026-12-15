@@ -1,3 +1,5 @@
+import { getActiveLocale, type ResolvedLocale } from '../i18n/core';
+import { t, type TranslationKey } from '../i18n/messages';
 import type { InkArrowMode, InkLayerItem, Sheet, StrokeItem, StrokePoint, StrokeToolKind } from './types';
 
 export interface InkColorPreset {
@@ -37,6 +39,80 @@ export const PEN_WIDTH_PRESETS = [
   { id: 'xl', label: '特粗', width: 13 },
 ] as const;
 
+const PEN_COLOR_KEYS: TranslationKey[] = [
+  'ink.penColor.red',
+  'ink.penColor.blue',
+  'ink.penColor.green',
+  'ink.penColor.amber',
+  'ink.penColor.purple',
+  'ink.penColor.charcoal',
+];
+
+const PEN_COLOR_DARK_KEYS: TranslationKey[] = [
+  'ink.penColorDark.coral',
+  'ink.penColorDark.sky',
+  'ink.penColorDark.mint',
+  'ink.penColorDark.gold',
+  'ink.penColorDark.lavender',
+  'ink.penColorDark.white',
+];
+
+const HIGHLIGHTER_COLOR_KEYS: TranslationKey[] = [
+  'ink.highlighterColor.yellow',
+  'ink.highlighterColor.pink',
+  'ink.highlighterColor.cyan',
+  'ink.highlighterColor.green',
+];
+
+const PEN_WIDTH_KEYS: Record<'thin' | 'medium' | 'thick' | 'xl', TranslationKey> = {
+  thin: 'ink.width.thin',
+  medium: 'ink.width.medium',
+  thick: 'ink.width.thick',
+  xl: 'ink.width.xl',
+};
+
+export function getInkPenColors(
+  isDark: boolean,
+  locale: ResolvedLocale = getActiveLocale()
+): InkColorPreset[] {
+  const base = isDark ? PEN_COLORS_DARK : PEN_COLORS;
+  const keys = isDark ? PEN_COLOR_DARK_KEYS : PEN_COLOR_KEYS;
+  return base.map((item, idx) => ({
+    hex: item.hex,
+    name: keys[idx] ? t(keys[idx], undefined, locale) : item.name,
+  }));
+}
+
+export function getInkHighlighterColors(
+  locale: ResolvedLocale = getActiveLocale()
+): InkColorPreset[] {
+  return HIGHLIGHTER_COLORS.map((item, idx) => ({
+    hex: item.hex,
+    name: HIGHLIGHTER_COLOR_KEYS[idx] ? t(HIGHLIGHTER_COLOR_KEYS[idx], undefined, locale) : item.name,
+  }));
+}
+
+export function getInkWidthPresets(
+  locale: ResolvedLocale = getActiveLocale()
+): Array<{ id: 'thin' | 'medium' | 'thick' | 'xl'; label: string; width: number }> {
+  return PEN_WIDTH_PRESETS.map((item) => ({
+    id: item.id,
+    label: t(PEN_WIDTH_KEYS[item.id], undefined, locale),
+    width: item.width,
+  }));
+}
+
+export function getLegacyInkLayerName(locale: ResolvedLocale = getActiveLocale()): string {
+  return t('ink.legacyLayerName', undefined, locale);
+}
+
+export function getDefaultInkLayerName(
+  index: number,
+  locale: ResolvedLocale = getActiveLocale()
+): string {
+  return t('ink.layerNumbered', { index }, locale);
+}
+
 export const HIGHLIGHTER_WIDTH = 20;
 export const PEN_OPACITY = 0.92;
 export const HIGHLIGHTER_OPACITY = 0.36;
@@ -60,13 +136,16 @@ export function pickDefaultCollabColor(seed: string): string {
   return COLLAB_USER_COLORS[hash % COLLAB_USER_COLORS.length];
 }
 
-export function pickDefaultCollabName(seed: string): string {
+export function pickDefaultCollabName(
+  seed: string,
+  locale: ResolvedLocale = getActiveLocale()
+): string {
   let hash = 0;
   for (let i = 0; i < seed.length; i++) {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   }
   const num = (hash % 89) + 10;
-  return `協作者 #${num}`;
+  return t('ink.collabDefaultName', { num }, locale);
 }
 
 // ---------------------------------------------------------------------------
@@ -885,7 +964,7 @@ export function resolveSheetInkLayers(
   if (sheet.strokes && sheet.strokes.length > 0) {
     layers.push({
       id: LEGACY_STROKES_LAYER_ID,
-      name: '塗鴉圖層',
+      name: getLegacyInkLayerName(),
       x: 0,
       y: 0,
       rotation: 0,

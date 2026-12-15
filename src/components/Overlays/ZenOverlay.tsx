@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Minimize2, Pause, Play, RotateCcw, Timer } from 'lucide-react';
 import type { MindMapTheme } from '../../core/themes';
 import type { Sheet } from '../../core/types';
+import { useI18n } from '../../i18n';
 
 interface ZenOverlayProps {
   sheet: Sheet;
@@ -17,6 +18,7 @@ function formatClock(sec: number): string {
 }
 
 export const ZenOverlay: React.FC<ZenOverlayProps> = ({ sheet, theme, onExit }) => {
+  const { t } = useI18n();
   const [mode, setMode] = useState<'elapsed' | 'pomodoro'>('elapsed');
   const [seconds, setSeconds] = useState(0);
   const [running, setRunning] = useState(true);
@@ -40,7 +42,7 @@ export const ZenOverlay: React.FC<ZenOverlayProps> = ({ sheet, theme, onExit }) 
 
   const topicList = Object.values(sheet.topics);
   const topicCount = topicList.length;
-  const charCount = topicList.reduce((acc, t) => acc + (t.title?.length ?? 0), 0);
+  const charCount = topicList.reduce((acc, item) => acc + (item.title?.length ?? 0), 0);
 
   const switchTimerMode = () => {
     if (mode === 'elapsed') {
@@ -63,13 +65,13 @@ export const ZenOverlay: React.FC<ZenOverlayProps> = ({ sheet, theme, onExit }) 
       }`}
     >
       <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-500">
-        ZEN 專注
+        {t('toolbar.zen.badge')}
       </span>
 
       <button
         type="button"
         onClick={switchTimerMode}
-        title="切換正計時 / 25 分鐘番茄鐘"
+        title={t('toolbar.zen.switchTimerTitle')}
         className="flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono font-semibold hover:bg-slate-500/15"
       >
         <Timer className="h-3.5 w-3.5 text-indigo-500" />
@@ -79,7 +81,7 @@ export const ZenOverlay: React.FC<ZenOverlayProps> = ({ sheet, theme, onExit }) 
       <button
         type="button"
         onClick={() => setRunning((r) => !r)}
-        title={running ? '暫停計時' : '繼續計時'}
+        title={running ? t('toolbar.zen.pauseTitle') : t('toolbar.zen.resumeTitle')}
         className="rounded p-1 hover:bg-slate-500/15"
       >
         {running ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
@@ -88,7 +90,7 @@ export const ZenOverlay: React.FC<ZenOverlayProps> = ({ sheet, theme, onExit }) 
       <button
         type="button"
         onClick={() => setSeconds(mode === 'pomodoro' ? 25 * 60 : 0)}
-        title="重設計時"
+        title={t('toolbar.zen.resetTitle')}
         className="rounded p-1 hover:bg-slate-500/15"
       >
         <RotateCcw className="h-3 w-3" />
@@ -97,7 +99,7 @@ export const ZenOverlay: React.FC<ZenOverlayProps> = ({ sheet, theme, onExit }) 
       <div className="h-4 w-px bg-slate-400/25" />
 
       <span className="opacity-70">
-        {topicCount} 主題 · {charCount} 字
+        {t('toolbar.zen.stats', { topics: topicCount, chars: charCount })}
       </span>
 
       <div className="h-4 w-px bg-slate-400/25" />
@@ -108,7 +110,7 @@ export const ZenOverlay: React.FC<ZenOverlayProps> = ({ sheet, theme, onExit }) 
         className="flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 font-semibold text-white transition hover:bg-indigo-500"
       >
         <Minimize2 className="h-3.5 w-3.5" />
-        <span>退出 ZEN</span>
+        <span>{t('toolbar.zen.exit')}</span>
       </button>
     </div>
   );

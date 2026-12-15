@@ -1,3 +1,5 @@
+import { getActiveLocale, type ResolvedLocale } from '../i18n/core';
+import { t, type TranslationKey } from '../i18n/messages';
 import type { MindMapTheme } from './types';
 
 export interface RgbColor {
@@ -17,6 +19,11 @@ export interface PresetPaletteItem {
   name: string;
   colors: string[];
   recommendedDark?: boolean;
+}
+
+export interface LocalizedPalettePreset extends PresetPaletteItem {
+  label: string;
+  description: string;
 }
 
 export const CURATED_PALETTES: PresetPaletteItem[] = [
@@ -52,6 +59,49 @@ export const CURATED_PALETTES: PresetPaletteItem[] = [
     colors: ['#1D3557', '#457B9D', '#2A9D8F', '#E63946', '#F4A261'],
   },
 ];
+
+const CURATED_PALETTE_KEYS: Record<string, { label: TranslationKey; desc: TranslationKey }> = {
+  mediterranean: {
+    label: 'palette.preset.mediterranean.label',
+    desc: 'palette.preset.mediterranean.desc',
+  },
+  'kyoto-matcha': {
+    label: 'palette.preset.kyoto-matcha.label',
+    desc: 'palette.preset.kyoto-matcha.desc',
+  },
+  'cyber-neon': {
+    label: 'palette.preset.cyber-neon.label',
+    desc: 'palette.preset.cyber-neon.desc',
+  },
+  'ocean-sunset': {
+    label: 'palette.preset.ocean-sunset.label',
+    desc: 'palette.preset.ocean-sunset.desc',
+  },
+  'caramel-latte': {
+    label: 'palette.preset.caramel-latte.label',
+    desc: 'palette.preset.caramel-latte.desc',
+  },
+  'nordic-fjord': {
+    label: 'palette.preset.nordic-fjord.label',
+    desc: 'palette.preset.nordic-fjord.desc',
+  },
+};
+
+export function getCuratedPalettePresets(
+  locale: ResolvedLocale = getActiveLocale()
+): LocalizedPalettePreset[] {
+  return CURATED_PALETTES.map((item) => {
+    const keys = CURATED_PALETTE_KEYS[item.id];
+    const label = keys ? t(keys.label, undefined, locale) : item.name;
+    const description = keys ? t(keys.desc, undefined, locale) : '';
+    return {
+      ...item,
+      name: label,
+      label,
+      description,
+    };
+  });
+}
 
 function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
@@ -361,6 +411,27 @@ export const THEME_VARIANT_PRESETS: Array<{
   { id: 'contrast', label: '高對比撞色', description: '強烈明暗層次與醒目聚焦框' },
   { id: 'reversed', label: '反序換韻', description: '反轉色票排序並輪換主從焦點' },
 ];
+
+const THEME_VARIANT_KEYS: Record<ThemeVariantMode, { label: TranslationKey; desc: TranslationKey }> = {
+  balanced: { label: 'theme.variant.balanced.label', desc: 'theme.variant.balanced.desc' },
+  vibrant: { label: 'theme.variant.vibrant.label', desc: 'theme.variant.vibrant.desc' },
+  soft: { label: 'theme.variant.soft.label', desc: 'theme.variant.soft.desc' },
+  contrast: { label: 'theme.variant.contrast.label', desc: 'theme.variant.contrast.desc' },
+  reversed: { label: 'theme.variant.reversed.label', desc: 'theme.variant.reversed.desc' },
+};
+
+export function getThemeVariantPresets(
+  locale: ResolvedLocale = getActiveLocale()
+): Array<{ id: ThemeVariantMode; label: string; description: string }> {
+  return THEME_VARIANT_PRESETS.map((item) => {
+    const keys = THEME_VARIANT_KEYS[item.id];
+    return {
+      id: item.id,
+      label: t(keys.label, undefined, locale),
+      description: t(keys.desc, undefined, locale),
+    };
+  });
+}
 
 export interface DeriveThemeOptions {
   palette: string[];
@@ -687,7 +758,9 @@ export function deriveThemeFromPalette(options: DeriveThemeOptions): MindMapThem
   const now = Date.now();
   return {
     id: options.id || `custom-${now.toString(36)}`,
-    name: options.name?.trim() || (options.isDark ? '自訂深色主題' : '自訂淺色主題'),
+    name:
+      options.name?.trim() ||
+      t(options.isDark ? 'theme.default.customDark' : 'theme.default.customLight'),
     isDark: options.isDark,
     canvasBg,
     canvasDotColor,
@@ -739,7 +812,10 @@ function gradeContrast(ratio: number, isUiComponent = false): ContrastGrade {
   return 'LOW';
 }
 
-export function evaluateThemeContrast(theme: MindMapTheme): ThemeContrastReport {
+export function evaluateThemeContrast(
+  theme: MindMapTheme,
+  locale: ResolvedLocale = getActiveLocale()
+): ThemeContrastReport {
   const rootRatio = getContrastRatio(theme.rootText, theme.rootBg);
   const nodeRatio = getContrastRatio(theme.nodeText, theme.nodeBg);
   const subRatio = getContrastRatio(theme.nodeSubText, theme.nodeBg);
@@ -753,7 +829,7 @@ export function evaluateThemeContrast(theme: MindMapTheme): ThemeContrastReport 
   const items: ContrastCheckItem[] = [
     {
       key: 'rootText',
-      label: '中心主題字色',
+      label: t('theme.contrast.rootText', undefined, locale),
       ratio: rootRatio,
       minRequired: 4.5,
       grade: gradeContrast(rootRatio, false),
@@ -761,7 +837,7 @@ export function evaluateThemeContrast(theme: MindMapTheme): ThemeContrastReport 
     },
     {
       key: 'nodeText',
-      label: '節點正文對比',
+      label: t('theme.contrast.nodeText', undefined, locale),
       ratio: nodeRatio,
       minRequired: 4.5,
       grade: gradeContrast(nodeRatio, false),
@@ -769,7 +845,7 @@ export function evaluateThemeContrast(theme: MindMapTheme): ThemeContrastReport 
     },
     {
       key: 'subText',
-      label: '次要輔助字色',
+      label: t('theme.contrast.subText', undefined, locale),
       ratio: subRatio,
       minRequired: 4.5,
       grade: gradeContrast(subRatio, false),
@@ -777,7 +853,7 @@ export function evaluateThemeContrast(theme: MindMapTheme): ThemeContrastReport 
     },
     {
       key: 'branches',
-      label: '分支線條辨識（最低）',
+      label: t('theme.contrast.branches', undefined, locale),
       ratio: minBranchRatio,
       minRequired: 3.0,
       grade: gradeContrast(minBranchRatio, true),
@@ -785,7 +861,7 @@ export function evaluateThemeContrast(theme: MindMapTheme): ThemeContrastReport 
     },
     {
       key: 'selectionRing',
-      label: '選取聚焦框',
+      label: t('theme.contrast.selectionRing', undefined, locale),
       ratio: ringRatio,
       minRequired: 3.0,
       grade: gradeContrast(ringRatio, true),

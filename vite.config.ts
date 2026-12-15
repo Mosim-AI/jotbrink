@@ -32,7 +32,7 @@ const devAppVersion = (() => {
   } catch {
     // Fallback to latest known release version
   }
-  return '1.2.0';
+  return '1.2.1';
 })();
 
 function jotbrinkLocalApiPlugin(): Plugin {

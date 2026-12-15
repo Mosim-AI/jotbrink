@@ -1,3 +1,5 @@
+import { formatLocaleDate, getActiveLocale, type ResolvedLocale } from '../i18n/core';
+import { t, type TranslationKey } from '../i18n/messages';
 import type { Sheet, Workbook } from './types';
 
 export type SnapshotTrigger =
@@ -53,6 +55,62 @@ export const SNAPSHOT_TRIGGER_META: Record<
   'pre-restore': { badge: '還原前安全備份', shortLabel: '還原保護', tone: 'emerald' },
   'auto-interval': { badge: '定時自動備份', shortLabel: '自動備份', tone: 'slate' },
 };
+
+const SNAPSHOT_TRIGGER_KEYS: Record<
+  SnapshotTrigger,
+  {
+    badge: TranslationKey;
+    shortLabel: TranslationKey;
+    tone: 'amber' | 'indigo' | 'violet' | 'rose' | 'emerald' | 'slate';
+  }
+> = {
+  manual: {
+    badge: 'history.trigger.manual.badge',
+    shortLabel: 'history.trigger.manual.short',
+    tone: 'amber',
+  },
+  'pre-agent': {
+    badge: 'history.trigger.pre-agent.badge',
+    shortLabel: 'history.trigger.pre-agent.short',
+    tone: 'indigo',
+  },
+  'pre-mcp': {
+    badge: 'history.trigger.pre-mcp.badge',
+    shortLabel: 'history.trigger.pre-mcp.short',
+    tone: 'violet',
+  },
+  'pre-bulk-delete': {
+    badge: 'history.trigger.pre-bulk-delete.badge',
+    shortLabel: 'history.trigger.pre-bulk-delete.short',
+    tone: 'rose',
+  },
+  'pre-restore': {
+    badge: 'history.trigger.pre-restore.badge',
+    shortLabel: 'history.trigger.pre-restore.short',
+    tone: 'emerald',
+  },
+  'auto-interval': {
+    badge: 'history.trigger.auto-interval.badge',
+    shortLabel: 'history.trigger.auto-interval.short',
+    tone: 'slate',
+  },
+};
+
+export function getSnapshotTriggerMeta(
+  trigger: SnapshotTrigger,
+  locale: ResolvedLocale = getActiveLocale()
+): {
+  badge: string;
+  shortLabel: string;
+  tone: 'amber' | 'indigo' | 'violet' | 'rose' | 'emerald' | 'slate';
+} {
+  const entry = SNAPSHOT_TRIGGER_KEYS[trigger] ?? SNAPSHOT_TRIGGER_KEYS['auto-interval'];
+  return {
+    badge: t(entry.badge, undefined, locale),
+    shortLabel: t(entry.shortLabel, undefined, locale),
+    tone: entry.tone,
+  };
+}
 
 export function countWorkbookTopics(wb: Workbook): number {
   return wb.sheets.reduce((sum, s) => sum + Object.keys(s.topics).length, 0);
@@ -115,14 +173,15 @@ export function computeWorkbookDiff(
   const snapTopics = new Map<string, string>();
   const currTopics = new Map<string, string>();
 
+  const untitledFallback = t('topic.untitled');
   for (const s of snapshotWb.sheets) {
-    for (const t of Object.values(s.topics)) {
-      snapTopics.set(`${s.id}:${t.id}`, t.title || '未命名主題');
+    for (const tNode of Object.values(s.topics)) {
+      snapTopics.set(`${s.id}:${tNode.id}`, tNode.title || untitledFallback);
     }
   }
   for (const s of currentWb.sheets) {
-    for (const t of Object.values(s.topics)) {
-      currTopics.set(`${s.id}:${t.id}`, t.title || '未命名主題');
+    for (const tNode of Object.values(s.topics)) {
+      currTopics.set(`${s.id}:${tNode.id}`, tNode.title || untitledFallback);
     }
   }
 
@@ -175,17 +234,29 @@ export function computeWorkbookDiff(
   };
 }
 
-export function formatRelativeTimeZh(timestamp: number, now = Date.now()): string {
+export function formatRelativeTime(
+  timestamp: number,
+  now = Date.now(),
+  locale: ResolvedLocale = getActiveLocale()
+): string {
   const diffSec = Math.max(0, Math.floor((now - timestamp) / 1000));
-  if (diffSec < 15) return '剛剛';
-  if (diffSec < 60) return `${diffSec} 秒前`;
+  if (diffSec < 15) return t('history.time.justNow', undefined, locale);
+  if (diffSec < 60) return t('history.time.secondsAgo', { n: diffSec }, locale);
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} 分鐘前`;
+  if (diffMin < 60) return t('history.time.minutesAgo', { n: diffMin }, locale);
   const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour} 小時前`;
+  if (diffHour < 24) return t('history.time.hoursAgo', { n: diffHour }, locale);
   const diffDay = Math.floor(diffHour / 24);
-  if (diffDay < 30) return `${diffDay} 天前`;
-  return new Date(timestamp).toLocaleDateString('zh-TW');
+  if (diffDay < 30) return t('history.time.daysAgo', { n: diffDay }, locale);
+  return formatLocaleDate(timestamp, locale);
+}
+
+export function formatRelativeTimeZh(
+  timestamp: number,
+  now = Date.now(),
+  locale: ResolvedLocale = getActiveLocale()
+): string {
+  return formatRelativeTime(timestamp, now, locale);
 }
 
 export function formatSnapshotClock(timestamp: number): string {

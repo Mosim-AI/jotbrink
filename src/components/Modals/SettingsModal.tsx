@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  Check,
   Download,
   FileText,
   Globe,
   HardDrive,
   Keyboard,
+  Languages,
   Link2,
   Monitor,
   Palette,
@@ -13,19 +16,27 @@ import {
   RotateCcw,
   Settings,
   Sparkles,
+  Trash2,
   Upload,
   Video,
   X,
 } from 'lucide-react';
 import {
-  LINK_DISPLAY_MODE_LABELS,
+  getLinkDisplayModeMeta,
   resolveLinkDisplayMode,
   resolveThumbnailSize,
 } from '../../core/linkDisplay';
 import { usePwaStore } from '../../core/pwaSupport';
 import { SHORTCUT_DEFINITIONS, isShortcutCustomized } from '../../core/shortcuts';
-import type { MindMapTheme } from '../../core/themes';
+import { getThemeDisplayName, type MindMapTheme } from '../../core/themes';
 import type { GlobalSettings, LinkDisplayMode, ThumbnailSize } from '../../core/types';
+import {
+  createBaseLanguagePackTemplate,
+  detectBrowserLocale,
+  getLocaleMeta,
+  useI18n,
+  validateJotbrinkLanguagePack,
+} from '../../i18n';
 import { downloadTextFile } from '../../io/exportSvg';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useAllThemes } from '../../store/useTheme';
@@ -62,7 +73,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenCustomTheme,
   onClose,
 }) => {
+  const {
+    t,
+    locale,
+    preference,
+    registeredLocales,
+    setLocalePreference,
+    upsertCustomLanguagePack,
+    deleteCustomLanguagePack,
+  } = useI18n();
   const importInputRef = useRef<HTMLInputElement>(null);
+  const packImportInputRef = useRef<HTMLInputElement>(null);
   const settings = useSettingsStore((s) => s.settings);
   const configFilePath = useSettingsStore((s) => s.configFilePath);
   const diskSynced = useSettingsStore((s) => s.diskSynced);
@@ -82,6 +103,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatusSnapshot | null>(null);
   const [confirmStopServer, setConfirmStopServer] = useState(false);
   const [stoppingServer, setStoppingServer] = useState(false);
+  const [packImportErrors, setPackImportErrors] = useState<string[]>([]);
 
   const customizedShortcutCount = SHORTCUT_DEFINITIONS.filter((d) =>
     isShortcutCustomized(d.id, settings.customKeybindings)
@@ -90,6 +112,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!open) {
       setConfirmStopServer(false);
+      setPackImportErrors([]);
       return;
     }
     let cancelled = false;
@@ -119,14 +142,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       const res = await fetch('/api/runtime/shutdown', { method: 'POST' });
       if (res.ok) {
-        showToast('Jotbrink 背景服務正在安全關閉，可隨時關閉此視窗');
+        showToast(t('settings.runtime.stoppingToast'));
         setRuntimeStatus(null);
       } else {
         const data = (await res.json().catch(() => null)) as { error?: string } | null;
-        showToast(data?.error ?? '無法關閉背景服務');
+        showToast(data?.error ?? t('settings.runtime.stopFailed'));
       }
     } catch {
-      showToast('已送出關閉指令（若需再次啟動請雙擊桌面 Jotbrink 圖示）');
+      showToast(t('settings.runtime.stopSent'));
     } finally {
       setStoppingServer(false);
       setConfirmStopServer(false);
@@ -135,14 +158,86 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const formatUptime = (ms: number): string => {
     const totalSec = Math.max(0, Math.floor(ms / 1000));
-    if (totalSec < 60) return `${totalSec} 秒`;
+    if (totalSec < 60) return t('settings.runtime.uptimeSec', { sec: totalSec });
     const mins = Math.floor(totalSec / 60);
-    if (mins < 60) return `${mins} 分 ${totalSec % 60} 秒`;
+    if (mins < 60) {
+      return t('settings.runtime.uptimeMinSec', { min: mins, sec: totalSec % 60 });
+    }
     const hrs = Math.floor(mins / 60);
-    return `${hrs} 小時 ${mins % 60} 分`;
+    return t('settings.runtime.uptimeHrMin', { hr: hrs, min: mins % 60 });
   };
 
   const isDark = theme.isDark;
+  const detectedLangName = getLocaleMeta(detectBrowserLocale()).name;
+
+  const getLocaleCardHint = (item: (typeof registeredLocales)[number]): string => {
+    if (item.code === 'en') return t('settings.language.enHint');
+    if (item.code === 'zh-TW') return t('settings.language.zhTWHint');
+    if (item.code === 'zh-CN') return t('settings.language.zhCNHint');
+    return t('settings.language.customPackHint', { coverage: item.coveragePercent });
+  };
+
+  const handleImportLanguagePackFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch (parseErr) {
+        const reason = parseErr instanceof Error ? parseErr.message : 'Invalid JSON';
+        setPackImportErrors([reason]);
+        showToast(t('settings.language.toast.packImportFailed', { reason }));
+        return;
+      }
+
+      const result = validateJotbrinkLanguagePack(parsed, {
+        allowBuiltinCode: false,
+        requireFullCoverage: false,
+      });
+      if (!result.valid || !result.pack) {
+        const errs = result.errors.length > 0 ? result.errors : ['Invalid JSON'];
+        setPackImportErrors(errs.slice(0, 3));
+        showToast(
+          t('settings.language.toast.packImportFailed', {
+            reason: errs[0] ?? 'Invalid JSON',
+          })
+        );
+        return;
+      }
+
+      setPackImportErrors([]);
+      upsertCustomLanguagePack(result.pack, true);
+      showToast(
+        t('settings.language.toast.packImported', {
+          name: result.pack.name,
+          code: result.pack.code,
+          coverage: result.stats.coveragePercent,
+        })
+      );
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Invalid JSON';
+      setPackImportErrors([reason]);
+      showToast(t('settings.language.toast.packImportFailed', { reason }));
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleExportLanguageTemplate = () => {
+    const tpl = createBaseLanguagePackTemplate('1.2.1');
+    downloadTextFile(
+      JSON.stringify(tpl, null, 2) + '\n',
+      'en.jotbrink-locale.json',
+      'application/json;charset=utf-8'
+    );
+    showToast(
+      t('settings.language.toast.templateExported', {
+        count: Object.keys(tpl.messages).length,
+      })
+    );
+  };
 
   const handleGlobalUpdate = (patch: Partial<typeof settings>) => {
     updateSettings(patch);
@@ -174,12 +269,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const renderPreviewCard = (kind: 'video' | 'webpage', mode: LinkDisplayMode) => {
     const isVideo = kind === 'video';
     const title = isVideo
-      ? 'XMind 高效心智圖思考法：10 分鐘掌握結構化整理'
-      : 'TypeScript 5.7 官方文件 — Handbook';
+      ? t('settings.preview.videoSampleTitle')
+      : t('settings.preview.webSampleTitle');
     const url = isVideo
       ? 'https://www.youtube.com/watch?v=jotbrink_demo'
       : 'https://www.typescriptlang.org/docs/';
-    const site = isVideo ? 'YouTube · 知識頻道' : 'typescriptlang.org';
+    const site = isVideo ? t('settings.preview.videoSampleSite') : 'typescriptlang.org';
 
     return (
       <div
@@ -190,10 +285,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="mb-2 flex items-center justify-between text-[11px] font-semibold opacity-70">
           <span className="flex items-center gap-1">
             {isVideo ? <Video className="h-3 w-3 text-rose-500" /> : <Globe className="h-3 w-3 text-sky-500" />}
-            {isVideo ? '影片連結預覽' : '一般網頁預覽'}
+            {isVideo ? t('settings.preview.videoLabel') : t('settings.preview.webLabel')}
           </span>
           <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] text-indigo-500">
-            {LINK_DISPLAY_MODE_LABELS[mode].shortLabel}
+            {getLinkDisplayModeMeta(mode, locale).shortLabel}
           </span>
         </div>
 
@@ -215,7 +310,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
               <div className="min-w-0 flex-1">
                 <div className="line-clamp-2 text-xs font-semibold leading-tight">{title}</div>
-                <div className="mt-0.5 text-[10px] opacity-60">{site} · 64×36 精巧橫排</div>
+                <div className="mt-0.5 text-[10px] opacity-60">
+                  {t('settings.preview.xsRowHint', { site })}
+                </div>
               </div>
             </div>
           ) : (
@@ -266,7 +363,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )
             ) : (
               <span className="text-[10px] font-medium opacity-75">
-                {previewThumbSize === 'xs' ? '64px' : '網頁封面預覽圖'}
+                {previewThumbSize === 'xs' ? '64px' : t('settings.preview.webCoverFallback')}
               </span>
             )}
           </div>
@@ -307,10 +404,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center gap-2">
             <Settings className="h-5 w-5 text-indigo-500" />
             <div>
-              <h2 className="text-base font-bold">全局偏好、外觀與快捷鍵設定</h2>
-              <p className="text-xs opacity-65">
-                管理智慧連結、整體 UI 配色連動、畫布互動手感與完整快捷鍵總表
-              </p>
+              <h2 className="text-base font-bold">{t('settings.title')}</h2>
+              <p className="text-xs opacity-65">{t('settings.subtitle')}</p>
             </div>
           </div>
           <button
@@ -324,7 +419,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        {/* Settings Top Tabs (一般與外觀設定 | 快捷鍵總表) */}
+        {/* Settings Top Tabs (General & Appearance | Shortcuts) */}
         <div className="flex items-center gap-1.5 border-b border-slate-400/15 px-5 py-2 text-xs font-semibold">
           <button
             type="button"
@@ -337,7 +432,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <Settings className="h-3.5 w-3.5" />
-            <span>一般與外觀設定</span>
+            <span>{t('settings.tab.general')}</span>
           </button>
           <button
             type="button"
@@ -350,7 +445,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <Keyboard className="h-3.5 w-3.5" />
-            <span>快捷鍵總表</span>
+            <span>{t('settings.tab.shortcuts')}</span>
             {customizedShortcutCount > 0 && (
               <span
                 className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
@@ -371,12 +466,247 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <ShortcutSettingsTab isDark={isDark} />
           ) : (
             <>
+          {/* Interface Language Switcher */}
+          <section
+            className={`rounded-xl border p-4 ${cardCls}`}
+            data-settings-language-section
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Languages className="h-4 w-4 text-indigo-500" />
+                <div>
+                  <div className="text-xs font-bold">{t('settings.language.title')}</div>
+                  <div className="text-[11px] opacity-65">{t('settings.language.desc')}</div>
+                </div>
+              </div>
+              <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-bold text-indigo-500">
+                {getLocaleMeta(locale).name}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {(() => {
+                const autoActive = preference === 'auto';
+                return (
+                  <button
+                    key="auto"
+                    type="button"
+                    data-locale-option="auto"
+                    aria-pressed={autoActive}
+                    onClick={() => setLocalePreference('auto')}
+                    className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                      autoActive
+                        ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm'
+                        : isDark
+                          ? 'border-slate-700 bg-slate-900 hover:border-indigo-400/60 hover:bg-slate-800'
+                          : 'border-slate-200 bg-white hover:border-indigo-400/60 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-bold">
+                        {t('settings.language.autoLabel')}
+                      </div>
+                      <div
+                        className={`mt-0.5 truncate text-[10.5px] ${
+                          autoActive ? 'text-indigo-100' : 'opacity-65'
+                        }`}
+                      >
+                        {t('settings.language.detected', { language: detectedLangName })}
+                      </div>
+                    </div>
+                    {autoActive && (
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white/20 text-white">
+                        <Check className="h-3 w-3" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
+
+              {registeredLocales.map((item) => {
+                const active = preference === item.code;
+                const hint = getLocaleCardHint(item);
+                const cardStyle = active
+                  ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm'
+                  : isDark
+                    ? 'border-slate-700 bg-slate-900 hover:border-indigo-400/60 hover:bg-slate-800'
+                    : 'border-slate-200 bg-white hover:border-indigo-400/60 hover:bg-slate-50';
+
+                if (item.isBuiltin) {
+                  return (
+                    <button
+                      key={item.code}
+                      type="button"
+                      data-locale-option={item.code}
+                      aria-pressed={active}
+                      onClick={() => setLocalePreference(item.code)}
+                      className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${cardStyle}`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-bold">{item.name}</div>
+                        <div
+                          className={`mt-0.5 truncate text-[10.5px] ${
+                            active ? 'text-indigo-100' : 'opacity-65'
+                          }`}
+                        >
+                          {hint}
+                        </div>
+                      </div>
+                      {active && (
+                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white/20 text-white">
+                          <Check className="h-3 w-3" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                }
+
+                return (
+                  <div
+                    key={item.code}
+                    role="button"
+                    tabIndex={0}
+                    data-locale-option={item.code}
+                    aria-pressed={active}
+                    onClick={() => setLocalePreference(item.code)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setLocalePreference(item.code);
+                      }
+                    }}
+                    className={`flex cursor-pointer items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${cardStyle}`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1 truncate text-xs font-bold">
+                        <span className="truncate">{item.name}</span>
+                        <span
+                          className={`shrink-0 font-mono text-[10px] font-normal ${
+                            active ? 'text-indigo-100' : 'opacity-60'
+                          }`}
+                        >
+                          ({item.code})
+                        </span>
+                      </div>
+                      <div
+                        className={`mt-0.5 truncate text-[10.5px] ${
+                          active ? 'text-indigo-100' : 'opacity-65'
+                        }`}
+                      >
+                        {hint}
+                      </div>
+                    </div>
+                    <div className="mt-0.5 flex shrink-0 items-center gap-1">
+                      {active && (
+                        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/20 text-white">
+                          <Check className="h-3 w-3" />
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        data-remove-language-pack={item.code}
+                        title={t('settings.language.removeCustomPack')}
+                        aria-label={t('settings.language.removeCustomPack')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteCustomLanguagePack(item.code);
+                          setPackImportErrors([]);
+                          showToast(
+                            t('settings.language.toast.packRemoved', { name: item.name })
+                          );
+                        }}
+                        className={`flex h-5 w-5 items-center justify-center rounded-md transition ${
+                          active
+                            ? 'text-indigo-100 hover:bg-white/20 hover:text-white'
+                            : 'opacity-55 hover:bg-rose-500/15 hover:text-rose-500 hover:opacity-100'
+                        }`}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {packImportErrors.length > 0 && (
+              <div
+                data-language-pack-errors
+                className="mt-2.5 flex items-start justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-600 dark:text-rose-300"
+              >
+                <div className="flex min-w-0 items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <ul className="min-w-0 list-disc space-y-0.5 pl-4">
+                    {packImportErrors.slice(0, 3).map((err, idx) => (
+                      <li key={idx} className="break-words">
+                        {err}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPackImportErrors([])}
+                  aria-label={t('common.close')}
+                  className="shrink-0 rounded p-0.5 hover:bg-rose-500/20"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Language Pack Import / Export Tools */}
+            <div
+              data-language-pack-tools
+              className="mt-3 flex flex-col gap-2 border-t border-slate-400/15 pt-3"
+            >
+              <p className="text-[11px] leading-relaxed opacity-65">
+                {t('settings.language.packToolsHint')}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-import-language-pack
+                  onClick={() => packImportInputRef.current?.click()}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                    isDark
+                      ? 'border-slate-700 bg-slate-900 hover:border-indigo-400/60 hover:bg-slate-800'
+                      : 'border-slate-200 bg-white hover:border-indigo-400/60 hover:bg-slate-100'
+                  }`}
+                >
+                  <Upload className="h-3.5 w-3.5 text-indigo-500" />
+                  <span>{t('settings.language.importPackBtn')}</span>
+                </button>
+                <input
+                  ref={packImportInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={(e) => void handleImportLanguagePackFile(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  data-export-language-template
+                  onClick={handleExportLanguageTemplate}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                    isDark
+                      ? 'border-slate-700 bg-slate-900 hover:border-indigo-400/60 hover:bg-slate-800'
+                      : 'border-slate-200 bg-white hover:border-indigo-400/60 hover:bg-slate-100'
+                  }`}
+                >
+                  <Download className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>{t('settings.language.exportTemplateBtn')}</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
           {/* Persistent Standalone Config File Banner */}
           <section className={`rounded-xl border p-3.5 ${cardCls}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold">
                 <HardDrive className="h-4 w-4 text-emerald-500" />
-                <span>獨立本機設定檔（更新程式不遺失）</span>
+                <span>{t('settings.config.title')}</span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                     diskSynced
@@ -384,7 +714,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       : 'bg-amber-500/15 text-amber-500'
                   }`}
                 >
-                  {diskSynced ? '已同步至磁碟' : '瀏覽器快取'}
+                  {diskSynced ? t('settings.config.diskSynced') : t('settings.config.browserCache')}
                 </span>
               </div>
 
@@ -397,7 +727,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       'jotbrink-settings.json',
                       'application/json;charset=utf-8'
                     );
-                    showToast('已匯出獨立設定檔 jotbrink-settings.json');
+                    showToast(t('settings.config.exportToast'));
                   }}
                   className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
                     isDark
@@ -406,7 +736,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }`}
                 >
                   <Download className="h-3 w-3" />
-                  <span>匯出設定</span>
+                  <span>{t('settings.config.exportBtn')}</span>
                 </button>
                 <button
                   type="button"
@@ -418,7 +748,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }`}
                 >
                   <Upload className="h-3 w-3" />
-                  <span>匯入設定</span>
+                  <span>{t('settings.config.importBtn')}</span>
                 </button>
                 <input
                   ref={importInputRef}
@@ -431,9 +761,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       const raw = JSON.parse(await file.text()) as Partial<GlobalSettings>;
                       importSettingsObject(raw);
                       clearMeasuredSizes();
-                      showToast('已匯入並同步全局設定檔！');
+                      showToast(t('settings.config.importToast'));
                     } catch {
-                      showToast('設定檔 JSON 格式無效');
+                      showToast(t('settings.config.importError'));
                     } finally {
                       e.target.value = '';
                     }
@@ -443,15 +773,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
             <div className="mt-1.5 truncate font-mono text-[11px] opacity-70">
-              檔案位置：{configFilePath || '~/.jotbrink/settings.json'}
+              {t('settings.config.fileLocation', {
+                path: configFilePath || '~/.jotbrink/settings.json',
+              })}
             </div>
             {onOpenCustomTheme && (
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-400/15 pt-2.5">
                 <div className="flex items-center gap-1.5 text-xs">
                   <Palette className="h-3.5 w-3.5 text-indigo-500" />
-                  <span className="font-semibold">自訂色票主題</span>
+                  <span className="font-semibold">{t('settings.customTheme.title')}</span>
                   <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-500">
-                    已存 {(settings.customThemes ?? []).length} 套
+                    {t('settings.customTheme.savedCount', {
+                      count: (settings.customThemes ?? []).length,
+                    })}
                   </span>
                 </div>
                 <button
@@ -461,22 +795,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
                 >
                   <Sparkles className="h-3 w-3" />
-                  <span>開啟色票主題產生器</span>
+                  <span>{t('settings.customTheme.openStudio')}</span>
                 </button>
               </div>
             )}
 
-            {/* Phase 15 (Option 1): Full-UI Chrome Theme Sync / Lock Control */}
+            {/* Full-UI Chrome Theme Sync / Lock Control */}
             <div
               className="mt-2.5 space-y-2 border-t border-slate-400/15 pt-2.5"
               data-ui-chrome-theme-control
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs font-semibold">整體 UI 介面配色連動</div>
-                  <div className="text-[11px] opacity-65">
-                    開啟後，工具列、側邊欄、檢查器、按鈕強調色與彈窗會自動跟隨目前畫布主題一體換色
-                  </div>
+                  <div className="text-xs font-semibold">{t('settings.uiChrome.title')}</div>
+                  <div className="text-[11px] opacity-65">{t('settings.uiChrome.desc')}</div>
                 </div>
                 <div className="flex gap-1.5">
                   <button
@@ -491,7 +823,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           : 'border-slate-200 bg-white hover:bg-slate-100'
                     }`}
                   >
-                    隨畫布連動（預設）
+                    {t('settings.uiChrome.syncDefault')}
                   </button>
                   <button
                     type="button"
@@ -505,7 +837,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           : 'border-slate-200 bg-white hover:bg-slate-100'
                     }`}
                   >
-                    鎖定固定介面
+                    {t('settings.uiChrome.lockUi')}
                   </button>
                 </div>
               </div>
@@ -513,7 +845,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {!(settings.syncUiChromeWithTheme ?? true) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-500/20 px-2.5 py-2 text-xs">
                   <span className="text-[11px] font-medium opacity-75">
-                    鎖定的外圍介面主題（開不同畫布時外殼維持此配色）：
+                    {t('settings.uiChrome.lockedLabel')}
                   </span>
                   <select
                     data-ui-chrome-locked-select
@@ -525,10 +857,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         : 'border-slate-300 bg-white text-slate-800'
                     }`}
                   >
-                    {allThemes.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                        {t.isDark ? '（深色）' : '（淺色）'}
+                    {allThemes.map((th) => (
+                      <option key={th.id} value={th.id}>
+                        {getThemeDisplayName(th, locale)}
+                        {th.isDark
+                          ? t('settings.uiChrome.themeDarkSuffix')
+                          : t('settings.uiChrome.themeLightSuffix')}
                       </option>
                     ))}
                   </select>
@@ -542,7 +876,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-bold">
                 <Sparkles className="h-4 w-4 text-indigo-500" />
-                <span>全局連結設定（套用於所有「跟隨全局」的檔案）</span>
+                <span>{t('settings.links.sectionTitle')}</span>
               </div>
               <button
                 type="button"
@@ -553,7 +887,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium opacity-70 transition hover:bg-slate-500/15 hover:opacity-100"
               >
                 <RotateCcw className="h-3 w-3" />
-                <span>恢復預設</span>
+                <span>{t('settings.links.resetBtn')}</span>
               </button>
             </div>
 
@@ -561,10 +895,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {/* Auto-fetch toggle */}
               <label className="flex cursor-pointer items-center justify-between gap-4">
                 <div>
-                  <div className="text-xs font-semibold">貼上連結時自動擷取網頁標題與縮圖</div>
-                  <div className="text-[11px] opacity-65">
-                    透過本機解析服務自動抓取 YouTube / Bilibili / 一般網頁資訊，免 CORS 封鎖
-                  </div>
+                  <div className="text-xs font-semibold">{t('settings.links.autoFetchTitle')}</div>
+                  <div className="text-[11px] opacity-65">{t('settings.links.autoFetchDesc')}</div>
                 </div>
                 <input
                   type="checkbox"
@@ -581,9 +913,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {/* Separate video vs webpage toggle */}
               <label className="flex cursor-pointer items-center justify-between gap-4">
                 <div>
-                  <div className="text-xs font-semibold">區分「影片連結」與「一般網頁」的顯示規則</div>
+                  <div className="text-xs font-semibold">
+                    {t('settings.links.separateRulesTitle')}
+                  </div>
                   <div className="text-[11px] opacity-65">
-                    開啟後可設定影片顯示縮圖＋標題、一般網頁僅顯示標題（推薦）
+                    {t('settings.links.separateRulesDesc')}
                   </div>
                 </div>
                 <input
@@ -601,7 +935,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div>
                     <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">
                       <Video className="h-3.5 w-3.5 text-rose-500" />
-                      <span>影片連結全局預設</span>
+                      <span>{t('settings.links.videoDefault')}</span>
                     </label>
                     <select
                       value={settings.videoLinkDisplayMode}
@@ -618,7 +952,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     >
                       {MODES.map((m) => (
                         <option key={m} value={m}>
-                          {LINK_DISPLAY_MODE_LABELS[m].label}
+                          {getLinkDisplayModeMeta(m, locale).label}
                         </option>
                       ))}
                     </select>
@@ -627,7 +961,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div>
                     <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">
                       <Globe className="h-3.5 w-3.5 text-sky-500" />
-                      <span>一般網頁全局預設</span>
+                      <span>{t('settings.links.webpageDefault')}</span>
                     </label>
                     <select
                       value={settings.webpageLinkDisplayMode}
@@ -644,7 +978,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     >
                       {MODES.map((m) => (
                         <option key={m} value={m}>
-                          {LINK_DISPLAY_MODE_LABELS[m].label}
+                          {getLinkDisplayModeMeta(m, locale).label}
                         </option>
                       ))}
                     </select>
@@ -653,7 +987,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               ) : (
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold">
-                    全局統一顯示模式（影片與網頁皆套用）
+                    {t('settings.links.unifiedMode')}
                   </label>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {MODES.map((m) => (
@@ -669,7 +1003,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               : 'border-slate-200 bg-white hover:bg-slate-100'
                         }`}
                       >
-                        {LINK_DISPLAY_MODE_LABELS[m].shortLabel}
+                        {getLinkDisplayModeMeta(m, locale).shortLabel}
                       </button>
                     ))}
                   </div>
@@ -678,14 +1012,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* Default Thumbnail Size */}
               <div>
-                <div className="mb-1.5 text-xs font-semibold">全局預設縮圖尺寸</div>
+                <div className="mb-1.5 text-xs font-semibold">
+                  {t('settings.links.thumbSizeTitle')}
+                </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {(
                     [
-                      { value: 'xs', label: '極小（橫排 64px）' },
-                      { value: 'sm', label: '小（精巧 164px）' },
-                      { value: 'md', label: '中（標準 224px）' },
-                      { value: 'lg', label: '大（劇院 288px）' },
+                      { value: 'xs', label: t('settings.thumbSize.xs') },
+                      { value: 'sm', label: t('settings.thumbSize.sm') },
+                      { value: 'md', label: t('settings.thumbSize.md') },
+                      { value: 'lg', label: t('settings.thumbSize.lg') },
                     ] as { value: ThumbnailSize; label: string }[]
                   ).map((opt) => (
                     <button
@@ -713,21 +1049,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-bold">
                 <FileText className="h-4 w-4 text-emerald-500" />
-                <span>目前檔案專屬設定：「{workbook.name}」</span>
+                <span>{t('settings.workbookOverride.title', { name: workbook.name })}</span>
               </div>
               <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">
-                優先於全局
+                {t('settings.workbookOverride.priorityBadge')}
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               {(
                 [
-                  { value: 'inherit', label: '跟隨全局' },
-                  { value: 'both', label: '縮圖＋標題' },
-                  { value: 'title-only', label: '僅標題' },
-                  { value: 'thumbnail-only', label: '僅縮圖' },
-                  { value: 'url-raw', label: '原網址' },
+                  { value: 'inherit', label: t('settings.workbookOverride.inherit') },
+                  { value: 'both', label: getLinkDisplayModeMeta('both', locale).shortLabel },
+                  {
+                    value: 'title-only',
+                    label: getLinkDisplayModeMeta('title-only', locale).shortLabel,
+                  },
+                  {
+                    value: 'thumbnail-only',
+                    label: getLinkDisplayModeMeta('thumbnail-only', locale).shortLabel,
+                  },
+                  { value: 'url-raw', label: getLinkDisplayModeMeta('url-raw', locale).shortLabel },
                 ] as { value: 'inherit' | LinkDisplayMode; label: string }[]
               ).map((opt) => (
                 <button
@@ -748,15 +1090,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             <div className="mt-3 flex items-center justify-between gap-3">
-              <span className="text-xs font-medium opacity-75">本檔縮圖尺寸覆寫：</span>
+              <span className="text-xs font-medium opacity-75">
+                {t('settings.workbookOverride.thumbSizeLabel')}
+              </span>
               <div className="flex gap-1.5">
                 {(
                   [
-                    { value: 'inherit', label: '跟隨全局' },
-                    { value: 'xs', label: '極小 64px' },
-                    { value: 'sm', label: '小' },
-                    { value: 'md', label: '中' },
-                    { value: 'lg', label: '大' },
+                    { value: 'inherit', label: t('settings.workbookOverride.inherit') },
+                    { value: 'xs', label: t('settings.thumbSizeShort.xs') },
+                    { value: 'sm', label: t('settings.thumbSizeShort.sm') },
+                    { value: 'md', label: t('settings.thumbSizeShort.md') },
+                    { value: 'lg', label: t('settings.thumbSizeShort.lg') },
                   ] as { value: 'inherit' | ThumbnailSize; label: string }[]
                 ).map((opt) => (
                   <button
@@ -780,21 +1124,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* Section 2.5: Canvas Interaction, Image Paste & Grid Snap Preferences */}
           <section className={`space-y-3 rounded-xl border p-4 ${cardCls}`}>
-            <div className="text-sm font-bold">畫布互動、貼圖與網格吸附偏好</div>
+            <div className="text-sm font-bold">{t('settings.canvas.sectionTitle')}</div>
 
             {/* Image Paste Default Behavior */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-xs font-semibold">Ctrl+V 貼上圖片預設行為</div>
-                <div className="text-[11px] opacity-65">
-                  隨時可按 Ctrl+Shift+V 或將圖片拖曳至節點上直接附掛
-                </div>
+                <div className="text-xs font-semibold">{t('settings.canvas.imagePasteTitle')}</div>
+                <div className="text-[11px] opacity-65">{t('settings.canvas.imagePasteDesc')}</div>
               </div>
               <div className="flex gap-1.5">
                 {(
                   [
-                    { value: 'child', label: '新增為子節點（建議）' },
-                    { value: 'attach', label: '附掛於選中節點' },
+                    { value: 'child', label: t('settings.canvas.imagePasteChild') },
+                    { value: 'attach', label: t('settings.canvas.imagePasteAttach') },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -819,16 +1161,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* Default Left-Drag Canvas Gesture */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-400/15 pt-3">
               <div>
-                <div className="text-xs font-semibold">空白畫布「左鍵直接拖曳」手勢</div>
-                <div className="text-[11px] opacity-65">
-                  右鍵／中鍵／按住 Space+左鍵 隨時都可平移畫布
-                </div>
+                <div className="text-xs font-semibold">{t('settings.canvas.leftDragTitle')}</div>
+                <div className="text-[11px] opacity-65">{t('settings.canvas.leftDragDesc')}</div>
               </div>
               <div className="flex gap-1.5">
                 {(
                   [
-                    { value: 'select', label: '框選多選（建議）' },
-                    { value: 'pan', label: '平移畫布' },
+                    { value: 'select', label: t('settings.canvas.leftDragSelect') },
+                    { value: 'pan', label: t('settings.canvas.leftDragPan') },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -853,10 +1193,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* Snap-to-Grid Toggle & Step */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-400/15 pt-3">
               <div>
-                <div className="text-xs font-semibold">自由移動節點時自動吸附背景網格</div>
-                <div className="text-[11px] opacity-65">
-                  拖曳自由主題與第一層主分支偏移時對齊網格，維持畫面整潔
-                </div>
+                <div className="text-xs font-semibold">{t('settings.canvas.snapTitle')}</div>
+                <div className="text-[11px] opacity-65">{t('settings.canvas.snapDesc')}</div>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -871,7 +1209,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         : 'border-slate-200 bg-white text-slate-700'
                   }`}
                 >
-                  {(settings.snapToGrid ?? true) ? '🧲 已開啟' : '已關閉'}
+                  {(settings.snapToGrid ?? true)
+                    ? t('settings.canvas.snapOn')
+                    : t('settings.canvas.snapOff')}
                 </button>
                 <div className="flex gap-1">
                   {[16, 24, 32].map((g) => (
@@ -894,12 +1234,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
 
-            {/* Phase 11.1: Optional Floating Ctrl+F Search Bar Toggle */}
+            {/* Optional Floating Ctrl+F Search Bar Toggle */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-400/15 pt-3">
               <div>
-                <div className="text-xs font-semibold">啟用頂端 Ctrl+F 浮動搜尋條</div>
+                <div className="text-xs font-semibold">
+                  {t('settings.canvas.floatingSearchTitle')}
+                </div>
                 <div className="text-[11px] opacity-65">
-                  預設關閉（由左側綱要側邊欄承擔即時過濾與跨畫布搜尋）；開啟後按 Ctrl+F 改顯示畫布頂端浮動搜尋列
+                  {t('settings.canvas.floatingSearchDesc')}
                 </div>
               </div>
               <button
@@ -917,7 +1259,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       : 'border-slate-200 bg-white text-slate-700'
                 }`}
               >
-                {settings.enableFloatingSearchBar ? '已開啟' : '已關閉（預設）'}
+                {settings.enableFloatingSearchBar
+                  ? t('settings.canvas.toggleOn')
+                  : t('settings.canvas.toggleOffDefault')}
               </button>
             </div>
           </section>
@@ -925,7 +1269,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Section 3: Live Preview */}
           <section>
             <div className="mb-2 text-xs font-bold opacity-75">
-              目前檔案即時效果預覽（依上方三層規則計算）
+              {t('settings.preview.sectionTitle')}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               {renderPreviewCard('video', previewVideoMode)}
@@ -933,12 +1277,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </section>
 
-          {/* Section 4: Phase 14 Desktop Standalone Window & Background Runtime */}
+          {/* Section 4: Desktop Standalone Window & Background Runtime */}
           <section className={`rounded-xl border p-4 ${cardCls}`} data-desktop-runtime-card>
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Monitor className="h-4 w-4 text-indigo-500" />
-                <span className="text-xs font-bold">桌面獨立視窗與背景服務（Phase 14）</span>
+                <span className="text-xs font-bold">{t('settings.runtime.sectionTitle')}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span
@@ -948,7 +1292,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       : 'bg-slate-500/15 opacity-75'
                   }`}
                 >
-                  {isStandaloneWindow ? '獨立 App 視窗模式' : '一般瀏覽器分頁'}
+                  {isStandaloneWindow
+                    ? t('settings.runtime.standaloneBadge')
+                    : t('settings.runtime.browserTabBadge')}
                 </span>
                 {runtimeStatus && (
                   <span
@@ -958,7 +1304,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         : 'bg-indigo-500/15 text-indigo-500'
                     }`}
                   >
-                    {runtimeStatus.lanMode ? '區網共享 0.0.0.0' : '本機 127.0.0.1'} · :{runtimeStatus.port}
+                    {runtimeStatus.lanMode
+                      ? t('settings.runtime.lanShare')
+                      : t('settings.runtime.localOnly')}{' '}
+                    · :{runtimeStatus.port}
                   </span>
                 )}
               </div>
@@ -969,12 +1318,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="space-y-0.5">
                   <div>
                     <span className="font-semibold">
-                      {runtimeStatus.mode === 'standalone' ? '無黑框背景正式服務' : 'Vite 開發模式服務'}
+                      {runtimeStatus.mode === 'standalone'
+                        ? t('settings.runtime.standaloneService')
+                        : t('settings.runtime.devService')}
                     </span>
                     <span className="mx-1.5 opacity-40">|</span>
                     <span className="font-mono opacity-80">PID {runtimeStatus.pid}</span>
                     <span className="mx-1.5 opacity-40">|</span>
-                    <span className="opacity-80">已運行 {formatUptime(runtimeStatus.uptimeMs)}</span>
+                    <span className="opacity-80">
+                      {t('settings.runtime.uptimeLabel', {
+                        uptime: formatUptime(runtimeStatus.uptimeMs),
+                      })}
+                    </span>
                   </div>
                   <div className="font-mono text-[10px] opacity-60">
                     {runtimeStatus.url} · v{runtimeStatus.version}
@@ -997,31 +1352,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   >
                     <Power className="h-3.5 w-3.5" />
                     {stoppingServer
-                      ? '關閉中…'
+                      ? t('settings.runtime.stopping')
                       : confirmStopServer
-                        ? '再點一次確認關閉服務'
-                        : '關閉背景服務'}
+                        ? t('settings.runtime.confirmStop')
+                        : t('settings.runtime.stopBtn')}
                   </button>
                 )}
               </div>
             ) : (
-              <div className="mb-3 text-[11px] opacity-65">
-                未偵測到本機背景服務執行狀態（離線或開發快取模式）。
-              </div>
+              <div className="mb-3 text-[11px] opacity-65">{t('settings.runtime.offlineHint')}</div>
             )}
 
             <div className="grid gap-1.5 text-[11px] opacity-75 sm:grid-cols-2">
               <div>
-                • 靜默獨立視窗：<code className="rounded bg-slate-500/15 px-1 py-0.5 font-mono text-[10px]">Jotbrink.vbs</code>
+                • {t('settings.runtime.scriptSilent')}{' '}
+                <code className="rounded bg-slate-500/15 px-1 py-0.5 font-mono text-[10px]">
+                  Jotbrink.vbs
+                </code>
               </div>
               <div>
-                • 手機區網靜默版：<code className="rounded bg-slate-500/15 px-1 py-0.5 font-mono text-[10px]">Jotbrink-LAN.vbs</code>
+                • {t('settings.runtime.scriptLan')}{' '}
+                <code className="rounded bg-slate-500/15 px-1 py-0.5 font-mono text-[10px]">
+                  Jotbrink-LAN.vbs
+                </code>
               </div>
               <div>
-                • 建立桌面捷徑：<code className="rounded bg-slate-500/15 px-1 py-0.5 font-mono text-[10px]">install-desktop-shortcut.bat</code>
+                • {t('settings.runtime.scriptShortcut')}{' '}
+                <code className="rounded bg-slate-500/15 px-1 py-0.5 font-mono text-[10px]">
+                  install-desktop-shortcut.bat
+                </code>
               </div>
               <div>
-                • 一鍵停止服務：<code className="rounded bg-slate-500/15 px-1 py-0.5 font-mono text-[10px]">stop-jotbrink.bat</code>
+                • {t('settings.runtime.scriptStop')}{' '}
+                <code className="rounded bg-slate-500/15 px-1 py-0.5 font-mono text-[10px]">
+                  stop-jotbrink.bat
+                </code>
               </div>
             </div>
           </section>
@@ -1036,7 +1401,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onClick={onClose}
             className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500"
           >
-            完成
+            {t('common.done')}
           </button>
         </div>
       </div>

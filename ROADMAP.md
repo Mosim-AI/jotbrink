@@ -6,10 +6,11 @@ This roadmap outlines upcoming open-source milestones for **Jotbrink** (`AGPL-3.
 
 ## Open-Source Core (`Mosim-AI/jotbrink` — AGPL-3.0)
 
-### `v1.2.1` — Full UI Internationalization (English + 繁體中文)
-- Introduce a lightweight `i18n` dictionary layer across all menus, modals, inspector panels, toasts, and MCP tool descriptions.
-- Default cleanly to English or auto-detect browser locale (`en` / `zh-TW`), with a one-click language switcher in Global Settings.
-- Expand English starter templates and onboarding welcome workbook.
+### `v1.2.1` — Full UI Internationalization (English + 繁體中文 + 简体中文 + Language Pack v1) ✅
+- [x] Introduce a lightweight `i18n` dictionary layer across all menus, modals, inspector panels, toasts, and MCP tool descriptions.
+- [x] Ship 3 built-in locales (`en`, `zh-TW`, `zh-CN`) with smart browser locale auto-detection (`auto`) and instant switching in Global Settings and Command Palette.
+- [x] Define **Jotbrink Language Pack v1** JSON specification (`docs/i18n-language-pack-spec.md`), JSON Schema, CLI validator (`npm run i18n:validate`), and live custom `.json` pack import/export in Global Settings.
+- [x] Expand starter templates (8 localized templates) and onboarding welcome workbooks across all 3 built-in locales.
 
 ### `v1.3.0` — UI/UX Streamline & Core Extension Hooks
 - Simplify top toolbar and inspector ergonomics with progressive disclosure for power-user controls.

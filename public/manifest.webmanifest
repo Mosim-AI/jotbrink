@@ -1,9 +1,9 @@
 {
   "id": "/",
-  "name": "Jotbrink — 智慧心智圖",
+  "name": "Jotbrink — Visual Thinking & AI Mind Mapping",
   "short_name": "Jotbrink",
-  "description": "本機優先的智慧心智圖、邏輯圖、多人協作畫筆塗鴉與 AI Agent 思維工作站（支援手機、摺疊屏與電腦跨端使用）",
-  "lang": "zh-Hant",
+  "description": "Local-first visual thinking, mind mapping, logic charts, collaborative ink layers, and 15-tool MCP v1.0 workstation across desktop, tablets, foldables, and mobile.",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -40,8 +40,8 @@
   ],
   "shortcuts": [
     {
-      "name": "開啟心智圖工作站",
-      "short_name": "工作站",
+      "name": "Open Mind Map Workstation",
+      "short_name": "Workstation",
       "url": "/"
     }
   ]

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { getActiveSheet } from '../core/treeOps';
+import { t } from '../i18n/messages';
 import type {
   AgentActivityPulse,
   InkArrowMode,
@@ -271,7 +272,7 @@ export function useRealtimeCollab(): void {
             const moved = wx !== null && wy !== null && (wx !== prev?.worldX || wy !== prev?.worldY);
             pStore.upsertPeer(clientId, {
               clientId: String(data.clientId),
-              name: String(data.name ?? '協作者'),
+              name: String(data.name ?? t('ink.collabFallback')),
               color: String(data.color ?? '#4F46E5'),
               workbookId: peerWb,
               sheetId: String(data.sheetId ?? ''),
@@ -296,7 +297,7 @@ export function useRealtimeCollab(): void {
             pStore.upsertLiveStroke({
               strokeId: String(data.strokeId ?? ''),
               clientId: String(data.clientId ?? ''),
-              authorName: String(data.authorName ?? '協作者'),
+              authorName: String(data.authorName ?? t('ink.collabFallback')),
               authorColor: String(data.authorColor ?? '#4F46E5'),
               workbookId: myWbId,
               sheetId: String(data.sheetId ?? ''),

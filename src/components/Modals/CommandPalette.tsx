@@ -12,6 +12,7 @@ import {
   Focus,
   GitBranch,
   History,
+  Languages,
   LayoutPanelLeft,
   LayoutTemplate,
   Link2,
@@ -35,8 +36,15 @@ import {
   X,
 } from 'lucide-react';
 import { getShortcutDisplayForAction } from '../../core/shortcuts';
-import type { MindMapTheme } from '../../core/themes';
+import { getThemeDisplayName, type MindMapTheme } from '../../core/themes';
 import { getActiveSheet } from '../../core/treeOps';
+import {
+  getLocaleMeta,
+  resolveLocale,
+  t as translateForLocale,
+  useI18n,
+  type LocalePreference,
+} from '../../i18n';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useAllThemes } from '../../store/useTheme';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
@@ -76,10 +84,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenCollab,
   onOpenInsertLink,
 }) => {
+  const { t, locale, registeredLocales, setLocalePreference, formatTime } = useI18n();
   const allThemes = useAllThemes();
   const customKeybindings = useSettingsStore((s) => s.settings.customKeybindings);
   const open = useWorkbookStore((s) => s.commandPaletteOpen);
   const setOpen = useWorkbookStore((s) => s.setCommandPaletteOpen);
+  const showToast = useWorkbookStore((s) => s.showToast);
   const workbook = useWorkbookStore((s) => s.workbook);
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
   const focusedTopicId = useWorkbookStore((s) => s.focusedTopicId);
@@ -131,87 +141,102 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const commands = useMemo<CommandItem[]>(() => {
     const sc = (id: Parameters<typeof getShortcutDisplayForAction>[0]) =>
       getShortcutDisplayForAction(id, customKeybindings);
+    const switchLanguage = (pref: LocalePreference) => {
+      setLocalePreference(pref);
+      const nextLocale = resolveLocale(pref);
+      const langLabel =
+        pref === 'auto'
+          ? translateForLocale('common.language.auto', undefined, nextLocale)
+          : getLocaleMeta(nextLocale).name;
+      showToast(
+        translateForLocale('palette.toast.langSwitched', { language: langLabel }, nextLocale)
+      );
+    };
     const items: CommandItem[] = [
       // Visual Elements
       {
         id: 'boundary',
-        group: 'XMind 視覺元素',
-        label: '新增／切換外框分組（Boundary）',
-        keywords: 'boundary 外框 分組 框選',
+        group: t('palette.group.visual'),
+        label: t('palette.cmd.boundary'),
+        keywords: t('palette.kw.boundary'),
         icon: <SquareDashed className="h-4 w-4 text-indigo-500" />,
         run: () => toggleBoundary(activeId),
       },
       {
         id: 'summary',
-        group: 'XMind 視覺元素',
-        label: '新增花括號概要（Summary）',
-        keywords: 'summary 概要 總結 括號',
+        group: t('palette.group.visual'),
+        label: t('palette.cmd.summary'),
+        keywords: t('palette.kw.summary'),
         icon: <Braces className="h-4 w-4 text-emerald-500" />,
         run: () => addSummaryForTopic(activeId),
       },
       {
         id: 'relationship',
-        group: 'XMind 視覺元素',
-        label: '建立跨分支關聯線（MindNode 風格即時拉線）',
-        keywords: 'relationship mindnode 關聯 連線 箭頭 ctrl+l',
+        group: t('palette.group.visual'),
+        label: t('palette.cmd.relationship'),
+        keywords: t('palette.kw.relationship'),
         shortcut: sc('topic.startRelationship'),
         icon: <ArrowRightLeft className="h-4 w-4 text-pink-500" />,
         run: () => startRelationshipLinking(activeId),
       },
       {
         id: 'callout',
-        group: 'XMind 視覺元素',
-        label: '新增／更新標註氣泡（Callout）',
-        keywords: 'callout 氣泡 標註 提醒',
+        group: t('palette.group.visual'),
+        label: t('palette.cmd.callout'),
+        keywords: t('palette.kw.callout'),
         icon: <MessageSquarePlus className="h-4 w-4 text-amber-500" />,
-        run: () => setTopicCallout(activeId, sheet.topics[activeId]?.callout?.text || '重點備註'),
+        run: () =>
+          setTopicCallout(
+            activeId,
+            sheet.topics[activeId]?.callout?.text || t('palette.calloutDefault')
+          ),
       },
       {
         id: 'hand-drawn',
-        group: 'XMind 視覺元素',
-        label: sheet.handDrawn ? '關閉手繪草圖風格（回標準線條）' : '開啟手繪草圖風格（Hand-Drawn Sketch）',
-        keywords: 'sketch hand drawn 手繪 草圖 筆觸',
+        group: t('palette.group.visual'),
+        label: sheet.handDrawn ? t('palette.cmd.handDrawnOff') : t('palette.cmd.handDrawnOn'),
+        keywords: t('palette.kw.handDrawn'),
         icon: <PenTool className="h-4 w-4 text-amber-500" />,
         run: () => toggleHandDrawn(),
       },
       {
         id: 'batch-refresh-links',
-        group: '連結與工具',
-        label: '批次刷新本畫布所有連結標題與縮圖',
-        keywords: 'refresh links thumbnail 批次 刷新 縮圖 連結',
+        group: t('palette.group.linksAndTools'),
+        label: t('palette.cmd.batchRefreshLinks'),
+        keywords: t('palette.kw.batchRefreshLinks'),
         icon: <RefreshCw className="h-4 w-4 text-emerald-500" />,
         run: () => refreshAllLinksInSheet(),
       },
       {
         id: 'detach-floating',
-        group: 'XMind 視覺元素',
-        label: '將目前節點脫離為自由主題（Floating Topic）',
-        keywords: 'detach floating free 脫離 自由 移動',
+        group: t('palette.group.visual'),
+        label: t('palette.cmd.detachFloating'),
+        keywords: t('palette.kw.detachFloating'),
         shortcut: sc('topic.detachFloating'),
         icon: <ArrowRightLeft className="h-4 w-4 text-amber-500" />,
         run: () => detachTopicAction(activeId),
       },
       {
         id: 'reset-branch-offsets',
-        group: 'XMind 視覺元素',
-        label: '重置第一層主分支自由位置並自動對齊',
-        keywords: 'reset align offset 重置 對齊 主分支',
+        group: t('palette.group.visual'),
+        label: t('palette.cmd.resetBranchOffsets'),
+        keywords: t('palette.kw.resetBranchOffsets'),
         icon: <Sparkles className="h-4 w-4 text-indigo-500" />,
         run: () => resetAllBranchOffsets(),
       },
       {
         id: 'select-subtree',
-        group: '結構與視圖',
-        label: '多選：選取目前節點的整棵子樹',
-        keywords: 'select subtree multi 多選 子樹 批次',
+        group: t('palette.group.structure'),
+        label: t('palette.cmd.selectSubtree'),
+        keywords: t('palette.kw.selectSubtree'),
         icon: <ListTree className="h-4 w-4 text-sky-500" />,
         run: () => selectSubtree(activeId),
       },
       {
         id: 'select-siblings',
-        group: '結構與視圖',
-        label: '多選：選取與目前節點同層的所有節點',
-        keywords: 'select siblings multi 多選 同層 兄弟',
+        group: t('palette.group.structure'),
+        label: t('palette.cmd.selectSiblings'),
+        keywords: t('palette.kw.selectSiblings'),
         icon: <Network className="h-4 w-4 text-sky-500" />,
         run: () => selectSiblings(activeId),
       },
@@ -219,75 +244,75 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       // Views & Structures
       {
         id: 'struct-mindmap',
-        group: '結構與視圖',
-        label: '切換為：心智圖（Mind Map）',
-        keywords: 'mindmap 心智圖 結構',
+        group: t('palette.group.structure'),
+        label: t('palette.cmd.structMindmap'),
+        keywords: t('palette.kw.structMindmap'),
         icon: <Network className="h-4 w-4 text-indigo-500" />,
         run: () => setStructure('mind-map'),
       },
       {
         id: 'struct-logic-right',
-        group: '結構與視圖',
-        label: '切換為：向右邏輯圖（Logic Chart →）',
-        keywords: 'logic right 邏輯圖 向右 結構',
+        group: t('palette.group.structure'),
+        label: t('palette.cmd.structLogicRight'),
+        keywords: t('palette.kw.structLogicRight'),
         icon: <GitBranch className="h-4 w-4 text-indigo-500" />,
         run: () => setStructure('logic-right'),
       },
       {
         id: 'struct-logic-left',
-        group: '結構與視圖',
-        label: '切換為：向左邏輯圖（← Logic Chart）',
-        keywords: 'logic left 邏輯圖 向左 結構',
+        group: t('palette.group.structure'),
+        label: t('palette.cmd.structLogicLeft'),
+        keywords: t('palette.kw.structLogicLeft'),
         icon: <GitBranch className="h-4 w-4 text-indigo-500" />,
         run: () => setStructure('logic-left'),
       },
       {
         id: 'flip-logic-branch',
-        group: '結構與視圖',
-        label: '邏輯圖：僅翻轉目前選中分支方向（左 ⇄ 右）',
-        keywords: 'logic branch flip single 邏輯圖 翻轉 分支 單獨 左 右',
+        group: t('palette.group.structure'),
+        label: t('palette.cmd.flipLogicBranch'),
+        keywords: t('palette.kw.flipLogicBranch'),
         shortcut: sc('topic.flipLogicSide'),
         icon: <ArrowRightLeft className="h-4 w-4 text-sky-500" />,
         run: () => flipLogicBranchSide(),
       },
       {
         id: 'toggle-logic-dir',
-        group: '結構與視圖',
-        label: '邏輯圖：全圖一鍵統一翻轉方向（全右 ⇄ 全左）',
-        keywords: 'logic flip direction all 邏輯圖 翻轉 全圖 左 右 切換',
+        group: t('palette.group.structure'),
+        label: t('palette.cmd.toggleLogicDir'),
+        keywords: t('palette.kw.toggleLogicDir'),
         shortcut: sc('topic.toggleLogicDirection'),
         icon: <ArrowRightLeft className="h-4 w-4 text-indigo-500" />,
         run: () => toggleLogicDirection(),
       },
       {
         id: 'toggle-logic-line',
-        group: '結構與視圖',
-        label: '切換邏輯圖連線風格（經典圓角折線 ⇄ 柔順曲線）',
-        keywords: 'logic line elbow curve 邏輯圖 折線 曲線 連線',
+        group: t('palette.group.structure'),
+        label: t('palette.cmd.toggleLogicLine'),
+        keywords: t('palette.kw.toggleLogicLine'),
         icon: <Sparkles className="h-4 w-4 text-purple-500" />,
         run: () => toggleLogicLineStyle(),
       },
       {
         id: 'struct-treechart',
-        group: '結構與視圖',
-        label: '切換為：樹狀圖（Tree Chart）',
-        keywords: 'treechart 樹狀圖 結構',
+        group: t('palette.group.structure'),
+        label: t('palette.cmd.structTreechart'),
+        keywords: t('palette.kw.structTreechart'),
         icon: <ListTree className="h-4 w-4 text-indigo-500" />,
         run: () => setStructure('tree-chart'),
       },
       {
         id: 'struct-treetable',
-        group: '結構與視圖',
-        label: '切換為：樹狀表格（Tree Table）',
-        keywords: 'treetable 樹狀表格 表格 結構',
+        group: t('palette.group.structure'),
+        label: t('palette.cmd.structTreetable'),
+        keywords: t('palette.kw.structTreetable'),
         icon: <Table2 className="h-4 w-4 text-indigo-500" />,
         run: () => setStructure('tree-table'),
       },
       {
         id: 'view-outliner',
-        group: '結構與視圖',
-        label: '切換為：大綱視圖（Outliner）',
-        keywords: 'outliner 大綱 清單',
+        group: t('palette.group.structure'),
+        label: t('palette.cmd.viewOutliner'),
+        keywords: t('palette.kw.viewOutliner'),
         icon: <AlignLeft className="h-4 w-4 text-emerald-500" />,
         run: () => setViewMode('outliner'),
       },
@@ -295,143 +320,145 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       // Focus & Productivity
       {
         id: 'pitch-mode',
-        group: '專注與演說',
-        label: '啟動演說簡報模式（Pitch Mode）',
-        keywords: 'pitch presentation 演說 簡報 投影片 f5',
+        group: t('palette.group.focusPitch'),
+        label: t('palette.cmd.pitchMode'),
+        keywords: t('palette.kw.pitchMode'),
         shortcut: sc('app.togglePitch'),
         icon: <Presentation className="h-4 w-4 text-rose-500" />,
         run: () => onStartPitch(),
       },
       {
         id: 'ai-agent',
-        group: '專注與演說',
-        label: '開啟 AI Agent 思維助手（DSH / Codex / OpenCode / 豆包 / WorkBuddy / MCP）',
-        keywords: 'ai agent mcp dsh codex opencode doubao workbuddy antigravity 助手',
+        group: t('palette.group.focusPitch'),
+        label: t('palette.cmd.aiAgent'),
+        keywords: t('palette.kw.aiAgent'),
         shortcut: sc('app.toggleAgent'),
         icon: <Bot className="h-4 w-4 text-indigo-500" />,
         run: () => onOpenAgent(),
       },
       {
         id: 'split-note',
-        group: '多檔案與並排視窗',
-        label: '在右側 Split 分頁獨立開啟 Markdown 備註',
-        keywords: 'note markdown split 備註 筆記 分頁 並排 md',
+        group: t('palette.group.split'),
+        label: t('palette.cmd.splitNote'),
+        keywords: t('palette.kw.splitNote'),
         shortcut: sc('app.toggleSplitNote'),
         icon: <StickyNote className="h-4 w-4 text-amber-500" />,
         run: () => openNoteInSplit(activeId, false),
       },
       {
         id: 'split-workbook',
-        group: '多檔案與並排視窗',
-        label: '左右並排檢視兩份檔案（Dual-Workbook Split View）',
-        keywords: 'split dual workbook 並排 雙檔 分割',
+        group: t('palette.group.split'),
+        label: t('palette.cmd.splitWorkbook'),
+        keywords: t('palette.kw.splitWorkbook'),
         shortcut: sc('app.toggleSplitWorkbook'),
         icon: <Columns2 className="h-4 w-4 text-indigo-500" />,
         run: () => void setSplitMode('workbook'),
       },
       {
         id: 'split-view',
-        group: '多檔案與並排視窗',
-        label: '同檔案左右雙視角並排（例如心智圖＋樹狀表格）',
-        keywords: 'split view dual 雙視角 並排 即時連動',
+        group: t('palette.group.split'),
+        label: t('palette.cmd.splitView'),
+        keywords: t('palette.kw.splitView'),
         icon: <LayoutPanelLeft className="h-4 w-4 text-emerald-500" />,
         run: () => void setSplitMode('view'),
       },
       {
         id: 'version-history',
-        group: '版本歷史與備份',
-        label: '開啟版本歷史與自動備份還原點',
-        keywords: 'history version snapshot backup restore 版本 歷史 備份 還原 時光機',
+        group: t('palette.group.history'),
+        label: t('palette.cmd.versionHistory'),
+        keywords: t('palette.kw.versionHistory'),
         shortcut: sc('app.toggleHistory'),
         icon: <History className="h-4 w-4 text-indigo-500" />,
         run: () => onOpenHistory(),
       },
       {
         id: 'create-milestone',
-        group: '版本歷史與備份',
-        label: '立即建立手動里程碑還原點（永久保留）',
-        keywords: 'milestone checkpoint snapshot save 里程碑 還原點 快照 備份',
+        group: t('palette.group.history'),
+        label: t('palette.cmd.createMilestone'),
+        keywords: t('palette.kw.createMilestone'),
         icon: <Sparkles className="h-4 w-4 text-amber-500" />,
         run: () => {
-          const ts = new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
-          void createSafetySnapshot('manual', `手動里程碑 ${ts}`, { pinned: true });
+          const ts = formatTime(Date.now(), { hour: '2-digit', minute: '2-digit' });
+          void createSafetySnapshot('manual', t('palette.milestoneTitle', { time: ts }), {
+            pinned: true,
+          });
         },
       },
       {
         id: 'zen',
-        group: '專注與導覽',
-        label: '切換 ZEN 專注模式（含番茄鐘計時器）',
-        keywords: 'zen 專注 全螢幕 番茄鐘',
+        group: t('palette.group.focusNav'),
+        label: t('palette.cmd.zen'),
+        keywords: t('palette.kw.zen'),
         shortcut: sc('app.toggleZen'),
         icon: <Maximize className="h-4 w-4 text-emerald-500" />,
         run: () => toggleZenMode(),
       },
       {
         id: 'expand-all',
-        group: '專注與導覽',
-        label: '一鍵展開全部分支（Expand All）',
-        keywords: 'expand all 全部展開 展開 分支',
+        group: t('palette.group.focusNav'),
+        label: t('palette.cmd.expandAll'),
+        keywords: t('palette.kw.expandAll'),
         shortcut: sc('view.expandAll'),
         icon: <ChevronsUpDown className="h-4 w-4 text-indigo-500" />,
         run: () => expandAllTopicsAction(),
       },
       {
         id: 'collapse-all',
-        group: '專注與導覽',
-        label: '一鍵收合全部分支（Collapse All）',
-        keywords: 'collapse all 全部收合 收合 折疊 分支',
+        group: t('palette.group.focusNav'),
+        label: t('palette.cmd.collapseAll'),
+        keywords: t('palette.kw.collapseAll'),
         shortcut: sc('view.collapseAll'),
         icon: <ChevronsDownUp className="h-4 w-4 text-slate-500" />,
         run: () => collapseAllTopicsAction(),
       },
       {
         id: 'expand-depth-1',
-        group: '專注與導覽',
-        label: '僅展開至第 1 層主分支',
-        keywords: 'level 1 depth 層級 展開',
+        group: t('palette.group.focusNav'),
+        label: t('palette.cmd.expandDepth1'),
+        keywords: t('palette.kw.expandDepth1'),
         shortcut: 'Alt+1',
         icon: <ChevronsUpDown className="h-4 w-4 text-sky-500" />,
         run: () => expandToDepthAction(1),
       },
       {
         id: 'expand-depth-2',
-        group: '專注與導覽',
-        label: '展開至第 2 層分支',
-        keywords: 'level 2 depth 層級 展開',
+        group: t('palette.group.focusNav'),
+        label: t('palette.cmd.expandDepth2'),
+        keywords: t('palette.kw.expandDepth2'),
         shortcut: 'Alt+2',
         icon: <ChevronsUpDown className="h-4 w-4 text-sky-500" />,
         run: () => expandToDepthAction(2),
       },
       {
         id: 'drill-down',
-        group: '專注與導覽',
-        label: focusedTopicId ? '退出聚焦分支（返回完整心智圖）' : '聚焦目前選取分支（Drill Down）',
-        keywords: 'drill focus 聚焦 分支',
+        group: t('palette.group.focusNav'),
+        label: focusedTopicId ? t('palette.cmd.drillDownExit') : t('palette.cmd.drillDownEnter'),
+        keywords: t('palette.kw.drillDown'),
         shortcut: sc('app.drillDown'),
         icon: <Focus className="h-4 w-4 text-indigo-500" />,
         run: () => (focusedTopicId ? exitDrillDown() : drillDownTopic(activeId)),
       },
       {
         id: 'minimap',
-        group: '專注與導覽',
-        label: '顯示／隱藏右下角小地圖（Minimap）',
-        keywords: 'minimap 小地圖 導覽 縮圖',
+        group: t('palette.group.focusNav'),
+        label: t('palette.cmd.minimap'),
+        keywords: t('palette.kw.minimap'),
         icon: <Map className="h-4 w-4 text-sky-500" />,
         run: () => toggleMinimap(),
       },
       {
         id: 'inspector',
-        group: '專注與導覽',
-        label: '開啟／關閉右側格式與屬性檢查器',
-        keywords: 'inspector 檢查器 樣式 標記 備註',
+        group: t('palette.group.focusNav'),
+        label: t('palette.cmd.inspector'),
+        keywords: t('palette.kw.inspector'),
         icon: <PanelRight className="h-4 w-4 text-indigo-500" />,
         run: () => toggleInspector(),
       },
       {
         id: 'search',
-        group: '專注與導覽',
-        label: '跨畫布搜尋與篩選',
-        keywords: 'search filter 搜尋 篩選',
+        group: t('palette.group.focusNav'),
+        label: t('palette.cmd.search'),
+        keywords: t('palette.kw.search'),
         shortcut: sc('app.search'),
         icon: <Search className="h-4 w-4 text-indigo-500" />,
         run: () => openSearch(),
@@ -440,66 +467,66 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       // Link display modes & Actions
       {
         id: 'insert-link',
-        group: '智慧連結與檔案',
-        label: '插入網頁或影片連結（支援多行批次）',
-        keywords: 'link url youtube bilibili 連結 影片',
+        group: t('palette.group.linksAndFiles'),
+        label: t('palette.cmd.insertLink'),
+        keywords: t('palette.kw.insertLink'),
         icon: <Link2 className="h-4 w-4 text-indigo-500" />,
         run: () => onOpenInsertLink(),
       },
       {
         id: 'link-both',
-        group: '智慧連結與檔案',
-        label: '本檔連結顯示：縮圖＋標題',
-        keywords: 'link both 縮圖 標題',
+        group: t('palette.group.linksAndFiles'),
+        label: t('palette.cmd.linkBoth'),
+        keywords: t('palette.kw.linkBoth'),
         icon: <Link2 className="h-4 w-4 text-emerald-500" />,
         run: () => setWorkbookLinkDisplayMode('both'),
       },
       {
         id: 'link-title',
-        group: '智慧連結與檔案',
-        label: '本檔連結顯示：僅顯示標題',
-        keywords: 'link title 僅標題',
+        group: t('palette.group.linksAndFiles'),
+        label: t('palette.cmd.linkTitle'),
+        keywords: t('palette.kw.linkTitle'),
         icon: <Link2 className="h-4 w-4 text-sky-500" />,
         run: () => setWorkbookLinkDisplayMode('title-only'),
       },
       {
         id: 'link-thumb',
-        group: '智慧連結與檔案',
-        label: '本檔連結顯示：僅顯示縮圖',
-        keywords: 'link thumb 僅縮圖',
+        group: t('palette.group.linksAndFiles'),
+        label: t('palette.cmd.linkThumb'),
+        keywords: t('palette.kw.linkThumb'),
         icon: <Link2 className="h-4 w-4 text-amber-500" />,
         run: () => setWorkbookLinkDisplayMode('thumbnail-only'),
       },
       {
         id: 'templates',
-        group: '智慧連結與檔案',
-        label: '開啟開箱範本庫（Templates）',
-        keywords: 'template 範本 模板 swot 會議 讀書',
+        group: t('palette.group.linksAndFiles'),
+        label: t('palette.cmd.templates'),
+        keywords: t('palette.kw.templates'),
         icon: <LayoutTemplate className="h-4 w-4 text-violet-500" />,
         run: () => onOpenTemplates(),
       },
       {
         id: 'export',
-        group: '智慧連結與檔案',
-        label: '匯出檔案（.xmind / PNG / SVG / PDF / Markdown / OPML / JSON）',
-        keywords: 'export xmind pdf png svg markdown opml 匯出',
+        group: t('palette.group.linksAndFiles'),
+        label: t('palette.cmd.export'),
+        keywords: t('palette.kw.export'),
         icon: <Download className="h-4 w-4 text-indigo-500" />,
         run: () => onOpenExport(),
       },
       {
         id: 'toggle-outline-sidebar',
-        group: '專注與演說',
-        label: '展開／收合左側綱要導覽面板（XMind 風格）',
-        keywords: 'outline sidebar nav 綱要 大綱 左側 側邊欄',
-        shortcut: 'Alt+O',
+        group: t('palette.group.focusPitch'),
+        label: t('palette.cmd.toggleOutlineSidebar'),
+        keywords: t('palette.kw.toggleOutlineSidebar'),
+        shortcut: sc('app.toggleOutline'),
         icon: <LayoutPanelLeft className="h-4 w-4 text-indigo-500" />,
         run: () => toggleOutlineSidebar(),
       },
       {
         id: 'settings',
-        group: '智慧連結與檔案',
-        label: '開啟全局連結與偏好設定',
-        keywords: 'settings 設定 全局',
+        group: t('palette.group.linksAndFiles'),
+        label: t('palette.cmd.settings'),
+        keywords: t('palette.kw.settings'),
         icon: <Settings className="h-4 w-4 text-slate-500" />,
         run: () => onOpenSettings(),
       },
@@ -507,36 +534,95 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         ? [
             {
               id: 'open-collab-modal',
-              group: '專注與演說',
-              label: '開啟多人即時協作身份與線上分享指南（浮動游標／Tailscale／Tunnel）',
-              keywords: 'collab presence cursor share tailscale tunnel 協作 游標 分享 暱稱',
+              group: t('palette.group.focusPitch'),
+              label: t('palette.cmd.openCollab'),
+              keywords: t('palette.kw.openCollab'),
               icon: <Users className="h-4 w-4 text-emerald-500" />,
               run: () => onOpenCollab(),
             },
           ]
         : []),
 
+      // Quick Language Switching Commands
+      {
+        id: 'lang-en',
+        group: t('palette.group.language'),
+        label: t('palette.cmd.langEn'),
+        keywords: t('palette.kw.langEn'),
+        icon: <Languages className="h-4 w-4 text-indigo-500" />,
+        run: () => switchLanguage('en'),
+      },
+      {
+        id: 'lang-zh-tw',
+        group: t('palette.group.language'),
+        label: t('palette.cmd.langZhTW'),
+        keywords: t('palette.kw.langZhTW'),
+        icon: <Languages className="h-4 w-4 text-emerald-500" />,
+        run: () => switchLanguage('zh-TW'),
+      },
+      {
+        id: 'lang-zh-cn',
+        group: t('palette.group.language'),
+        label: t('palette.cmd.langZhCN'),
+        keywords: t('palette.kw.langZhCN'),
+        icon: <Languages className="h-4 w-4 text-teal-500" />,
+        run: () => switchLanguage('zh-CN'),
+      },
+      ...registeredLocales
+        .filter((loc) => !loc.isBuiltin)
+        .map((loc) => ({
+          id: `lang-custom-${loc.code}`,
+          group: t('palette.group.language'),
+          label: t('palette.cmd.langCustom', { name: loc.name, code: loc.code }),
+          keywords: t('palette.kw.langCustom', {
+            code: loc.code,
+            name: loc.name,
+            englishName: loc.englishName,
+          }),
+          icon: <Languages className="h-4 w-4 text-violet-500" />,
+          run: () => switchLanguage(loc.code),
+        })),
+      {
+        id: 'lang-auto',
+        group: t('palette.group.language'),
+        label: t('palette.cmd.langAuto'),
+        keywords: t('palette.kw.langAuto'),
+        icon: <Languages className="h-4 w-4 text-sky-500" />,
+        run: () => switchLanguage('auto'),
+      },
+
       // Themes
       {
         id: 'open-custom-theme-studio',
-        group: '色彩主題',
-        label: '開啟自訂色票主題產生器（貼上色票 / Coolors 自動配色）',
-        keywords: 'custom theme palette color coolors 自訂 色票 主題 產生器 配色',
+        group: t('palette.group.themes'),
+        label: t('palette.cmd.openCustomTheme'),
+        keywords: t('palette.kw.openCustomTheme'),
         icon: <Sparkles className="h-4 w-4 text-purple-500" />,
         run: () => onOpenCustomTheme(),
       },
-      ...allThemes.map((t) => ({
-        id: `theme-${t.id}`,
-        group: '色彩主題',
-        label: `套用主題：${t.name}${t.isCustom ? '（自訂）' : ''}`,
-        keywords: `theme 主題 配色 ${t.name} ${t.id} ${t.isCustom ? '自訂 custom' : ''}`,
-        icon: <Palette className="h-4 w-4" style={{ color: t.branchColors[0] }} />,
-        run: () => setTheme(t.id),
-      })),
+      ...allThemes.map((th) => {
+        const displayName = getThemeDisplayName(th, locale);
+        return {
+          id: `theme-${th.id}`,
+          group: t('palette.group.themes'),
+          label: th.isCustom
+            ? t('palette.cmd.applyThemeCustom', { name: displayName })
+            : t('palette.cmd.applyTheme', { name: displayName }),
+          keywords: `${t('palette.kw.themeBase')} ${getThemeDisplayName(th, 'en')} ${getThemeDisplayName(th, 'zh-TW')} ${getThemeDisplayName(th, 'zh-CN')} ${th.name} ${th.id} ${th.isCustom ? t('palette.kw.themeCustom') : ''}`,
+          icon: <Palette className="h-4 w-4" style={{ color: th.branchColors[0] }} />,
+          run: () => setTheme(th.id),
+        };
+      }),
     ];
 
     return items;
   }, [
+    t,
+    locale,
+    registeredLocales,
+    setLocalePreference,
+    formatTime,
+    showToast,
     activeId,
     customKeybindings,
     sheet.topics,
@@ -642,7 +728,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 executeItem(filtered[activeIdx]);
               }
             }}
-            placeholder="輸入指令（如：外框、概要、關聯線、ZEN、小地圖、範本、XMind）…"
+            placeholder={t('palette.placeholder')}
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:opacity-50"
           />
           <button
@@ -656,7 +742,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
         <div className="max-h-[55vh] overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <div className="py-10 text-center text-xs opacity-55">找不到符合的指令</div>
+            <div className="py-10 text-center text-xs opacity-55">{t('palette.noResults')}</div>
           ) : (
             filtered.map((item, idx) => (
               <button

@@ -1,3 +1,5 @@
+import { getActiveLocale, type ResolvedLocale } from '../i18n/core';
+import { t, type TranslationKey } from '../i18n/messages';
 import type { Sheet, TaskStatus } from './types';
 
 export interface MarkerDefinition {
@@ -42,6 +44,59 @@ export const TASK_STATUS_META: Record<TaskStatus, { label: string; shortLabel: s
   'in-progress': { label: '進行中 (50%)', shortLabel: '進行中', color: '#F59E0B' },
   done: { label: '已完成 (100%)', shortLabel: '完成', color: '#10B981' },
 };
+
+const MARKER_LABEL_KEYS: Record<string, TranslationKey> = {
+  'priority-1': 'marker.priority-1',
+  'priority-2': 'marker.priority-2',
+  'priority-3': 'marker.priority-3',
+  'priority-4': 'marker.priority-4',
+  'priority-5': 'marker.priority-5',
+  'priority-6': 'marker.priority-6',
+  'priority-7': 'marker.priority-7',
+  'sym-star': 'marker.sym-star',
+  'sym-flag': 'marker.sym-flag',
+  'sym-idea': 'marker.sym-idea',
+  'sym-fire': 'marker.sym-fire',
+  'sym-check': 'marker.sym-check',
+  'sym-warn': 'marker.sym-warn',
+  'sym-pin': 'marker.sym-pin',
+  'sym-heart': 'marker.sym-heart',
+};
+
+export function getMarkerLabel(
+  markerId: string,
+  locale: ResolvedLocale = getActiveLocale()
+): string {
+  const key = MARKER_LABEL_KEYS[markerId];
+  if (key) return t(key, undefined, locale);
+  return MARKER_MAP[markerId]?.label ?? markerId;
+}
+
+const TASK_STATUS_KEYS: Record<
+  TaskStatus,
+  { label: TranslationKey; shortLabel: TranslationKey; color: string }
+> = {
+  none: { label: 'task.status.none.label', shortLabel: 'task.status.none.short', color: '#94A3B8' },
+  todo: { label: 'task.status.todo.label', shortLabel: 'task.status.todo.short', color: '#64748B' },
+  'in-progress': {
+    label: 'task.status.in-progress.label',
+    shortLabel: 'task.status.in-progress.short',
+    color: '#F59E0B',
+  },
+  done: { label: 'task.status.done.label', shortLabel: 'task.status.done.short', color: '#10B981' },
+};
+
+export function getTaskStatusMeta(
+  status: TaskStatus,
+  locale: ResolvedLocale = getActiveLocale()
+): { label: string; shortLabel: string; color: string } {
+  const entry = TASK_STATUS_KEYS[status] ?? TASK_STATUS_KEYS.none;
+  return {
+    label: t(entry.label, undefined, locale),
+    shortLabel: t(entry.shortLabel, undefined, locale),
+    color: entry.color,
+  };
+}
 
 export interface TaskRollup {
   total: number;

@@ -1,10 +1,16 @@
+import { getActiveLocale, getLocaleDirection, getLocaleHtmlLang } from '../i18n/core';
+import { t } from '../i18n/messages';
+
 /**
  * 透過獨立列印視窗將高精準度向量 SVG 輸出為可選字、無失真 PDF（瀏覽器原生 Save as PDF）。
  */
 export function exportSvgToPdfPrint(svgString: string, title: string): void {
   const safeTitle = title.replace(/[<>]/g, '');
+  const activeLocale = getActiveLocale();
+  const htmlLang = getLocaleHtmlLang(activeLocale);
+  const htmlDir = getLocaleDirection(activeLocale);
   const html = `<!doctype html>
-<html lang="zh-Hant">
+<html lang="${htmlLang}" dir="${htmlDir}">
 <head>
   <meta charset="UTF-8" />
   <title>${safeTitle} — Jotbrink PDF</title>
@@ -44,7 +50,7 @@ export function exportSvgToPdfPrint(svgString: string, title: string): void {
 
   const win = window.open('', '_blank', 'width=1200,height=800');
   if (!win) {
-    throw new Error('瀏覽器阻擋了列印視窗，請允許彈出視窗後再試一次');
+    throw new Error(t('io.pdfPopupBlocked'));
   }
   win.document.open();
   win.document.write(html);

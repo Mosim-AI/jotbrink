@@ -16,7 +16,7 @@ export function getDefaultWorkbooksDir(): string {
 export function sanitizeWorkbookId(rawId: string): string {
   const cleaned = rawId.trim().replace(/[^a-zA-Z0-9_-]/g, '');
   if (!cleaned) {
-    throw new Error('無效的工作簿 ID');
+    throw new Error('Invalid workbook ID');
   }
   return cleaned;
 }
@@ -26,7 +26,7 @@ export function getWorkbookFilePath(id: string, workbooksDir = getDefaultWorkboo
   const full = path.resolve(workbooksDir, `${safeId}${WORKBOOK_FILE_EXT}`);
   const resolvedBase = path.resolve(workbooksDir);
   if (!full.startsWith(resolvedBase)) {
-    throw new Error('非法檔案路徑');
+    throw new Error('Invalid file path');
   }
   return full;
 }
@@ -36,7 +36,7 @@ function getLegacyWorkbookFilePath(id: string, workbooksDir = getDefaultWorkbook
   const full = path.resolve(workbooksDir, `${safeId}${LEGACY_WORKBOOK_FILE_EXT}`);
   const resolvedBase = path.resolve(workbooksDir);
   if (!full.startsWith(resolvedBase)) {
-    throw new Error('非法檔案路徑');
+    throw new Error('Invalid file path');
   }
   return full;
 }
@@ -103,7 +103,7 @@ export async function writeWorkbookToDisk(
   workbooksDir = getDefaultWorkbooksDir()
 ): Promise<{ filePath: string; dir: string }> {
   if (!workbook || typeof workbook.id !== 'string' || !Array.isArray(workbook.sheets)) {
-    throw new Error('無效的工作簿資料');
+    throw new Error('Invalid workbook data');
   }
   await fs.mkdir(workbooksDir, { recursive: true });
   const filePath = getWorkbookFilePath(workbook.id, workbooksDir);
@@ -139,7 +139,7 @@ async function readJsonBody(req: IncomingMessage, maxBytes = 25 * 1024 * 1024): 
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
     if (total > maxBytes) {
-      throw new Error('檔案大小超過上限（25MB）');
+      throw new Error('File size exceeds limit (25MB)');
     }
     chunks.push(buf);
   }
@@ -189,7 +189,7 @@ export async function handleWorkbooksHttp(
         const wb = await readWorkbookFromDisk(id);
         if (!wb) {
           res.statusCode = 404;
-          res.end(JSON.stringify({ error: '找不到該工作簿檔案' }));
+          res.end(JSON.stringify({ error: 'Workbook file not found' }));
           return true;
         }
         res.statusCode = 200;
@@ -220,7 +220,7 @@ export async function handleWorkbooksHttp(
   } catch (err) {
     res.statusCode = 422;
     res.end(
-      JSON.stringify({ error: err instanceof Error ? err.message : '磁碟工作簿讀寫失敗' })
+      JSON.stringify({ error: err instanceof Error ? err.message : 'Failed to read or write disk workbook' })
     );
     return true;
   }

@@ -17,6 +17,7 @@ import {
 import type { MindMapTheme } from '../../core/themes';
 import { getActiveSheet, topicMatchesFilter } from '../../core/treeOps';
 import type { TopicNode } from '../../core/types';
+import { useI18n } from '../../i18n';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
 interface MobileOutlinerViewProps {
@@ -47,6 +48,7 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
   onStopEdit,
   onOpenTopicSheet,
 }) => {
+  const { t } = useI18n();
   const workbook = useWorkbookStore((s) => s.workbook);
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
   const selectTopic = useWorkbookStore((s) => s.selectTopic);
@@ -174,7 +176,11 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
                 e.stopPropagation();
                 toggleTopicCollapse(topic.id);
               }}
-              aria-label={topic.collapsed ? '展開子分支' : '收合子分支'}
+              aria-label={
+                topic.collapsed
+                  ? t('mobile.outliner.expandBranch')
+                  : t('mobile.outliner.collapseBranch')
+              }
               className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-500/10"
             >
               {topic.collapsed ? (
@@ -192,7 +198,7 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
                 e.stopPropagation();
                 cycleTopicTaskStatus(topic.id);
               }}
-              aria-label="切換任務進度"
+              aria-label={t('mobile.outliner.cycleTaskAria')}
               className="flex h-6 w-6 items-center justify-center"
             >
               {topic.taskStatus === 'done' ? (
@@ -239,7 +245,7 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
                 isRoot ? 'font-bold text-indigo-600 dark:text-indigo-300' : 'font-medium'
               } ${topic.taskStatus === 'done' ? 'line-through opacity-60' : ''}`}
             >
-              {topic.title || '空白主題'}
+              {topic.title || t('topic.blank')}
             </div>
           )}
 
@@ -264,14 +270,14 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
                 >
                   <Link2 className="h-3 w-3" />
                   <span className="max-w-[140px] truncate">
-                    {topic.link.siteName || '連結'}
+                    {topic.link.siteName || t('mobile.outliner.linkFallback')}
                   </span>
                 </a>
               )}
               {topic.note && (
                 <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-600 dark:text-amber-400">
                   <FileText className="h-3 w-3" />
-                  <span>備註</span>
+                  <span>{t('mobile.outliner.noteBadge')}</span>
                 </span>
               )}
               {topic.image?.dataUrl && (
@@ -284,7 +290,7 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
                   className="inline-flex items-center gap-1 rounded-md bg-violet-500/15 px-1.5 py-0.5 text-[10.5px] font-medium text-violet-600 dark:text-violet-300"
                 >
                   <ImageIcon className="h-3 w-3" />
-                  <span>檢視圖片</span>
+                  <span>{t('mobile.outliner.viewImage')}</span>
                 </button>
               )}
             </div>
@@ -313,7 +319,7 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
                 e.stopPropagation();
                 beginEdit(topic);
               }}
-              aria-label="編輯標題"
+              aria-label={t('mobile.outliner.editTitleAria')}
               className="flex h-7 w-7 items-center justify-center rounded-lg opacity-70 active:bg-slate-500/20"
             >
               <Pencil className="h-3.5 w-3.5" />
@@ -327,7 +333,7 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
               selectTopic(topic.id);
               onOpenTopicSheet(topic.id);
             }}
-            aria-label="開啟節點操作選單"
+            aria-label={t('mobile.outliner.openMenuAria')}
             className="flex h-7 w-7 items-center justify-center rounded-lg opacity-70 active:bg-slate-500/20"
           >
             <MoreHorizontal className="h-4 w-4" />
@@ -361,7 +367,7 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
             data-mobile-search-input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="快速篩選本畫布主題或 #標籤…"
+            placeholder={t('mobile.outliner.searchPlaceholder')}
             className="min-w-0 flex-1 bg-transparent outline-none"
           />
           {query && (
@@ -392,7 +398,7 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
             <button
               type="button"
               onClick={() => addSheet()}
-              aria-label="新增畫布"
+              aria-label={t('mobile.outliner.addSheetAria')}
               className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-500/15"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -408,14 +414,14 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
         {floatingRows.length > 0 && (
           <div className="pt-3">
             <div className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-wider opacity-60">
-              自由主題 ({floatingRows.length})
+              {t('mobile.outliner.floatingHeader', { count: floatingRows.length })}
             </div>
             <div className="space-y-2">{floatingRows.map(renderCard)}</div>
           </div>
         )}
 
         {mainRows.length === 0 && floatingRows.length === 0 && (
-          <div className="py-10 text-center text-xs opacity-60">找不到符合條件的主題</div>
+          <div className="py-10 text-center text-xs opacity-60">{t('mobile.outliner.emptySearch')}</div>
         )}
       </div>
     </div>

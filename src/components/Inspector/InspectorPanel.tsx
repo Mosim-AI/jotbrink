@@ -30,15 +30,17 @@ import {
   X,
 } from 'lucide-react';
 import { compressImageFileToAttachment } from '../../core/imageUtils';
-import { LINK_DISPLAY_MODE_LABELS } from '../../core/linkDisplay';
+import { getLinkDisplayModeMeta } from '../../core/linkDisplay';
 import {
   computeDescendantTaskRollup,
+  getMarkerLabel,
+  getTaskStatusMeta,
   NODE_FILL_SWATCHES,
   NODE_TEXT_SWATCHES,
   PRIORITY_MARKERS,
   SYMBOL_MARKERS,
-  TASK_STATUS_META,
 } from '../../core/markers';
+import { getThemeDisplayName } from '../../core/themes';
 import {
   collectWorkbookLabelStats,
   getActiveSheet,
@@ -52,6 +54,7 @@ import type {
   TopicShape,
   TweetCardWidth,
 } from '../../core/types';
+import { useI18n } from '../../i18n';
 import { useAllThemes, useUiChromeTheme } from '../../store/useTheme';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
@@ -60,6 +63,7 @@ interface InspectorPanelProps {
 }
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomTheme }) => {
+  const { t, locale } = useI18n();
   const inspectorOpen = useWorkbookStore((s) => s.inspectorOpen);
   const setInspectorOpen = useWorkbookStore((s) => s.setInspectorOpen);
   const workbook = useWorkbookStore((s) => s.workbook);
@@ -193,9 +197,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
     try {
       const attachment = await compressImageFileToAttachment(file);
       setTopicImage(topic.id, attachment);
-      showToast('🖼️ 已自動壓縮並附加圖片至節點');
+      showToast(t('inspector.toast.imageAttached'));
     } catch {
-      showToast('圖片讀取失敗');
+      showToast(t('image.readFailed'));
     } finally {
       e.target.value = '';
     }
@@ -208,7 +212,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
       const attachment = await compressImageFileToAttachment(file, { maxDimension: 640 });
       setTopicLinkCustomThumbnail(topic.id, attachment.dataUrl);
     } catch {
-      showToast('自訂縮圖讀取失敗');
+      showToast(t('inspector.toast.customThumbFailed'));
     } finally {
       e.target.value = '';
     }
@@ -230,7 +234,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                 : 'opacity-70 hover:opacity-100'
             }`}
           >
-            節點格式與屬性
+            {t('inspector.tab.topic')}
           </button>
           <button
             type="button"
@@ -241,14 +245,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                 : 'opacity-70 hover:opacity-100'
             }`}
           >
-            畫布設定
+            {t('inspector.tab.sheet')}
           </button>
         </div>
 
         <button
           type="button"
           onClick={() => setInspectorOpen(false)}
-          title="關閉檢查器"
+          title={t('inspector.closeTitle')}
           className="rounded-lg p-1 opacity-65 transition hover:bg-slate-500/15 hover:opacity-100"
         >
           <X className="h-4 w-4" />
@@ -271,34 +275,38 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold">
-                    ✨ 批次編輯中：已選 {selectedTopicIds.length} 個節點
+                    {t('inspector.batch.title', { count: selectedTopicIds.length })}
                   </span>
                   <button
                     type="button"
                     onClick={clearMultiSelection}
                     className="rounded-md bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-indigo-500"
                   >
-                    取消多選
+                    {t('inspector.batch.clear')}
                   </button>
                 </div>
                 <div className="mt-1 text-[10px] opacity-80">
-                  下方所有樣式（形狀／填色／字色／粗斜體）、標記、任務與標籤都會一次套用至全部所選節點。
+                  {t('inspector.batch.hint')}
                 </div>
               </div>
             ) : (
               <div className={`space-y-2 rounded-xl border px-3 py-2 ${sectionCls}`}>
                 <div>
                   <div className="text-[10px] font-semibold uppercase tracking-wide opacity-55">
-                    {isAlreadyFloating ? '已選取自由主題（可拖曳移動）' : '已選取節點'}
+                    {isAlreadyFloating
+                      ? t('inspector.selected.floating')
+                      : t('inspector.selected.topic')}
                   </div>
-                  <div className="mt-0.5 truncate text-sm font-bold">{topic.title || '空白主題'}</div>
+                  <div className="mt-0.5 truncate text-sm font-bold">
+                    {topic.title || t('topic.blank')}
+                  </div>
                 </div>
                 <div className="grid grid-cols-3 gap-1 pt-0.5">
                   <button
                     type="button"
                     data-select-subtree
                     onClick={() => selectSubtree(topic.id)}
-                    title="一次選取此節點與底下所有子孫節點進行批次編輯"
+                    title={t('inspector.select.subtreeTitle')}
                     className={`flex items-center justify-center gap-1 rounded-lg border py-1 text-[10px] font-semibold transition ${
                       isDark
                         ? 'border-slate-700 bg-slate-900 hover:bg-slate-800'
@@ -306,13 +314,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     }`}
                   >
                     <GitFork className="h-3 w-3 text-indigo-500" />
-                    <span>選整棵樹</span>
+                    <span>{t('inspector.select.subtree')}</span>
                   </button>
                   <button
                     type="button"
                     data-select-siblings
                     onClick={() => selectSiblings(topic.id)}
-                    title="一次選取與此節點同一層的所有兄弟節點"
+                    title={t('inspector.select.siblingsTitle')}
                     className={`flex items-center justify-center gap-1 rounded-lg border py-1 text-[10px] font-semibold transition ${
                       isDark
                         ? 'border-slate-700 bg-slate-900 hover:bg-slate-800'
@@ -320,14 +328,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     }`}
                   >
                     <Layers className="h-3 w-3 text-sky-500" />
-                    <span>選同層</span>
+                    <span>{t('inspector.select.siblings')}</span>
                   </button>
                   <button
                     type="button"
                     data-detach-topic
                     disabled={topic.id === sheet.rootTopicId || isAlreadyFloating}
                     onClick={() => detachTopicAction(topic.id)}
-                    title="將此節點與其子樹脫離原父節點，轉成可自由移動的自由主題 (Alt+D)"
+                    title={t('inspector.select.detachTitle')}
                     className={`flex items-center justify-center gap-1 rounded-lg border py-1 text-[10px] font-semibold transition disabled:opacity-35 ${
                       isDark
                         ? 'border-slate-700 bg-slate-900 hover:bg-slate-800'
@@ -335,15 +343,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     }`}
                   >
                     <Unlink2 className="h-3 w-3 text-amber-500" />
-                    <span>脫離自由</span>
+                    <span>{t('inspector.select.detach')}</span>
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Phase 3: XMind Visual Elements & Focus */}
+            {/* Phase 3: Visual Elements & Focus */}
             <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 font-bold">XMind 視覺標註與聚焦</div>
+              <div className="mb-2 font-bold">{t('inspector.section.annotations')}</div>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
@@ -357,7 +365,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   }`}
                 >
                   <SquareDashed className="h-3.5 w-3.5" />
-                  <span>{sheet.boundaries?.some((b) => b.topicId === topic.id) ? '移除外框' : '外框分組'}</span>
+                  <span>
+                    {sheet.boundaries?.some((b) => b.topicId === topic.id)
+                      ? t('inspector.annotation.removeBoundary')
+                      : t('inspector.annotation.addBoundary')}
+                  </span>
                 </button>
 
                 <button
@@ -370,13 +382,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   }`}
                 >
                   <Braces className="h-3.5 w-3.5 text-emerald-500" />
-                  <span>新增概要</span>
+                  <span>{t('inspector.annotation.addSummary')}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => startRelationshipLinking(topic.id)}
-                  title="快速拉出關聯線並點擊目標節點立即連結（快捷鍵 Ctrl+L / Alt+L）"
+                  title={t('inspector.annotation.relationshipTitle')}
                   className={`flex items-center justify-center gap-1.5 rounded-lg border py-1.5 text-[11px] font-semibold transition ${
                     isDark
                       ? 'border-slate-700 bg-slate-900 hover:bg-slate-800'
@@ -384,7 +396,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   }`}
                 >
                   <ArrowRightLeft className="h-3.5 w-3.5 text-pink-500" />
-                  <span>關聯線 (Ctrl+L)</span>
+                  <span>{t('inspector.annotation.relationship')}</span>
                 </button>
 
                 <button
@@ -402,7 +414,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   }`}
                 >
                   <Focus className="h-3.5 w-3.5 text-indigo-500" />
-                  <span>{focusedTopicId === topic.id ? '退出聚焦' : '聚焦分支'}</span>
+                  <span>
+                    {focusedTopicId === topic.id
+                      ? t('inspector.annotation.exitFocus')
+                      : t('inspector.annotation.focusBranch')}
+                  </span>
                 </button>
               </div>
 
@@ -417,7 +433,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                       type="button"
                       data-inspector-flip-branch-dir
                       onClick={() => flipLogicBranchSide()}
-                      title="僅獨立切換此選中分支（或其所屬主幹／自由主題）的邏輯圖方向，不影響其他分支（Alt+F）"
+                      title={t('inspector.logic.flipBranchTitle')}
                       className={`mt-1.5 flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
                         isDark
                           ? 'border-sky-500/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
@@ -426,10 +442,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     >
                       <span className="flex items-center gap-1.5">
                         <ArrowRightLeft className="h-3.5 w-3.5" />
-                        <span>獨立翻轉此分支方向 (Alt+F)</span>
+                        <span>{t('inspector.logic.flipBranch')}</span>
                       </span>
                       <span className="rounded bg-white/25 px-1.5 py-0.5 text-[10px]">
-                        目前：{curDir === 'left' ? '← 朝左' : '朝右 →'}
+                        {curDir === 'left'
+                          ? t('inspector.logic.currentLeft')
+                          : t('inspector.logic.currentRight')}
                       </span>
                     </button>
                   );
@@ -439,12 +457,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               <div className="mt-2.5">
                 <label className="mb-1 flex items-center gap-1 text-[11px] font-medium opacity-75">
                   <MessageSquarePlus className="h-3 w-3 text-amber-500" />
-                  <span>標註氣泡（Callout）</span>
+                  <span>{t('inspector.callout.label')}</span>
                 </label>
                 <input
                   value={topic.callout?.text ?? ''}
                   onChange={(e) => setTopicCallout(topic.id, e.target.value)}
-                  placeholder="輸入簡短氣泡提醒（留空即移除）…"
+                  placeholder={t('inspector.callout.placeholder')}
                   className={`w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-amber-500 ${
                     isDark
                       ? 'border-slate-700 bg-slate-900 text-slate-100'
@@ -459,23 +477,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               <div className="mb-2 flex items-center justify-between">
                 <span className="flex items-center gap-1.5 font-bold">
                   <CheckSquare className="h-3.5 w-3.5 text-emerald-500" />
-                  任務進度
+                  {t('inspector.task.title')}
                 </span>
                 {rollup && (
                   <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-500">
-                    子任務彙總 {rollup.done}/{rollup.total} ({rollup.percent}%)
+                    {t('inspector.task.rollup', {
+                      done: rollup.done,
+                      total: rollup.total,
+                      percent: rollup.percent,
+                    })}
                   </span>
                 )}
               </div>
               <div className="grid grid-cols-4 gap-1">
                 {(['none', 'todo', 'in-progress', 'done'] as TaskStatus[]).map((st) => {
                   const active = (topic.taskStatus ?? 'none') === st;
+                  const meta = getTaskStatusMeta(st, locale);
                   return (
                     <button
                       key={st}
                       type="button"
+                      title={meta.label}
                       onClick={() => applyTaskStatus(st)}
-                      className={`rounded-lg border py-1.5 text-[11px] font-semibold transition ${
+                      className={`truncate rounded-lg border px-1 py-1.5 text-[11px] font-semibold transition ${
                         active
                           ? 'border-indigo-500 bg-indigo-600 text-white'
                           : isDark
@@ -483,7 +507,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                             : 'border-slate-200 bg-white hover:bg-slate-100'
                       }`}
                     >
-                      {TASK_STATUS_META[st].shortLabel}
+                      {meta.shortLabel}
                     </button>
                   );
                 })}
@@ -492,7 +516,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
 
             {/* 2. Markers */}
             <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 font-bold">優先級與圖示標記</div>
+              <div className="mb-2 font-bold">{t('inspector.markers.title')}</div>
               <div className="mb-2 flex flex-wrap gap-1.5">
                 {PRIORITY_MARKERS.map((m) => {
                   const active = topic.markers?.includes(m.id);
@@ -500,7 +524,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     <button
                       key={m.id}
                       type="button"
-                      title={m.label}
+                      title={getMarkerLabel(m.id, locale)}
                       onClick={() => applyToggleMarker(m.id)}
                       style={{ backgroundColor: m.bgColor, color: m.color }}
                       className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold transition hover:scale-110 ${
@@ -519,7 +543,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     <button
                       key={m.id}
                       type="button"
-                      title={m.label}
+                      title={getMarkerLabel(m.id, locale)}
                       onClick={() => applyToggleMarker(m.id)}
                       style={{ backgroundColor: m.bgColor, color: m.color }}
                       className={`flex h-6 w-6 items-center justify-center rounded-full text-xs transition hover:scale-110 ${
@@ -538,10 +562,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               <div className="mb-2 flex items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 font-bold">
                   <Tag className="h-3.5 w-3.5 text-indigo-500" />
-                  <span>標籤（Labels）</span>
+                  <span>{t('inspector.labels.title')}</span>
                 </div>
                 {topic.labels && topic.labels.length > 0 && (
-                  <span className="text-[10px] opacity-55">雙擊可改名</span>
+                  <span className="text-[10px] opacity-55">{t('inspector.labels.dblClickHint')}</span>
                 )}
               </div>
               <form
@@ -558,7 +582,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   data-inspector-label-input
                   value={tagInput}
                   onChange={(e) => setTagInput(e.target.value)}
-                  placeholder="輸入標籤後按 Enter…"
+                  placeholder={t('inspector.labels.placeholder')}
                   className={`min-w-0 flex-1 rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 ${
                     isDark
                       ? 'border-slate-700 bg-slate-900 text-slate-100'
@@ -570,7 +594,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   data-inspector-label-add-btn
                   className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
                 >
-                  新增
+                  {t('common.add')}
                 </button>
               </form>
 
@@ -585,7 +609,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                         setEditingLabelDraft(lbl);
                         setEditingLabelScope('all');
                       }}
-                      title="雙擊或點鉛筆可更名（預設全檔同步更新）"
+                      title={t('inspector.labels.pillTitle')}
                       className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                         editingLabel === lbl
                           ? 'bg-indigo-600 text-white'
@@ -602,7 +626,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                           setEditingLabelDraft(lbl);
                           setEditingLabelScope('all');
                         }}
-                        title={`編輯或全檔更名 #${lbl}`}
+                        title={t('inspector.labels.editTitle', { label: lbl })}
                         className="opacity-70 transition hover:opacity-100"
                       >
                         <Pencil className="h-2.5 w-2.5" />
@@ -615,7 +639,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                           removeTopicLabel(topic.id, lbl);
                           if (editingLabel === lbl) setEditingLabel(null);
                         }}
-                        title={`從此節點移除 #${lbl}`}
+                        title={t('inspector.labels.removeTitle', { label: lbl })}
                         className="hover:text-rose-500"
                       >
                         ×
@@ -663,7 +687,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   >
                     <div className="flex items-center justify-between gap-1 text-[10px]">
                       <span className="truncate font-semibold text-indigo-500">
-                        修改 #{editingLabel}
+                        {t('inspector.labels.editing', { label: editingLabel })}
                       </span>
                       <div
                         className={`inline-flex shrink-0 rounded-md p-0.5 ${
@@ -680,7 +704,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                               : 'opacity-70 hover:opacity-100'
                           }`}
                         >
-                          全檔 ({globalCount})
+                          {t('inspector.labels.scopeAll', { count: globalCount })}
                         </button>
                         <button
                           type="button"
@@ -692,7 +716,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                               : 'opacity-70 hover:opacity-100'
                           }`}
                         >
-                          僅此節點
+                          {t('inspector.labels.scopeSingle')}
                         </button>
                       </div>
                     </div>
@@ -718,7 +742,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                       <button
                         type="submit"
                         data-inspector-label-edit-confirm
-                        title="確認更名"
+                        title={t('inspector.labels.confirmRename')}
                         className="rounded-md bg-indigo-600 p-1 text-white transition hover:bg-indigo-500"
                       >
                         <Check className="h-3.5 w-3.5" />
@@ -730,7 +754,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                           setEditingLabel(null);
                           setEditingLabelDraft('');
                         }}
-                        title="取消"
+                        title={t('common.cancel')}
                         className="rounded-md p-1 opacity-70 transition hover:bg-slate-500/15 hover:opacity-100"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -743,10 +767,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                       }`}
                     >
                       {willMergeGlobal
-                        ? `⚠ #${normalizedDraft} 已存在，確認後將全檔合併去重`
+                        ? t('inspector.labels.mergeWarning', { label: normalizedDraft })
                         : editingLabelScope === 'all'
-                          ? `將同步更新全檔 ${globalCount} 個節點（可 Ctrl+Z 復原）`
-                          : '僅更新目前選中節點，不影響其他節點'}
+                          ? t('inspector.labels.syncHint', { count: globalCount })
+                          : t('inspector.labels.singleHint')}
                     </p>
                   </form>
                 );
@@ -764,7 +788,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                 return (
                   <div className="mt-2.5 border-t border-slate-500/15 pt-2">
                     <div className="mb-1.5 text-[10px] font-medium opacity-60">
-                      本檔已有標籤（點選快速套用）
+                      {t('inspector.labels.existingQuickPick')}
                     </div>
                     <div className="flex flex-wrap gap-1">
                       {quickLabels.map((st) => (
@@ -797,24 +821,24 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 font-bold">
                   <StickyNote className="h-3.5 w-3.5 text-amber-500" />
-                  <span>備註（支援 Markdown）</span>
+                  <span>{t('inspector.note.title')}</span>
                 </div>
                 <button
                   type="button"
                   data-inspector-open-note-split
                   onClick={() => openNoteInSplit(topic.id, false)}
-                  title="將此備註獨立拉出至右側 Split 分頁，享寬敞編輯與 Markdown 即時預覽"
+                  title={t('inspector.note.openSplitTitle')}
                   className="flex items-center gap-1 rounded-md bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-500 transition hover:bg-indigo-500/25"
                 >
                   <Columns2 className="h-3 w-3" />
-                  <span>開在 Split 分頁</span>
+                  <span>{t('inspector.note.openSplit')}</span>
                 </button>
               </div>
               <textarea
                 rows={4}
                 value={topic.note ?? ''}
                 onChange={(e) => setTopicNote(topic.id, e.target.value)}
-                placeholder="為此主題撰寫詳細補充說明或重點摘要…"
+                placeholder={t('inspector.note.placeholder')}
                 className={`w-full resize-y rounded-lg border p-2 text-xs leading-relaxed outline-none focus:border-indigo-500 ${
                   isDark
                     ? 'border-slate-700 bg-slate-900 text-slate-100'
@@ -828,7 +852,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               <div className="mb-2 flex items-center justify-between">
                 <span className="flex items-center gap-1.5 font-bold">
                   <Palette className="h-3.5 w-3.5 text-indigo-500" />
-                  節點樣式
+                  {t('inspector.style.title')}
                 </span>
                 <button
                   type="button"
@@ -836,7 +860,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   className="flex items-center gap-1 text-[11px] opacity-65 hover:opacity-100"
                 >
                   <RotateCcw className="h-3 w-3" />
-                  {isMulti ? '批次重設' : '重設'}
+                  {isMulti ? t('inspector.style.batchReset') : t('common.reset')}
                 </button>
               </div>
 
@@ -844,11 +868,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               <div className="mb-2.5 grid grid-cols-5 gap-1">
                 {(
                   [
-                    { value: 'default', label: '預設' },
-                    { value: 'rounded', label: '圓角' },
-                    { value: 'pill', label: '膠囊' },
-                    { value: 'rect', label: '方框' },
-                    { value: 'underline', label: '底線' },
+                    { value: 'default', label: t('common.default') },
+                    { value: 'rounded', label: t('inspector.style.shape.rounded') },
+                    { value: 'pill', label: t('inspector.style.shape.pill') },
+                    { value: 'rect', label: t('inspector.style.shape.rect') },
+                    { value: 'underline', label: t('inspector.style.shape.underline') },
                   ] as { value: TopicShape; label: string }[]
                 ).map((s) => (
                   <button
@@ -884,7 +908,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   }`}
                 >
                   <Bold className="h-3.5 w-3.5" />
-                  粗體
+                  {t('inspector.style.bold')}
                 </button>
                 <button
                   type="button"
@@ -899,12 +923,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   }`}
                 >
                   <Italic className="h-3.5 w-3.5" />
-                  斜體
+                  {t('inspector.style.italic')}
                 </button>
               </div>
 
               {/* Fill color */}
-              <div className="mb-1 text-[11px] font-medium opacity-70">填色背景</div>
+              <div className="mb-1 text-[11px] font-medium opacity-70">
+                {t('inspector.style.fillColor')}
+              </div>
               <div className="mb-2.5 flex flex-wrap gap-1.5">
                 {NODE_FILL_SWATCHES.map((hex) => (
                   <button
@@ -920,7 +946,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               </div>
 
               {/* Text color */}
-              <div className="mb-1 text-[11px] font-medium opacity-70">文字色彩</div>
+              <div className="mb-1 text-[11px] font-medium opacity-70">
+                {t('inspector.style.textColor')}
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {NODE_TEXT_SWATCHES.map((hex) => (
                   <button
@@ -943,8 +971,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   <ImagePlus className="h-3.5 w-3.5 text-sky-500" />
                   <span>
                     {isMulti && selectedImageIds.length > 0
-                      ? `本機圖片附件（批次 ${selectedImageIds.length} 張）`
-                      : '本機圖片附件'}
+                      ? t('inspector.image.titleBatch', { count: selectedImageIds.length })
+                      : t('inspector.image.title')}
                   </span>
                 </span>
                 {selectedImageIds.length > 0 && (
@@ -958,7 +986,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     className="flex items-center gap-1 text-[11px] text-rose-500 hover:underline"
                   >
                     <Trash2 className="h-3 w-3" />
-                    {isMulti ? '批次移除' : '移除'}
+                    {isMulti ? t('inspector.image.batchRemove') : t('common.remove')}
                   </button>
                 )}
               </div>
@@ -966,7 +994,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               {!isMulti && topic.image?.dataUrl && (
                 <div
                   onClick={() => setLightboxImage(topic.image!)}
-                  title="點擊放大燈箱檢視"
+                  title={t('inspector.image.zoomTitle')}
                   className="group/prev relative mb-2.5 cursor-zoom-in overflow-hidden rounded-lg border border-slate-500/20"
                 >
                   <img
@@ -976,7 +1004,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   />
                   <span className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded bg-slate-900/75 px-1.5 py-0.5 text-[10px] font-medium text-white opacity-0 transition group-hover/prev:opacity-100">
                     <Maximize2 className="h-2.5 w-2.5" />
-                    燈箱放大
+                    {t('inspector.image.zoomBadge')}
                   </span>
                 </div>
               )}
@@ -985,7 +1013,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                 <div className="mb-2.5 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="opacity-70">
-                      {isMulti ? `批次調整 ${selectedImageIds.length} 張顯示寬度` : '卡片顯示寬度'}
+                      {isMulti
+                        ? t('inspector.image.widthBatch', { count: selectedImageIds.length })
+                        : t('inspector.image.widthSingle')}
                     </span>
                     <span className="font-mono font-semibold text-indigo-500">
                       {activeImageWidth}px
@@ -1042,11 +1072,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     }`}
                   >
                     <ImagePlus className="h-3.5 w-3.5" />
-                    <span>{topic.image ? '更換本機圖片' : '上傳本機圖片至節點'}</span>
+                    <span>
+                      {topic.image ? t('inspector.image.replace') : t('inspector.image.upload')}
+                    </span>
                   </button>
                   <div className="mt-1.5 text-center text-[10px] opacity-60">
-                    畫布 <kbd className="rounded bg-slate-500/15 px-1 font-mono">Ctrl+V</kbd> 新增圖片子節點 ·{' '}
-                    <kbd className="rounded bg-slate-500/15 px-1 font-mono">Ctrl+Shift+V</kbd> 直接附掛
+                    {t('inspector.image.pastePrefix')}
+                    <kbd className="rounded bg-slate-500/15 px-1 font-mono">Ctrl+V</kbd>
+                    {t('inspector.image.pasteChild')}
+                    <kbd className="rounded bg-slate-500/15 px-1 font-mono">Ctrl+Shift+V</kbd>
+                    {t('inspector.image.pasteAttach')}
                   </div>
                 </>
               )}
@@ -1064,7 +1099,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               <section className={`rounded-xl border p-3 ${sectionCls}`}>
                 <div className="mb-2 flex items-center gap-1.5 font-bold">
                   <Link2 className="h-3.5 w-3.5 text-indigo-500" />
-                  <span>此節點連結覆寫</span>
+                  <span>{t('inspector.link.title')}</span>
                 </div>
                 <div className="mb-2 truncate font-mono text-[10px] opacity-65">
                   {topic.link.url}
@@ -1083,11 +1118,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                       : 'border-slate-200 bg-white text-slate-800'
                   }`}
                 >
-                  <option value="inherit">跟隨檔案／全局設定</option>
+                  <option value="inherit">{t('inspector.link.inherit')}</option>
                   {(['both', 'title-only', 'thumbnail-only', 'url-raw'] as LinkDisplayMode[]).map(
                     (m) => (
                       <option key={m} value={m}>
-                        僅此節點：{LINK_DISPLAY_MODE_LABELS[m].label}
+                        {t('inspector.link.nodeOnly', {
+                          mode: getLinkDisplayModeMeta(m, locale).label,
+                        })}
                       </option>
                     )
                   )}
@@ -1095,14 +1132,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                 {topic.link.mediaType === 'tweet' && (
                   <div className="mb-2">
                     <div className="mb-1 text-[10.5px] font-semibold opacity-70">
-                      推文卡片寬度（X Embed）
+                      {t('inspector.link.tweetWidth')}
                     </div>
                     <div className="grid grid-cols-3 gap-1">
                       {(
                         [
-                          { id: 'sm', label: '精巧' },
-                          { id: 'md', label: '標準' },
-                          { id: 'lg', label: '寬版' },
+                          { id: 'sm', label: t('inspector.link.tweetWidth.sm') },
+                          { id: 'md', label: t('inspector.link.tweetWidth.md') },
+                          { id: 'lg', label: t('inspector.link.tweetWidth.lg') },
                         ] as Array<{ id: TweetCardWidth; label: string }>
                       ).map((opt) => (
                         <button
@@ -1131,7 +1168,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     className="flex items-center justify-center gap-1 rounded-lg border border-indigo-500/40 py-1.5 font-semibold text-indigo-500 hover:bg-indigo-500/10"
                   >
                     <RefreshCw className="h-3 w-3" />
-                    <span>重新抓取</span>
+                    <span>{t('inspector.link.refresh')}</span>
                   </button>
                   <button
                     type="button"
@@ -1144,7 +1181,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     }`}
                   >
                     <ImagePlus className="h-3 w-3" />
-                    <span>替換縮圖</span>
+                    <span>{t('inspector.link.replaceThumb')}</span>
                   </button>
                 </div>
                 <button
@@ -1152,7 +1189,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   onClick={() => detachTopicLink(topic.id)}
                   className="mt-1.5 w-full rounded-lg border border-rose-500/40 py-1.5 font-semibold text-rose-500 hover:bg-rose-500/10"
                 >
-                  解除連結（保留文字）
+                  {t('inspector.link.detach')}
                 </button>
                 <input
                   ref={linkThumbInputRef}
@@ -1170,16 +1207,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
             <section className={`rounded-xl border p-3 ${sectionCls}`}>
               <div className="mb-2 flex items-center gap-1.5 font-bold">
                 <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-500" />
-                <span>目前畫布結構</span>
+                <span>{t('inspector.sheet.structure')}</span>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
-                    { value: 'mind-map', label: '心智圖' },
-                    { value: 'logic-right', label: '邏輯圖（向右 →）' },
-                    { value: 'logic-left', label: '邏輯圖（← 向左）' },
-                    { value: 'tree-chart', label: '樹狀圖' },
-                    { value: 'tree-table', label: '樹狀表格' },
+                    { value: 'mind-map', label: t('structure.mind-map') },
+                    { value: 'logic-right', label: t('inspector.sheet.logicRight') },
+                    { value: 'logic-left', label: t('inspector.sheet.logicLeft') },
+                    { value: 'tree-chart', label: t('structure.tree-chart') },
+                    { value: 'tree-table', label: t('structure.tree-table') },
                   ] as const
                 ).map((s) => (
                   <button
@@ -1200,19 +1237,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               </div>
               {isLogicStructure(sheet.structure) && (
                 <div className="mt-2.5 border-t border-slate-400/15 pt-2.5">
-                  <div className="mb-1.5 text-[11px] font-semibold opacity-75">邏輯圖連線風格</div>
+                  <div className="mb-1.5 text-[11px] font-semibold opacity-75">
+                    {t('inspector.sheet.logicLineStyle')}
+                  </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {(
                       [
-                        { value: 'elbow', label: '經典圓角折線（預設）' },
-                        { value: 'curve', label: '單向柔順曲線' },
+                        { value: 'elbow', label: t('inspector.sheet.logicLineElbow') },
+                        { value: 'curve', label: t('inspector.sheet.logicLineCurve') },
                       ] as const
                     ).map((opt) => (
                       <button
                         key={opt.value}
                         type="button"
                         onClick={() => setLogicLineStyle(opt.value)}
-                        className={`rounded-lg border py-1.5 text-[11px] font-semibold transition ${
+                        className={`rounded-lg border px-1.5 py-1.5 text-[11px] font-semibold transition ${
                           (sheet.logicLineStyle ?? 'elbow') === opt.value
                             ? 'border-indigo-500 bg-indigo-500/15 text-indigo-500'
                             : isDark
@@ -1229,7 +1268,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
             </section>
 
             <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 font-bold">本檔連結顯示模式</div>
+              <div className="mb-2 font-bold">{t('inspector.sheet.linkMode')}</div>
               <select
                 value={workbook.linkSettings.displayMode}
                 onChange={(e) =>
@@ -1241,11 +1280,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     : 'border-slate-200 bg-white text-slate-800'
                 }`}
               >
-                <option value="inherit">跟隨全局設定</option>
+                <option value="inherit">{t('inspector.sheet.linkModeInherit')}</option>
                 {(['both', 'title-only', 'thumbnail-only', 'url-raw'] as LinkDisplayMode[]).map(
                   (m) => (
                     <option key={m} value={m}>
-                      {LINK_DISPLAY_MODE_LABELS[m].label}
+                      {getLinkDisplayModeMeta(m, locale).label}
                     </option>
                   )
                 )}
@@ -1256,7 +1295,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               <div className="mb-2 flex items-center justify-between">
                 <span className="flex items-center gap-1.5 font-bold">
                   <PenTool className="h-3.5 w-3.5 text-amber-500" />
-                  <span>手繪草圖風格</span>
+                  <span>{t('inspector.sheet.handDrawn')}</span>
                 </span>
                 <button
                   type="button"
@@ -1270,17 +1309,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                         : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
                   }`}
                 >
-                  {sheet.handDrawn ? '✏️ 已開啟' : '標準線條'}
+                  {sheet.handDrawn
+                    ? t('inspector.sheet.handDrawnOn')
+                    : t('inspector.sheet.handDrawnOff')}
                 </button>
               </div>
               <p className="text-[11px] leading-relaxed opacity-65">
-                為分支連線與卡片邊框套用有機手繪微抖筆觸（同步支援 SVG / PNG 匯出）。
+                {t('inspector.sheet.handDrawnDesc')}
               </p>
             </section>
 
             <section className={`rounded-xl border p-3 ${sectionCls}`}>
               <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="font-bold">色彩主題</span>
+                <span className="font-bold">{t('inspector.sheet.themes')}</span>
                 {onOpenCustomTheme && (
                   <button
                     type="button"
@@ -1289,16 +1330,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     className="flex items-center gap-1 rounded-md bg-indigo-500/15 px-2 py-0.5 text-[11px] font-semibold text-indigo-500 transition hover:bg-indigo-500/25"
                   >
                     <Sparkles className="h-3 w-3" />
-                    <span>自訂色票</span>
+                    <span>{t('inspector.sheet.customPalette')}</span>
                   </button>
                 )}
               </div>
               <div className="space-y-1.5">
-                {allThemes.map((t) => (
+                {allThemes.map((themeItem) => (
                   <div
-                    key={t.id}
+                    key={themeItem.id}
                     className={`flex items-center justify-between rounded-lg border transition ${
-                      sheet.themeId === t.id
+                      sheet.themeId === themeItem.id
                         ? 'border-indigo-500 bg-indigo-500/15 text-indigo-500'
                         : isDark
                           ? 'border-slate-800 bg-slate-900 hover:bg-slate-800'
@@ -1307,32 +1348,32 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   >
                     <button
                       type="button"
-                      onClick={() => setTheme(t.id)}
+                      onClick={() => setTheme(themeItem.id)}
                       className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2 text-xs font-medium"
                     >
                       <span className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate">{t.name}</span>
-                        {t.isCustom && (
+                        <span className="truncate">{getThemeDisplayName(themeItem, locale)}</span>
+                        {themeItem.isCustom && (
                           <span className="shrink-0 rounded bg-purple-500/15 px-1 py-0.2 text-[9px] font-bold text-purple-500">
-                            自訂
+                            {t('common.custom')}
                           </span>
                         )}
                       </span>
                       <div className="flex shrink-0 gap-1">
-                        {t.branchColors.slice(0, 4).map((c, idx) => (
+                        {themeItem.branchColors.slice(0, 4).map((c, idx) => (
                           <span
-                            key={`${t.id}-${idx}-${c}`}
+                            key={`${themeItem.id}-${idx}-${c}`}
                             className="h-3 w-3 rounded-full"
                             style={{ backgroundColor: c }}
                           />
                         ))}
                       </div>
                     </button>
-                    {t.isCustom && onOpenCustomTheme && (
+                    {themeItem.isCustom && onOpenCustomTheme && (
                       <button
                         type="button"
-                        onClick={() => onOpenCustomTheme(t.id)}
-                        title="編輯此自訂主題"
+                        onClick={() => onOpenCustomTheme(themeItem.id)}
+                        title={t('inspector.sheet.editCustomTheme')}
                         className="mr-1.5 rounded p-1 opacity-55 transition hover:bg-slate-500/20 hover:opacity-100"
                       >
                         <Pencil className="h-3 w-3" />
@@ -1352,7 +1393,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   }`}
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>貼上色票產生新主題</span>
+                  <span>{t('inspector.sheet.newThemeFromPalette')}</span>
                 </button>
               )}
             </section>

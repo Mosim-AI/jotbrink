@@ -83,8 +83,8 @@ function sendPeersSnapshotToWorkbook(workbookId: string): void {
 }
 
 /**
- * 供 server/mcpBridgeHandler.ts 呼叫：當外部 MCP Agent（DSH / Antigravity / Codex / WorkBuddy）
- * 寫入特定節點時，立即向所有檢視同檔案的線上視窗推播「🤖 Agent 寫入中…」動態存在感標記。
+ * Called by server/mcpBridgeHandler.ts: when an external MCP Agent (DSH / Antigravity / Codex / WorkBuddy)
+ * writes to a topic, immediately broadcast a live "Agent writing..." activity pulse to all peers viewing the same workbook.
  */
 export function broadcastAgentActivityPulse(params: {
   agentName: string;
@@ -102,7 +102,7 @@ export function broadcastAgentActivityPulse(params: {
     workbookId: params.workbookId,
     sheetId: params.sheetId,
     topicId: params.topicId ?? null,
-    actionLabel: params.actionLabel || '寫入中…',
+    actionLabel: params.actionLabel || 'Writing…',
     color: params.color || '#8B5CF6',
     timestamp: now,
     expiresAt: now + (params.durationMs ?? 4500),
@@ -189,7 +189,7 @@ function handleIncomingMessage(ws: WebSocket, currentClientIdRef: { id: string |
       name:
         typeof msg.name === 'string' && msg.name.trim()
           ? msg.name.trim().slice(0, 28)
-          : existing?.presence.name || '協作者',
+          : existing?.presence.name || 'Collaborator',
       color:
         typeof msg.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(msg.color.trim())
           ? msg.color.trim().toUpperCase()
@@ -330,7 +330,7 @@ function handleIncomingMessage(ws: WebSocket, currentClientIdRef: { id: string |
 }
 
 /**
- * 將 WebSocket 即時協作伺服器掛載至既有 HTTP Server（僅攔截 `/ws/collab`，絕不干擾 Vite HMR）。
+ * Attach the realtime collaboration WebSocket server to an existing HTTP server (intercepts only `/ws/collab`, leaving Vite HMR untouched).
  */
 export function attachRealtimeCollabServer(httpServer: HttpServer | null | undefined): WebSocketServer | null {
   if (!httpServer || attachedServers.has(httpServer)) return null;

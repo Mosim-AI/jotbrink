@@ -44,6 +44,7 @@
 - **Real-Time WebSocket Collaboration**: Live multi-user cursors, per-node editing locks, and synchronized world-coordinate ink layers over LAN, Tailscale, or Cloudflare Quick Tunnel.
 - **Theme & Shortcut Personalization**: WCAG contrast-protected custom theme generator (supports HEX lists & Coolors URLs) with full UI chrome color sync, plus 35 customizable cross-platform keyboard shortcuts (`e.code` physical key mapping).
 - **Interoperability**: Bidirectional `.xmind` ZIP import/export (including legacy XMind 8 XML), OPML 2.0, Markdown, JSON, Vector SVG, 2x/3x PNG, and Print-to-PDF.
+- **Multi-Locale UI & Extensible Language Packs (`en` / `繁體中文` / `简体中文`)**: Full interface, 8 starter templates, onboarding workbook, and 15 MCP tool descriptions with smart browser auto-detection (`auto`), instant switching in Global Settings or Command Palette (`Ctrl+K`), and standard JSON **Language Pack v1** import/export (`docs/i18n-language-pack-spec.md`) for community languages.
 - **Desktop & Mobile Ready**: Windows silent desktop launcher (`Jotbrink.vbs` + native Chromium `--app=` window + multi-res `.ico`), macOS/Linux one-click launcher (`start-jotbrink.command`), installable Mobile/Foldable PWA with adaptive outliner/canvas views, and Docker Compose self-hosting.
 
 ---
@@ -123,7 +124,7 @@ Jotbrink keeps your personal data strictly separated from source code under **`~
 ## Testing & Verification
 
 ```bash
-npm test        # Runs 28 Vitest suites (121 unit & integration tests)
+npm test        # Runs 29 Vitest suites (128 unit & integration tests)
 npm run build   # Runs TypeScript check (tsc --noEmit) + Vite production build
 ```
 
@@ -151,5 +152,6 @@ npm run build   # Runs TypeScript check (tsc --noEmit) + Vite production build
 
 - **[繁體中文完整指南](README.zh-TW.md)** — Installation, LAN/Tailscale sync, background service guide, and troubleshooting
 - **[AI Agent & MCP v1.0 Guide](docs/agent-mcp-guide.md)** ([繁體中文](docs/agent-mcp-guide.zh-TW.md))
+- **[Language Pack v1 Specification](docs/i18n-language-pack-spec.md)** ([繁體中文](docs/i18n-language-pack-spec.zh-TW.md)) · **[JSON Schema](docs/locale-pack.schema.json)**
 - **[Mobile / Foldable PWA & Docker Self-Hosting Guide](deploy/MOBILE-REMOTE-GUIDE.md)**
 - **[Changelog](CHANGELOG.md)** · **[Public Roadmap](ROADMAP.md)** · **[Security Policy](SECURITY.md)** · **[Code of Conduct](CODE_OF_CONDUCT.md)**

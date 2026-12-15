@@ -12,6 +12,7 @@ import {
 } from '../../core/layout/visualElementsLayout';
 import type { MindMapTheme } from '../../core/themes';
 import type { ControlPointOffset, LayoutResult, RelationshipItem, Sheet } from '../../core/types';
+import { useI18n } from '../../i18n';
 
 interface AnnotationsLayerProps {
   sheet: Sheet;
@@ -77,6 +78,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
     onResetRelationshipCurve,
     onRemoveRelationship,
   }) => {
+    const { t } = useI18n();
     const boundaries = useMemo(
       () => computeBoundariesLayout(sheet, layout, theme),
       [sheet, layout, theme]
@@ -204,7 +206,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
       if (!editing) return;
       const val = editing.draft.trim();
       if (editing.kind === 'boundary') onUpdateBoundary(editing.id, val);
-      else if (editing.kind === 'summary') onUpdateSummary(editing.id, val || '概要');
+      else if (editing.kind === 'summary') onUpdateSummary(editing.id, val || t('annotation.summary'));
       else onUpdateRelationship(editing.id, { title: val });
       setEditing(null);
     };
@@ -421,16 +423,16 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                       onDoubleClick={() =>
                         setEditing({ kind: 'boundary', id: b.id, draft: b.title ?? '' })
                       }
-                      title="雙擊編輯外框名稱"
+                      title={t('canvas.annotation.editBoundaryTitle')}
                       className="cursor-pointer select-none"
                     >
-                      {b.title || '外框'}
+                      {b.title || t('canvas.annotation.boundaryShort')}
                     </span>
                   )}
                   <button
                     type="button"
                     onClick={() => onRemoveBoundary(b.id)}
-                    title="刪除外框"
+                    title={t('canvas.annotation.deleteBoundaryTitle')}
                     className="rounded p-0.5 opacity-70 transition hover:bg-black/20 hover:opacity-100"
                   >
                     <X className="h-2.5 w-2.5" />
@@ -499,7 +501,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                         onDoubleClick={() =>
                           setEditing({ kind: 'summary', id: s.id, draft: s.title })
                         }
-                        title="雙擊編輯概要文字"
+                        title={t('canvas.annotation.editSummaryTitle')}
                         className="cursor-pointer select-none"
                       >
                         {s.title}
@@ -508,7 +510,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                     <button
                       type="button"
                       onClick={() => onRemoveSummary(s.id)}
-                      title="移除概要"
+                      title={t('canvas.annotation.removeSummaryTitle')}
                       className="rounded p-0.5 opacity-0 transition hover:bg-rose-500/15 hover:text-rose-500 group-hover/sum:opacity-100"
                     >
                       <X className="h-3 w-3" />
@@ -605,7 +607,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                         className="cursor-move"
                         onMouseDown={(e) => startEndpointDrag(e, r, 'source')}
                       >
-                        <title>拖曳起點改接至其他節點</title>
+                        <title>{t('canvas.annotation.reattachSourceTitle')}</title>
                         <circle cx={r.x1} cy={r.y1} r={14} fill="transparent" />
                         <circle cx={r.x1} cy={r.y1} r={9.5} fill={r.color} opacity={0.18} />
                         <circle
@@ -627,7 +629,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                         className="cursor-move"
                         onMouseDown={(e) => startEndpointDrag(e, r, 'target')}
                       >
-                        <title>拖曳終點改接至其他節點</title>
+                        <title>{t('canvas.annotation.reattachTargetTitle')}</title>
                         <circle cx={r.x2} cy={r.y2} r={14} fill="transparent" />
                         <circle cx={r.x2} cy={r.y2} r={9.5} fill={r.color} opacity={0.18} />
                         <circle
@@ -653,7 +655,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                           onResetRelationshipCurve?.(r.id);
                         }}
                       >
-                        <title>MindNode 中央弧度控點：任意拖曳彎曲曲線（雙擊重置）</title>
+                        <title>{t('canvas.annotation.midpointHandleTitle')}</title>
                         <circle cx={r.midX} cy={r.midY} r={14} fill="transparent" />
                         <circle
                           cx={r.midX}
@@ -714,10 +716,10 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                           e.stopPropagation();
                           setEditing({ kind: 'relationship', id: r.id, draft: r.title ?? '' });
                         }}
-                        title="拖曳可直接調整弧度；雙擊編輯關聯說明"
+                        title={t('canvas.annotation.relationshipLabelTitle')}
                         className="cursor-grab select-none active:cursor-grabbing"
                       >
-                        {r.title || '關聯'}
+                        {r.title || t('annotation.relationship')}
                       </span>
                     )}
 
@@ -731,7 +733,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                             e.stopPropagation();
                             cycleArrowMode(r);
                           }}
-                          title="切換箭頭樣式（單向 → / 雙向 ↔ / 無箭頭）"
+                          title={t('canvas.annotation.cycleArrowTitle')}
                           className="rounded-full p-0.5 opacity-80 transition hover:bg-slate-500/15 hover:opacity-100"
                         >
                           {r.arrowMode === 'both' ? (
@@ -750,10 +752,14 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                             e.stopPropagation();
                             onUpdateRelationship(r.id, { dashed: !r.dashed });
                           }}
-                          title={r.dashed ? '切換為實線' : '切換為虛線'}
+                          title={
+                            r.dashed
+                              ? t('canvas.annotation.switchSolidTitle')
+                              : t('canvas.annotation.switchDashedTitle')
+                          }
                           className="rounded-full px-1 text-[9.5px] font-bold opacity-80 transition hover:bg-slate-500/15 hover:opacity-100"
                         >
-                          {r.dashed ? '虛' : '實'}
+                          {r.dashed ? t('canvas.annotation.dashedShort') : t('canvas.annotation.solidShort')}
                         </button>
                       </>
                     )}
@@ -767,7 +773,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                           e.stopPropagation();
                           onResetRelationshipCurve?.(r.id);
                         }}
-                        title="重置為預設流暢弧線"
+                        title={t('canvas.annotation.resetCurveTitle')}
                         className="rounded-full p-0.5 opacity-80 transition hover:bg-slate-500/15 hover:opacity-100"
                       >
                         <RotateCcw className="h-2.5 w-2.5" />
@@ -782,7 +788,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                         if (selectedRelationshipId === r.id) onSelectRelationship?.(null);
                         onRemoveRelationship(r.id);
                       }}
-                      title="刪除關聯線 (Delete)"
+                      title={t('canvas.annotation.deleteRelationshipTitle')}
                       className="rounded-full p-0.5 opacity-60 transition hover:bg-rose-500/15 hover:text-rose-500 hover:opacity-100"
                     >
                       <X className="h-2.5 w-2.5" />

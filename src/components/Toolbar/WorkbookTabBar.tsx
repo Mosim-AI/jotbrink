@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { MindMapTheme } from '../../core/themes';
+import { useI18n } from '../../i18n';
 import { resolveLocalCollabIdentity, usePresenceStore } from '../../store/usePresenceStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useWorkbookStore, type SplitMode } from '../../store/useWorkbookStore';
@@ -35,6 +36,7 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
   const setSplitMode = useWorkbookStore((s) => s.setSplitMode);
 
   const settings = useSettingsStore((s) => s.settings);
+  const { t } = useI18n();
   const wsConnected = usePresenceStore((s) => s.wsConnected);
   const peersMap = usePresenceStore((s) => s.peers);
   const selfIdentity = resolveLocalCollabIdentity(collabClientId, settings);
@@ -52,7 +54,7 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
     openWorkbooks[id]?.name ??
     (workbook.id === id ? workbook.name : undefined) ??
     workbookList.find((w) => w.id === id)?.name ??
-    '未命名心智圖';
+    t('workbook.untitled');
 
   return (
     <div
@@ -98,7 +100,7 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
                     isDark ? 'bg-indigo-500/25 text-indigo-300' : 'bg-indigo-100 text-indigo-700'
                   }`}
                 >
-                  左
+                  {t('toolbar.tab.leftBadge')}
                 </span>
               )}
               {isRight && (
@@ -107,13 +109,13 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
                     isDark ? 'bg-emerald-500/25 text-emerald-300' : 'bg-emerald-100 text-emerald-700'
                   }`}
                 >
-                  右
+                  {t('toolbar.tab.rightBadge')}
                 </span>
               )}
               {openWorkbookIds.length > 1 && (
                 <button
                   type="button"
-                  title="關閉此檔案分頁（關閉前自動存檔）"
+                  title={t('toolbar.tab.closeTitle')}
                   onClick={(e) => {
                     e.stopPropagation();
                     void closeWorkbookTab(id);
@@ -131,7 +133,7 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
           type="button"
           data-new-workbook-tab
           onClick={() => void createNewWorkbook()}
-          title="開啟新空白心智圖分頁"
+          title={t('toolbar.tab.newTitle')}
           className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition ${
             isDark ? 'hover:bg-slate-800 text-slate-400 hover:text-white' : 'hover:bg-white text-slate-500 hover:text-slate-900'
           }`}
@@ -152,8 +154,14 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
           data-collab-revision={String(workbook.revision ?? 0)}
           title={
             anyConnected
-              ? `點擊設定協作暱稱／代表色與線上分享連結（${wsConnected ? 'WebSocket 即時已連線' : 'HTTP/SSE 協同'} · ${totalLivePeers} 人同檔 · Rev #${workbook.revision ?? 0}）`
-              : '點擊設定協作暱稱與查看內網／遠端分享指南'
+              ? t('toolbar.collab.connectedTitle', {
+                  transport: wsConnected
+                    ? t('toolbar.collab.transportWs')
+                    : t('toolbar.collab.transportHttp'),
+                  peers: totalLivePeers,
+                  rev: workbook.revision ?? 0,
+                })
+              : t('toolbar.collab.offlineTitle')
           }
           className={`flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold transition hover:brightness-95 ${
             !anyConnected
@@ -178,7 +186,7 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
             <span
               className="h-3 w-3 rounded-full border border-white/80"
               style={{ backgroundColor: selfIdentity.color }}
-              title={`${selfIdentity.name}（您）`}
+              title={t('toolbar.collab.selfTooltip', { name: selfIdentity.name })}
             />
             {sameWbRemotePeers.slice(0, 3).map((peer) => (
               <span
@@ -194,19 +202,24 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
               <>
                 <Users className="h-3 w-3 shrink-0" />
                 <span>
-                  {totalLivePeers} 人協作 · Rev #{workbook.revision ?? 0}
+                  {t('toolbar.collab.multiLive', {
+                    peers: totalLivePeers,
+                    rev: workbook.revision ?? 0,
+                  })}
                 </span>
               </>
             ) : (
-              <span>協作 · Rev #{workbook.revision ?? 0}</span>
+              <span>{t('toolbar.collab.singleLive', { rev: workbook.revision ?? 0 })}</span>
             )
           ) : (
-            <span>本機離線</span>
+            <span>{t('toolbar.collab.offline')}</span>
           )}
         </button>
 
         <div className="flex shrink-0 items-center gap-1">
-          <span className="hidden text-[10px] font-semibold opacity-55 lg:inline">並排：</span>
+          <span className="hidden text-[10px] font-semibold opacity-55 lg:inline">
+            {t('toolbar.split.label')}
+          </span>
         <div
           className={`flex items-center rounded-lg p-0.5 text-[11px] font-semibold ${
             isDark ? 'bg-slate-900' : 'bg-slate-200/80'
@@ -214,23 +227,28 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
         >
           {(
             [
-              { id: 'off', label: '單格', title: '關閉並排檢視', icon: <Square className="h-3 w-3" /> },
+              {
+                id: 'off',
+                label: t('toolbar.split.off'),
+                title: t('toolbar.split.offTitle'),
+                icon: <Square className="h-3 w-3" />,
+              },
               {
                 id: 'workbook',
-                label: '雙檔並排',
-                title: '左右同時檢視與編輯兩份不同心智圖 (Alt+S)',
+                label: t('toolbar.split.workbook'),
+                title: t('toolbar.split.workbookTitle'),
                 icon: <Columns2 className="h-3 w-3" />,
               },
               {
                 id: 'view',
-                label: '同檔雙視角',
-                title: '同一份檔案左右雙視角即時連動（如左心智圖／右樹狀表格）',
+                label: t('toolbar.split.view'),
+                title: t('toolbar.split.viewTitle'),
                 icon: <LayoutPanelLeft className="h-3 w-3" />,
               },
               {
                 id: 'note',
-                label: 'MD 備註',
-                title: '在右側 Split 分頁獨立開啟 Markdown 備註編輯與預覽 (Alt+N)',
+                label: t('toolbar.split.note'),
+                title: t('toolbar.split.noteTitle'),
                 icon: <StickyNote className="h-3 w-3" />,
               },
             ] as Array<{ id: SplitMode; label: string; title: string; icon: React.ReactNode }>

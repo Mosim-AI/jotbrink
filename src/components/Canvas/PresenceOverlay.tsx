@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { PenTool } from 'lucide-react';
+import { useI18n } from '../../i18n';
 import { usePresenceStore } from '../../store/usePresenceStore';
 
 interface PresenceOverlayProps {
@@ -18,6 +19,7 @@ const IDLE_FADE_MS = 5000;
  */
 export const PresenceOverlay: React.FC<PresenceOverlayProps> = React.memo(
   ({ workbookId, sheetId, cameraZoom }) => {
+    const { t } = useI18n();
     const peersMap = usePresenceStore((s) => s.peers);
     const [now, setNow] = useState(() => Date.now());
 
@@ -89,7 +91,9 @@ export const PresenceOverlay: React.FC<PresenceOverlayProps> = React.memo(
                 {peer.drawingTool && <PenTool className="h-2.5 w-2.5 shrink-0" />}
                 <span>{peer.name}</span>
                 {peer.editingTopicId && (
-                  <span className="rounded bg-black/20 px-1 text-[9px]">編輯中</span>
+                  <span className="rounded bg-black/20 px-1 text-[9px]">
+                    {t('canvas.presence.editingShort')}
+                  </span>
                 )}
               </div>
             </div>

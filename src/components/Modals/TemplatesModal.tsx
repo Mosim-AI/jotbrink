@@ -1,7 +1,8 @@
 import React from 'react';
 import { GitBranch, LayoutTemplate, ListTree, Network, Sparkles, Table2, X } from 'lucide-react';
-import { JOTBRINK_TEMPLATES } from '../../core/templates';
+import { getJotbrinkTemplates } from '../../core/templates';
 import type { MindMapTheme } from '../../core/themes';
+import { useI18n } from '../../i18n';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
 interface TemplatesModalProps {
@@ -11,11 +12,13 @@ interface TemplatesModalProps {
 }
 
 export const TemplatesModal: React.FC<TemplatesModalProps> = ({ open, theme, onClose }) => {
+  const { t, locale } = useI18n();
   const createWorkbookFromTemplate = useWorkbookStore((s) => s.createWorkbookFromTemplate);
 
   if (!open) return null;
 
   const isDark = theme.isDark;
+  const templates = getJotbrinkTemplates(locale);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -32,8 +35,8 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({ open, theme, onC
           <div className="flex items-center gap-2.5">
             <LayoutTemplate className="h-5 w-5 text-indigo-500" />
             <div>
-              <h2 className="text-base font-bold">開箱範本庫（Templates）</h2>
-              <p className="text-xs opacity-65">挑選適合場景的範本立即建立新心智圖檔案</p>
+              <h2 className="text-base font-bold">{t('templatesModal.title')}</h2>
+              <p className="text-xs opacity-65">{t('templatesModal.subtitle')}</p>
             </div>
           </div>
           <button
@@ -46,7 +49,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({ open, theme, onC
         </div>
 
         <div className="grid flex-1 gap-3.5 overflow-y-auto p-5 sm:grid-cols-2">
-          {JOTBRINK_TEMPLATES.map((tpl) => {
+          {templates.map((tpl) => {
             const StructIcon =
               tpl.structure === 'tree-table'
                 ? Table2
@@ -57,14 +60,14 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({ open, theme, onC
                     : Network;
             const structLabel =
               tpl.structure === 'tree-table'
-                ? '樹狀表格'
+                ? t('structure.tree-table')
                 : tpl.structure === 'tree-chart'
-                  ? '樹狀圖'
+                  ? t('structure.tree-chart')
                   : tpl.structure === 'logic-left'
-                    ? '向左邏輯圖'
+                    ? t('structure.logic-left')
                     : tpl.structure === 'logic-right'
-                      ? '向右邏輯圖'
-                      : '心智圖';
+                      ? t('structure.logic-right')
+                      : t('structure.mind-map');
 
             return (
               <button
@@ -96,7 +99,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({ open, theme, onC
 
                 <div className="mt-3 flex items-center gap-1 text-[11px] font-semibold text-indigo-500 opacity-80 group-hover:opacity-100">
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>使用此範本建立檔案 →</span>
+                  <span>{t('templatesModal.useTemplate')}</span>
                 </div>
               </button>
             );

@@ -1,3 +1,5 @@
+import { getActiveLocale, type ResolvedLocale } from '../i18n/core';
+import { t, type TranslationKey } from '../i18n/messages';
 import type { AgentProfile } from './types';
 
 export interface AgentCliRegistryEntry {
@@ -195,6 +197,127 @@ export const AGENT_HTTP_PRESETS: AgentHttpPresetEntry[] = [
     usageTip: 'Model 欄請填火山方舟控制台建立的推理接入點 ID（ep-xxxxxxxx）或支援的模型名。',
   },
 ];
+
+const AGENT_PRESET_KEYS: Record<
+  string,
+  { name: TranslationKey; desc: TranslationKey; tip: TranslationKey }
+> = {
+  'cli-codex': {
+    name: 'agentProfile.cli-codex.name',
+    desc: 'agentProfile.cli-codex.desc',
+    tip: 'agentProfile.cli-codex.tip',
+  },
+  'cli-opencode': {
+    name: 'agentProfile.cli-opencode.name',
+    desc: 'agentProfile.cli-opencode.desc',
+    tip: 'agentProfile.cli-opencode.tip',
+  },
+  'cli-claude': {
+    name: 'agentProfile.cli-claude.name',
+    desc: 'agentProfile.cli-claude.desc',
+    tip: 'agentProfile.cli-claude.tip',
+  },
+  'cli-gemini': {
+    name: 'agentProfile.cli-gemini.name',
+    desc: 'agentProfile.cli-gemini.desc',
+    tip: 'agentProfile.cli-gemini.tip',
+  },
+  'cli-hermes': {
+    name: 'agentProfile.cli-hermes.name',
+    desc: 'agentProfile.cli-hermes.desc',
+    tip: 'agentProfile.cli-hermes.tip',
+  },
+  'cli-kimi': {
+    name: 'agentProfile.cli-kimi.name',
+    desc: 'agentProfile.cli-kimi.desc',
+    tip: 'agentProfile.cli-kimi.tip',
+  },
+  'cli-grok': {
+    name: 'agentProfile.cli-grok.name',
+    desc: 'agentProfile.cli-grok.desc',
+    tip: 'agentProfile.cli-grok.tip',
+  },
+  'cli-agy': {
+    name: 'agentProfile.cli-agy.name',
+    desc: 'agentProfile.cli-agy.desc',
+    tip: 'agentProfile.cli-agy.tip',
+  },
+  'cli-dsh': {
+    name: 'agentProfile.cli-dsh.name',
+    desc: 'agentProfile.cli-dsh.desc',
+    tip: 'agentProfile.cli-dsh.tip',
+  },
+  'cli-workbuddy': {
+    name: 'agentProfile.cli-workbuddy.name',
+    desc: 'agentProfile.cli-workbuddy.desc',
+    tip: 'agentProfile.cli-workbuddy.tip',
+  },
+  'http-custom': {
+    name: 'agentProfile.http-custom.name',
+    desc: 'agentProfile.http-custom.desc',
+    tip: 'agentProfile.http-custom.tip',
+  },
+  'http-deepseek': {
+    name: 'agentProfile.http-deepseek.name',
+    desc: 'agentProfile.http-deepseek.desc',
+    tip: 'agentProfile.http-deepseek.tip',
+  },
+  'http-doubao': {
+    name: 'agentProfile.http-doubao.name',
+    desc: 'agentProfile.http-doubao.desc',
+    tip: 'agentProfile.http-doubao.tip',
+  },
+};
+
+function localizeCliEntry(
+  entry: AgentCliRegistryEntry,
+  locale: ResolvedLocale
+): AgentCliRegistryEntry {
+  const keys = AGENT_PRESET_KEYS[entry.profileId];
+  if (!keys) return { ...entry };
+  return {
+    ...entry,
+    name: t(keys.name, undefined, locale),
+    description: t(keys.desc, undefined, locale),
+    usageTip: t(keys.tip, undefined, locale),
+  };
+}
+
+function localizeHttpEntry(
+  entry: AgentHttpPresetEntry,
+  locale: ResolvedLocale
+): AgentHttpPresetEntry {
+  const keys = AGENT_PRESET_KEYS[entry.id];
+  if (!keys) return { ...entry };
+  return {
+    ...entry,
+    name: t(keys.name, undefined, locale),
+    description: t(keys.desc, undefined, locale),
+    usageTip: t(keys.tip, undefined, locale),
+  };
+}
+
+export function getLocalizedAgentPresets(locale: ResolvedLocale = getActiveLocale()): {
+  cli: AgentCliRegistryEntry[];
+  http: AgentHttpPresetEntry[];
+} {
+  return {
+    cli: AGENT_CLI_REGISTRY.map((entry) => localizeCliEntry(entry, locale)),
+    http: AGENT_HTTP_PRESETS.map((entry) => localizeHttpEntry(entry, locale)),
+  };
+}
+
+export function getLocalizedAgentPreset(
+  id: string,
+  locale: ResolvedLocale = getActiveLocale()
+): AgentCliRegistryEntry | AgentHttpPresetEntry | undefined {
+  const cli = findCliRegistryEntry(id);
+  if (cli) return localizeCliEntry(cli, locale);
+  const lowered = id.trim().toLowerCase();
+  const http = AGENT_HTTP_PRESETS.find((entry) => entry.id.toLowerCase() === lowered);
+  if (http) return localizeHttpEntry(http, locale);
+  return undefined;
+}
 
 export function extractCommandStem(commandOrPath: string): string {
   const trimmed = commandOrPath.trim().replace(/^["']|["']$/g, '');

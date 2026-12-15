@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { getActiveSheet } from '../core/treeOps';
+import { t } from '../i18n/messages';
 import type {
   LinkDisplayMode,
   MindMapTheme,
@@ -83,12 +84,12 @@ export function useMcpBridgeSync(): {
         selectedTopicTitle: selected?.title ?? sheet.topics[sheet.rootTopicId]?.title ?? null,
         markdown: exportSheetToMarkdown(sheet),
         revision: wb.revision ?? 0,
-        topics: Object.values(sheet.topics).map((t) => ({
-          id: t.id,
-          title: t.title,
-          parentId: t.parentId,
-          hasLink: Boolean(t.link),
-          linkUrl: t.link?.url,
+        topics: Object.values(sheet.topics).map((topic) => ({
+          id: topic.id,
+          title: topic.title,
+          parentId: topic.parentId,
+          hasLink: Boolean(topic.link),
+          linkUrl: topic.link?.url,
         })),
       };
 
@@ -173,10 +174,10 @@ export function useMcpBridgeSync(): {
           topicId: data.targetTopicId ?? activeSheet.rootTopicId,
           actionLabel:
             data.type === 'add_markdown_branches'
-              ? '寫入分支中…'
+              ? t('mcp.activity.writingBranches')
               : data.type === 'add_links'
-                ? '新增連結中…'
-                : '寫入中…',
+                ? t('mcp.activity.addingLinks')
+                : t('mcp.activity.writing'),
           color: '#8B5CF6',
           timestamp: now,
           expiresAt: now + 4500,
@@ -192,7 +193,7 @@ export function useMcpBridgeSync(): {
         const data = JSON.parse(event.data) as IncomingWorkbookSyncEvent;
         if (!data.workbook || data.originClientId === clientId) return;
         useWorkbookStore.getState().applyRemoteWorkbookSync(data.workbook, {
-          source: '其他視窗',
+          source: t('mcp.source.otherWindow'),
           isAgentOp: false,
         });
       } catch {
@@ -220,7 +221,7 @@ export function useMcpBridgeSync(): {
           cmd.type === 'update_topic' ||
           cmd.type === 'create_sheet';
         if (isMutatingCommand) {
-          void st.createSafetySnapshot('pre-mcp', `MCP「${tag}」寫入前自動備份`, {
+          void st.createSafetySnapshot('pre-mcp', t('mcp.preWriteSnapshot', { source: tag }), {
             silent: true,
             workbookOverride: st.workbook,
           });
@@ -235,7 +236,7 @@ export function useMcpBridgeSync(): {
               : st.selectedTopicId ?? sheet.rootTopicId;
           if (md.trim()) {
             st.pasteStructuredText(md, targetId);
-            st.showToast(`🤖 ${tag} 已寫入新分支（已自動建立版本備份）`);
+            st.showToast(t('mcp.toast.appendedBranches', { source: tag }));
           }
         } else if (cmd.type === 'add_links') {
           const rawUrls = Array.isArray(cmd.payload.urls)
@@ -248,7 +249,7 @@ export function useMcpBridgeSync(): {
               : st.selectedTopicId ?? sheet.rootTopicId;
           if (rawUrls.length > 0) {
             st.pasteUrls(rawUrls, targetId);
-            st.showToast(`🤖 ${tag} 已新增 ${rawUrls.length} 筆智慧連結`);
+            st.showToast(t('mcp.toast.addedLinks', { source: tag, count: rawUrls.length }));
           }
         } else if (cmd.type === 'update_topic') {
           const targetId =
@@ -269,7 +270,7 @@ export function useMcpBridgeSync(): {
               if (typeof lbl === 'string') st.addTopicLabel(targetId, lbl);
             }
           }
-          st.showToast(`🤖 ${tag} 已更新節點內容`);
+          st.showToast(t('mcp.toast.updatedTopic', { source: tag }));
         } else if (cmd.type === 'switch_view') {
           if (typeof cmd.payload.structure === 'string') {
             st.setStructure(cmd.payload.structure as StructureType);
@@ -279,16 +280,16 @@ export function useMcpBridgeSync(): {
               cmd.payload.linkDisplayMode as 'inherit' | LinkDisplayMode
             );
           }
-          st.showToast(`🤖 ${tag} 已切換檢視模式`);
+          st.showToast(t('mcp.toast.switchedView', { source: tag }));
         } else if (cmd.type === 'create_sheet') {
-          const title = String(cmd.payload.title ?? 'Agent 畫布');
+          const title = String(cmd.payload.title ?? t('sheet.agentCanvas'));
           st.addSheet(title);
           const md = typeof cmd.payload.markdown === 'string' ? cmd.payload.markdown : '';
           if (md.trim()) {
             const freshSheet = getActiveSheet(useWorkbookStore.getState().workbook);
             useWorkbookStore.getState().pasteStructuredText(md, freshSheet.rootTopicId);
           }
-          st.showToast(`🤖 ${tag} 已建立新畫布「${title}」`);
+          st.showToast(t('mcp.toast.createdSheet', { source: tag, title }));
         }
       } catch {
         // ignore malformed commands
@@ -324,7 +325,7 @@ export function useMcpBridgeSync(): {
           useSettingsStore.getState().updateSettings({ customThemes: data.customThemes });
           useWorkbookStore
             .getState()
-            .showToast(`🎨 ${data.source || 'MCP Agent'} 已套用新自訂色票主題`);
+            .showToast(t('mcp.toast.appliedTheme', { source: data.source || 'MCP Agent' }));
         }
       } catch {
         // ignore
@@ -369,7 +370,7 @@ export function useMcpBridgeSync(): {
           return;
         }
         useWorkbookStore.getState().applyRemoteWorkbookSync(msg.workbook, {
-          source: '同機分頁',
+          source: t('mcp.source.sameDeviceTab'),
           isAgentOp: false,
         });
       };

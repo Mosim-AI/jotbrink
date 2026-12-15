@@ -1,7 +1,8 @@
 import React from 'react';
 import { Check, Circle, Clock, StickyNote } from 'lucide-react';
-import { MARKER_MAP, type TaskRollup } from '../../core/markers';
+import { getMarkerLabel, MARKER_MAP, type TaskRollup } from '../../core/markers';
 import type { TaskStatus, TopicNode } from '../../core/types';
+import { useI18n } from '../../i18n';
 
 interface TopicInlineBadgesProps {
   topic: TopicNode;
@@ -18,6 +19,7 @@ export const TopicInlineBadges: React.FC<TopicInlineBadgesProps> = ({
   onClickNote,
   compact = false,
 }) => {
+  const { t, locale } = useI18n();
   const markers = topic.markers ?? [];
   const taskStatus: TaskStatus = topic.taskStatus ?? 'none';
   const hasNote = Boolean(topic.note?.trim());
@@ -39,10 +41,10 @@ export const TopicInlineBadges: React.FC<TopicInlineBadgesProps> = ({
           }}
           title={
             taskStatus === 'done'
-              ? '任務已完成（點擊切換狀態）'
+              ? t('canvas.decor.taskDoneTitle')
               : taskStatus === 'in-progress'
-                ? '任務進行中 50%（點擊標記完成）'
-                : '待辦任務（點擊開始）'
+                ? t('canvas.decor.taskInProgressTitle')
+                : t('canvas.decor.taskTodoTitle')
           }
           className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition hover:scale-110 ${
             taskStatus === 'done'
@@ -69,7 +71,7 @@ export const TopicInlineBadges: React.FC<TopicInlineBadgesProps> = ({
         return (
           <span
             key={mId}
-            title={def.label}
+            title={getMarkerLabel(mId, locale)}
             style={{ backgroundColor: def.bgColor, color: def.color }}
             className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold leading-none ${
               compact ? 'h-4 min-w-4 px-0.5 text-[10px]' : 'h-[18px] min-w-[18px] px-1 text-[10px]'
@@ -83,7 +85,7 @@ export const TopicInlineBadges: React.FC<TopicInlineBadgesProps> = ({
       {/* Automatic Parent Task Rollup Pill */}
       {rollup && (
         <span
-          title={`子任務進度：已完成 ${rollup.done} / ${rollup.total}（${rollup.percent}%）`}
+          title={t('canvas.decor.rollupTitle', { done: rollup.done, total: rollup.total, percent: rollup.percent })}
           className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
             rollup.percent === 100
               ? 'bg-emerald-500/20 text-emerald-600'

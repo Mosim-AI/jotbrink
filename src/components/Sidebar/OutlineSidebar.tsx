@@ -32,7 +32,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { resolveSheetInkLayers } from '../../core/inkStrokes';
+import { getLegacyInkLayerName, resolveSheetInkLayers } from '../../core/inkStrokes';
 import type { MindMapTheme } from '../../core/themes';
 import {
   collectSheetTags,
@@ -42,6 +42,7 @@ import {
   topicMatchesFilter,
 } from '../../core/treeOps';
 import type { FilterPreset, TopicNode } from '../../core/types';
+import { useI18n, type TranslationKey } from '../../i18n';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
 type SidebarTab = 'outline' | 'layers' | 'tags';
@@ -60,22 +61,23 @@ interface OutlineTreeRow {
   isMatched: boolean;
 }
 
-const FILTER_PRESETS: Array<{ value: FilterPreset; label: string }> = [
-  { value: 'all', label: '全部' },
-  { value: 'has-link', label: '連結' },
-  { value: 'has-video', label: '影片' },
-  { value: 'has-task', label: '任務' },
-  { value: 'task-todo', label: '未完成' },
-  { value: 'has-note', label: '備註' },
+const FILTER_PRESETS: Array<{ value: FilterPreset; labelKey: TranslationKey }> = [
+  { value: 'all', labelKey: 'common.all' },
+  { value: 'has-link', labelKey: 'sidebar.filter.link' },
+  { value: 'has-video', labelKey: 'sidebar.filter.video' },
+  { value: 'has-task', labelKey: 'sidebar.filter.task' },
+  { value: 'task-todo', labelKey: 'sidebar.filter.todo' },
+  { value: 'has-note', labelKey: 'sidebar.filter.note' },
 ];
 
 /**
- * XMind 風格左側可收合綱要導覽面板（Phase 11.1）：
- * - 預設開啟，與右側檢查器對稱，支援拖曳寬度、一鍵收合（Alt+O）
- * - 內建即時目錄過濾與跨畫布搜尋／條件／標籤篩選（Ctrl+F 預設直接聚焦此處）
- * - 點擊任一項目即平滑置中定位畫布節點，雙擊可直接改名
+ * Collapsible left Outline / Layers / Labels navigation sidebar:
+ * - Open by default, symmetrical with the right Inspector, supports resizing and Alt+O toggle
+ * - Built-in instant outline filter & cross-sheet search / condition / tag filtering (Ctrl+F)
+ * - Clicking any item centers the topic on canvas; double-click renames inline
  */
 export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
+  const { t, locale } = useI18n();
   const workbook = useWorkbookStore((s) => s.workbook);
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
   const selectedInkLayerId = useWorkbookStore((s) => s.selectedInkLayerId);
@@ -356,7 +358,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
               ? 'opacity-65 hover:bg-slate-500/20 hover:opacity-100'
               : 'pointer-events-none opacity-0'
           }`}
-          title={topic.collapsed ? '展開分支' : '收合分支'}
+          title={topic.collapsed ? t('sidebar.outline.expandBranch') : t('sidebar.outline.collapseBranch')}
         >
           {topic.collapsed ? (
             <ChevronRight className="h-3 w-3" />
@@ -373,7 +375,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
               e.stopPropagation();
               cycleTopicTaskStatus(topic.id);
             }}
-            title="點擊切換任務狀態"
+            title={t('sidebar.outline.cycleTaskTitle')}
             className="shrink-0 transition hover:scale-110"
           >
             {topic.taskStatus === 'done' ? (
@@ -419,7 +421,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
             } ${topic.taskStatus === 'done' ? 'line-through opacity-60' : ''}`}
             title={topic.title}
           >
-            {topic.title || '空白主題'}
+            {topic.title || t('topic.blank')}
           </span>
         )}
 
@@ -446,7 +448,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
         resizing ? 'select-none' : ''
       }`}
     >
-      {/* Top 3-Tab Switcher Header (綱要 | 圖層 | 標籤) */}
+      {/* Top 3-Tab Switcher Header (Outline | Layers | Tags) */}
       <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-slate-500/15 px-2 py-2">
         <div
           className={`flex min-w-0 flex-1 items-center rounded-xl p-0.5 text-[11px] font-semibold ${
@@ -457,7 +459,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
             type="button"
             data-sidebar-tab="outline"
             onClick={() => setActiveTab('outline')}
-            title="心智圖階層綱要與搜尋篩選"
+            title={t('sidebar.tab.outlineTitle')}
             className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1 transition ${
               activeTab === 'outline'
                 ? isDark
@@ -467,14 +469,14 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
             }`}
           >
             <ListTree className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">綱要</span>
+            <span className="truncate">{t('sidebar.tab.outline')}</span>
           </button>
 
           <button
             type="button"
             data-sidebar-tab="layers"
             onClick={() => setActiveTab('layers')}
-            title="畫布塗鴉圖層管理（顯隱、鎖定、順序、改名、編輯）"
+            title={t('sidebar.tab.layersTitle')}
             className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1 transition ${
               activeTab === 'layers'
                 ? isDark
@@ -484,7 +486,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
             }`}
           >
             <Layers className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">圖層</span>
+            <span className="truncate">{t('sidebar.tab.layers')}</span>
             {inkLayers.length > 0 && (
               <span
                 data-sidebar-layers-count
@@ -505,7 +507,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
             type="button"
             data-sidebar-tab="tags"
             onClick={() => setActiveTab('tags')}
-            title="全檔標籤管理（篩選、全檔同步更名、合併與移除）"
+            title={t('sidebar.tab.tagsTitle')}
             className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1 transition ${
               activeTab === 'tags'
                 ? isDark
@@ -515,7 +517,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
             }`}
           >
             <Tag className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">標籤</span>
+            <span className="truncate">{t('sidebar.tab.tags')}</span>
             {workbookLabelStats.length > 0 && (
               <span
                 data-sidebar-tags-count
@@ -537,7 +539,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
           type="button"
           data-outline-close-btn
           onClick={() => setOutlineSidebarOpen(false)}
-          title="收合左側導覽面板 (Alt+O)"
+          title={t('sidebar.closeTitle')}
           className="shrink-0 rounded-md p-1 opacity-65 transition hover:bg-slate-500/15 hover:opacity-100"
         >
           <PanelLeftClose className="h-3.5 w-3.5" />
@@ -550,13 +552,13 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
           {/* Compact Outline Sub-Bar (Topic count + Expand/Collapse all) */}
           <div className="flex shrink-0 items-center justify-between border-b border-slate-500/10 px-3 py-1 text-[10.5px]">
             <span className="opacity-65">
-              本畫布共 <strong className="font-mono">{topicCount}</strong> 個主題
+              {t('sidebar.outline.topicCount', { count: topicCount })}
             </span>
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
                 onClick={expandAllTopicsAction}
-                title="全部展開 (Alt+Shift+E)"
+                title={t('sidebar.outline.expandAllTitle')}
                 className="rounded-md p-1 opacity-65 transition hover:bg-slate-500/15 hover:opacity-100"
               >
                 <ChevronsUpDown className="h-3.5 w-3.5" />
@@ -564,7 +566,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
               <button
                 type="button"
                 onClick={collapseAllTopicsAction}
-                title="全部收合 (Alt+Shift+C)"
+                title={t('sidebar.outline.collapseAllTitle')}
                 className="rounded-md p-1 opacity-65 transition hover:bg-slate-500/15 hover:opacity-100"
               >
                 <ChevronsDownUp className="h-3.5 w-3.5" />
@@ -599,7 +601,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                     searchInputRef.current?.blur();
                   }
                 }}
-                placeholder="篩選綱要或跨畫布搜尋…"
+                placeholder={t('sidebar.outline.searchPlaceholder')}
                 className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:opacity-55"
               />
 
@@ -616,7 +618,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                       <button
                         type="button"
                         onClick={() => stepSearchMatch(-1)}
-                        title="上一筆 (Shift+Enter)"
+                        title={t('sidebar.outline.prevMatch')}
                         className="rounded p-0.5 hover:bg-slate-500/15"
                       >
                         <ChevronUp className="h-3 w-3" />
@@ -624,7 +626,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                       <button
                         type="button"
                         onClick={() => stepSearchMatch(1)}
-                        title="下一筆 (Enter)"
+                        title={t('sidebar.outline.nextMatch')}
                         className="rounded p-0.5 hover:bg-slate-500/15"
                       >
                         <ChevronDown className="h-3 w-3" />
@@ -635,7 +637,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                     type="button"
                     data-outline-clear-filter
                     onClick={closeSearch}
-                    title="清除篩選 (Esc)"
+                    title={t('sidebar.outline.clearFilter')}
                     className="rounded p-0.5 opacity-70 hover:bg-slate-500/15 hover:opacity-100"
                   >
                     <X className="h-3 w-3" />
@@ -647,7 +649,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                 type="button"
                 data-outline-toggle-filters
                 onClick={() => setShowFilters((v) => !v)}
-                title="展開條件與標籤篩選"
+                title={t('sidebar.outline.toggleFilters')}
                 className={`rounded-md p-1 transition ${
                   showFilters || search.preset !== 'all' || search.tagFilter
                     ? 'bg-indigo-500/20 text-indigo-500'
@@ -675,7 +677,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                           : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
-                    {p.label}
+                    {t(p.labelKey)}
                   </button>
                 ))}
                 {tags.map((tag) => (
@@ -707,7 +709,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
             {floatingRows.length > 0 && (
               <div className="mt-3 border-t border-slate-500/15 pt-2">
                 <div className="mb-1 px-2 text-[10px] font-bold uppercase tracking-wider opacity-55">
-                  自由主題 ({floatingRows.length})
+                  {t('sidebar.outline.floatingHeader', { count: floatingRows.length })}
                 </div>
                 <div className="space-y-0.5">{floatingRows.map(renderRow)}</div>
               </div>
@@ -717,7 +719,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
             {otherSheetMatches.length > 0 && (
               <div className="mt-3 border-t border-slate-500/15 pt-2">
                 <div className="mb-1 px-2 text-[10px] font-bold opacity-65">
-                  其他畫布符合項目 ({otherSheetMatches.length})
+                  {t('sidebar.outline.otherSheetMatches', { count: otherSheetMatches.length })}
                 </div>
                 <div className="space-y-0.5">
                   {otherSheetMatches.slice(0, 12).map((m) => (
@@ -741,7 +743,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
 
             {isFiltering && allMatches.length === 0 && (
               <div className="px-3 py-6 text-center text-xs opacity-55">
-                找不到符合條件的節點
+                {t('sidebar.outline.noMatches')}
               </div>
             )}
           </div>
@@ -755,7 +757,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
               className="flex items-center gap-1 rounded-lg px-2 py-1 font-semibold text-indigo-500 transition hover:bg-indigo-500/15"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>新增子節點</span>
+              <span>{t('sidebar.outline.addChild')}</span>
             </button>
             <span className="opacity-50">Ctrl+F · Alt+O</span>
           </div>
@@ -767,25 +769,25 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
         <>
           <div className="flex shrink-0 items-center justify-between border-b border-slate-500/15 px-2.5 py-2 text-[11px]">
             <span className="font-semibold opacity-75">
-              塗鴉圖層 ({inkLayers.length})
+              {t('sidebar.layers.headerCount', { count: inkLayers.length })}
             </span>
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 data-layers-new-btn
                 onClick={() => requestEditInkLayer('__new__')}
-                title="開啟塗鴉模式繪製新圖層 (Ctrl+Shift+D)"
+                title={t('sidebar.layers.newBtnTitle')}
                 className="flex items-center gap-1 rounded-lg bg-indigo-600 px-2 py-1 text-[10.5px] font-semibold text-white transition hover:bg-indigo-500"
               >
                 <Plus className="h-3 w-3" />
-                <span>新增圖層</span>
+                <span>{t('sidebar.layers.newBtn')}</span>
               </button>
               {inkLayers.length > 0 && (
                 <button
                   type="button"
                   data-layers-clear-all
                   onClick={clearAllInkLayers}
-                  title="清空本畫布所有塗鴉圖層（可 Ctrl+Z 復原）"
+                  title={t('sidebar.layers.clearAllTitle')}
                   className="rounded-lg p-1 text-rose-500 transition hover:bg-rose-500/15"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -802,10 +804,13 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                 }`}
               >
                 <Layers className="mx-auto mb-2 h-6 w-6 text-indigo-500 opacity-75" />
-                <p className="text-xs font-semibold">尚無塗鴉圖層</p>
+                <p className="text-xs font-semibold">{t('sidebar.layers.emptyTitle')}</p>
                 <p className="mt-1 text-[11px] leading-relaxed opacity-65">
-                  按 <kbd className="rounded bg-slate-500/15 px-1 font-mono text-[10px]">Ctrl+Shift+D</kbd> 開始塗鴉，畫完按{' '}
-                  <kbd className="rounded bg-slate-500/15 px-1 font-mono text-[10px]">Esc</kbd> 即自動打包成可獨立移動、旋轉、顯隱與鎖定的圖層。
+                  {t('sidebar.layers.emptyDesc1')}
+                  <kbd className="rounded bg-slate-500/15 px-1 font-mono text-[10px]">Ctrl+Shift+D</kbd>
+                  {t('sidebar.layers.emptyDesc2')}
+                  <kbd className="rounded bg-slate-500/15 px-1 font-mono text-[10px]">Esc</kbd>
+                  {t('sidebar.layers.emptyDesc3')}
                 </p>
                 <button
                   type="button"
@@ -814,7 +819,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                   className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-white shadow-xs transition hover:bg-indigo-500"
                 >
                   <PenTool className="h-3.5 w-3.5" />
-                  <span>開始塗鴉</span>
+                  <span>{t('sidebar.layers.startDrawing')}</span>
                 </button>
               </div>
             ) : (
@@ -827,6 +832,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                   const previewColor = layer.strokes[0]?.color ?? '#EF4444';
                   const canMoveUp = revIdx > 0;
                   const canMoveDown = revIdx < reversedInkLayers.length - 1;
+                  const fallbackLayerName = getLegacyInkLayerName(locale);
 
                   return (
                     <div
@@ -878,12 +884,12 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             onDoubleClick={(e) => {
                               e.stopPropagation();
                               setEditingLayerId(layer.id);
-                              setLayerNameDraft(layer.name || '塗鴉圖層');
+                              setLayerNameDraft(layer.name || fallbackLayerName);
                             }}
-                            title="點擊定位畫布 · 雙擊重新命名"
+                            title={t('sidebar.layers.itemTitle')}
                             className="min-w-0 flex-1 truncate font-semibold"
                           >
-                            {layer.name || '塗鴉圖層'}
+                            {layer.name || fallbackLayerName}
                           </span>
                         )}
 
@@ -897,7 +903,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'
                           }`}
                         >
-                          {layer.strokes.length} 筆
+                          {t('sidebar.layers.strokeCount', { count: layer.strokes.length })}
                         </span>
                       </div>
 
@@ -911,7 +917,11 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             type="button"
                             data-layer-toggle-vis={layer.id}
                             onClick={() => toggleInkLayerVisibility(layer.id)}
-                            title={isHidden ? '顯示此圖層' : '隱藏此圖層'}
+                            title={
+                              isHidden
+                                ? t('sidebar.layers.showTitle')
+                                : t('sidebar.layers.hideTitle')
+                            }
                             className={`rounded-md p-1 transition ${
                               isHidden
                                 ? 'bg-slate-500/20 text-slate-400'
@@ -925,7 +935,11 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             type="button"
                             data-layer-toggle-lock={layer.id}
                             onClick={() => toggleInkLayerLock(layer.id)}
-                            title={isLocked ? '解除鎖定' : '鎖定圖層（點擊將穿透至下方節點）'}
+                            title={
+                              isLocked
+                                ? t('sidebar.layers.unlockTitle')
+                                : t('sidebar.layers.lockTitle')
+                            }
                             className={`rounded-md p-1 transition ${
                               isLocked
                                 ? 'bg-amber-500/20 text-amber-500'
@@ -940,7 +954,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             data-layer-move-up={layer.id}
                             disabled={!canMoveUp}
                             onClick={() => reorderInkLayer(layer.id, 'up')}
-                            title="上移一層（顯示於更上方）"
+                            title={t('sidebar.layers.moveUpTitle')}
                             className="rounded-md p-1 opacity-70 transition hover:bg-slate-500/15 hover:opacity-100 disabled:pointer-events-none disabled:opacity-25"
                           >
                             <ArrowUp className="h-3.5 w-3.5" />
@@ -951,7 +965,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             data-layer-move-down={layer.id}
                             disabled={!canMoveDown}
                             onClick={() => reorderInkLayer(layer.id, 'down')}
-                            title="下移一層"
+                            title={t('sidebar.layers.moveDownTitle')}
                             className="rounded-md p-1 opacity-70 transition hover:bg-slate-500/15 hover:opacity-100 disabled:pointer-events-none disabled:opacity-25"
                           >
                             <ArrowDown className="h-3.5 w-3.5" />
@@ -964,9 +978,9 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             data-layer-rename-btn={layer.id}
                             onClick={() => {
                               setEditingLayerId(layer.id);
-                              setLayerNameDraft(layer.name || '塗鴉圖層');
+                              setLayerNameDraft(layer.name || fallbackLayerName);
                             }}
-                            title="重新命名圖層"
+                            title={t('sidebar.layers.renameTitle')}
                             className="rounded-md p-1 opacity-70 transition hover:bg-slate-500/15 hover:opacity-100"
                           >
                             <Pencil className="h-3.5 w-3.5" />
@@ -977,7 +991,11 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             data-layer-edit={layer.id}
                             disabled={isLocked}
                             onClick={() => requestEditInkLayer(layer.id)}
-                            title={isLocked ? '請先解鎖後再補畫' : '進入塗鴉模式補畫或擦除此圖層'}
+                            title={
+                              isLocked
+                                ? t('sidebar.layers.editLockedTitle')
+                                : t('sidebar.layers.editTitle')
+                            }
                             className="rounded-md p-1 text-indigo-500 opacity-85 transition hover:bg-indigo-500/15 hover:opacity-100 disabled:pointer-events-none disabled:opacity-25"
                           >
                             <PenTool className="h-3.5 w-3.5" />
@@ -987,7 +1005,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             type="button"
                             data-layer-dup={layer.id}
                             onClick={() => duplicateInkLayer(layer.id)}
-                            title="複製圖層"
+                            title={t('sidebar.layers.duplicateTitle')}
                             className="rounded-md p-1 opacity-70 transition hover:bg-slate-500/15 hover:opacity-100"
                           >
                             <Copy className="h-3.5 w-3.5" />
@@ -997,7 +1015,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             type="button"
                             data-layer-del={layer.id}
                             onClick={() => removeInkLayer(layer.id)}
-                            title="刪除圖層（可 Ctrl+Z 復原）"
+                            title={t('sidebar.layers.deleteTitle')}
                             className="rounded-md p-1 text-rose-500 opacity-75 transition hover:bg-rose-500/15 hover:opacity-100"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1026,12 +1044,12 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                 className="flex items-center gap-1 rounded-lg bg-indigo-500/15 px-2 py-1 text-[10.5px] font-semibold text-indigo-500 transition hover:bg-indigo-500/25"
               >
                 <Sparkles className="h-3 w-3" />
-                <span>交給 AI 整理新檔</span>
+                <span>{t('sidebar.layers.aiOrganize')}</span>
               </button>
             ) : (
-              <span className="opacity-60">點擊定位 · 雙擊改名</span>
+              <span className="opacity-60">{t('sidebar.layers.footerTip')}</span>
             )}
-            <span className="opacity-55">支援群組預留</span>
+            <span className="opacity-55">{t('sidebar.layers.groupReady')}</span>
           </div>
         </>
       )}
@@ -1052,7 +1070,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                 data-tags-search-input
                 value={tagSearchQuery}
                 onChange={(e) => setTagSearchQuery(e.target.value)}
-                placeholder="搜尋標籤名稱…"
+                placeholder={t('sidebar.tags.searchPlaceholder')}
                 className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:opacity-55"
               />
               {tagSearchQuery && (
@@ -1068,7 +1086,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
 
             <div className="flex items-center justify-between text-[10.5px]">
               <span className="opacity-65">
-                全檔共 <strong className="font-mono">{workbookLabelStats.length}</strong> 種標籤
+                {t('sidebar.tags.totalCount', { count: workbookLabelStats.length })}
               </span>
               {search.tagFilter && (
                 <button
@@ -1077,7 +1095,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                   onClick={() => setTagFilter(null)}
                   className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-500 transition hover:bg-amber-500/25"
                 >
-                  <span>篩選中 #{search.tagFilter}</span>
+                  <span>{t('sidebar.tags.filteringBadge', { tag: search.tagFilter })}</span>
                   <X className="h-2.5 w-2.5" />
                 </button>
               )}
@@ -1092,16 +1110,18 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                 }`}
               >
                 <Tag className="mx-auto mb-2 h-6 w-6 text-indigo-500 opacity-75" />
-                <p className="text-xs font-semibold">尚無任何標籤</p>
+                <p className="text-xs font-semibold">{t('sidebar.tags.emptyTitle')}</p>
                 <p className="mt-1 text-[11px] leading-relaxed opacity-65">
-                  在右側檢查器替節點加上標籤後，即可在此統一篩選、全檔同步更名（如將拼錯的{' '}
-                  <code className="rounded bg-slate-500/15 px-1">#fee</code> 一次修正為{' '}
-                  <code className="rounded bg-slate-500/15 px-1">#free</code>）或合併去重。
+                  {t('sidebar.tags.emptyDesc1')}
+                  <code className="rounded bg-slate-500/15 px-1">#fee</code>
+                  {t('sidebar.tags.emptyDesc2')}
+                  <code className="rounded bg-slate-500/15 px-1">#free</code>
+                  {t('sidebar.tags.emptyDesc3')}
                 </p>
               </div>
             ) : filteredLabelStats.length === 0 ? (
               <div className="px-3 py-6 text-center text-xs opacity-55">
-                找不到包含「{tagSearchQuery}」的標籤
+                {t('sidebar.tags.noMatches', { query: tagSearchQuery })}
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -1159,7 +1179,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             <button
                               type="submit"
                               data-tag-rename-confirm
-                              title="確認全檔同步更名"
+                              title={t('sidebar.tags.confirmRenameTitle')}
                               className="rounded-md bg-indigo-600 p-1 text-white transition hover:bg-indigo-500"
                             >
                               <Check className="h-3.5 w-3.5" />
@@ -1171,7 +1191,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                                 setRenamingTag(null);
                                 setRenameTagDraft('');
                               }}
-                              title="取消 (Esc)"
+                              title={t('sidebar.tags.cancelTitle')}
                               className="rounded-md p-1 opacity-70 transition hover:bg-slate-500/15 hover:opacity-100"
                             >
                               <X className="h-3.5 w-3.5" />
@@ -1183,8 +1203,11 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             }`}
                           >
                             {willMerge
-                              ? `⚠ #${normalizedDraft} 已存在，確認後將自動合併去重（影響 ${stat.totalCount} 個節點）`
-                              : `將同步更新全檔 ${stat.totalCount} 個節點（可 Ctrl+Z 復原）`}
+                              ? t('sidebar.tags.mergeWarning', {
+                                  label: normalizedDraft,
+                                  count: stat.totalCount,
+                                })
+                              : t('sidebar.tags.renameHint', { count: stat.totalCount })}
                           </p>
                         </form>
                       ) : (
@@ -1200,7 +1223,10 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                                 jumpToMatch(stat.sampleSheetId, stat.sampleTopicId);
                               }
                             }}
-                            title={`點擊篩選並跳轉（全檔 ${stat.totalCount} 個節點，本畫布 ${stat.activeSheetCount} 個）`}
+                            title={t('sidebar.tags.filterBtnTitle', {
+                              total: stat.totalCount,
+                              sheet: stat.activeSheetCount,
+                            })}
                             className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                           >
                             <span
@@ -1231,7 +1257,10 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                               setRenamingTag(stat.label);
                               setRenameTagDraft(stat.label);
                             }}
-                            title={`全檔同步更名或合併 #${stat.label}（影響 ${stat.totalCount} 個節點）`}
+                            title={t('sidebar.tags.renameBtnTitle', {
+                              label: stat.label,
+                              count: stat.totalCount,
+                            })}
                             className="shrink-0 rounded-md p-1 opacity-70 transition hover:bg-indigo-500/15 hover:text-indigo-500 hover:opacity-100"
                           >
                             <Pencil className="h-3.5 w-3.5" />
@@ -1241,7 +1270,10 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             type="button"
                             data-tag-delete-btn={stat.label}
                             onClick={() => deleteLabelAcrossWorkbook(stat.label)}
-                            title={`從全檔 ${stat.totalCount} 個節點移除 #${stat.label}（可 Ctrl+Z 復原）`}
+                            title={t('sidebar.tags.deleteBtnTitle', {
+                              label: stat.label,
+                              count: stat.totalCount,
+                            })}
                             className="shrink-0 rounded-md p-1 text-rose-500 opacity-70 transition hover:bg-rose-500/15 hover:opacity-100"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1256,8 +1288,8 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
           </div>
 
           <div className="flex shrink-0 items-center justify-between border-t border-slate-500/15 px-2.5 py-1.5 text-[10px] opacity-60">
-            <span>全檔同步更名 · 合併去重</span>
-            <span>Ctrl+Z 可復原</span>
+            <span>{t('sidebar.tags.footerLeft')}</span>
+            <span>{t('sidebar.tags.footerRight')}</span>
           </div>
         </>
       )}
@@ -1267,7 +1299,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
         role="separator"
         aria-orientation="vertical"
         onMouseDown={handleResizeMouseDown}
-        title="左右拖曳調整綱要側邊欄寬度"
+        title={t('sidebar.resizeTitle')}
         className={`absolute -right-1 top-0 z-20 h-full w-2 cursor-col-resize transition ${
           resizing ? 'bg-indigo-500/60' : 'hover:bg-indigo-500/35'
         }`}

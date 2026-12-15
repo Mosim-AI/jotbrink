@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import {
   buildInkLayerSvgTransform,
   buildSmoothStrokeSvgPath,
@@ -307,7 +308,7 @@ export function generateSvgString(
         );
 
         if (topic.link.mediaType === 'video' && thumbSize !== 'xs') {
-          const badgeText = topic.link.duration ? `▶ ${topic.link.duration}` : '▶ 影片';
+          const badgeText = topic.link.duration ? `▶ ${topic.link.duration}` : t('io.svgVideoBadge');
           const bw = Math.max(44, badgeText.length * 7.5 + 12);
           const bx = imgX + imgW - bw - 6;
           const by = imgY + imgH - 22;
@@ -371,7 +372,7 @@ export function generateSvgString(
       const fontSize = isRoot ? 15.5 : isMain ? 13.5 : 12.5;
       const fontWeight = isRoot ? 700 : isMain ? 600 : 500;
       const maxChars = Math.max(12, Math.floor((node.width - 24) / (fontSize * 0.56)));
-      const lines = wrapTextLines(topic.title || '圖片節點', maxChars, 2);
+      const lines = wrapTextLines(topic.title || t('topic.imageNode'), maxChars, 2);
       const textStartY = imgY + imgH + 17;
       lines.forEach((line, idx) => {
         parts.push(
@@ -393,7 +394,7 @@ export function generateSvgString(
                 : 400;
       const fontStyleAttr = topic.style?.italic ? ' font-style="italic"' : '';
       const maxChars = Math.max(12, Math.floor((node.width - 28) / (fontSize * 0.56)));
-      const lines = wrapTextLines(topic.title || '空白主題', maxChars, 4);
+      const lines = wrapTextLines(topic.title || t('topic.blank'), maxChars, 4);
       const lineHeight = fontSize * 1.4;
       const startY = node.y + node.height / 2 - ((lines.length - 1) * lineHeight) / 2 + fontSize * 0.35;
       lines.forEach((line, idx) => {

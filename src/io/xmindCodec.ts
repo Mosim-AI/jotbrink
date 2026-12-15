@@ -12,6 +12,7 @@ import type {
   TopicNode,
   Workbook,
 } from '../core/types';
+import { t } from '../i18n/messages';
 
 interface XMindTopicJson {
   id: string;
@@ -406,7 +407,7 @@ function importLegacyContentXml(xml: string, fallbackName: string): Workbook {
         inTitle = false;
         const currId = topicStack[topicStack.length - 1];
         if (currId && topics[currId] && !topics[currId].title) {
-          topics[currId].title = decodeXmlEntities(titleBuf.trim()) || '未命名主題';
+          topics[currId].title = decodeXmlEntities(titleBuf.trim()) || t('topic.untitled');
         }
       }
     }
@@ -428,7 +429,7 @@ function importLegacyContentXml(xml: string, fallbackName: string): Workbook {
     sheets: [
       {
         id: sheetId,
-        title: '匯入畫布',
+        title: t('sheet.imported'),
         rootTopicId: rootId,
         topics,
         floatingTopics: [],
@@ -447,8 +448,9 @@ function importLegacyContentXml(xml: string, fallbackName: string): Workbook {
  */
 export async function importXmindArchive(
   data: ArrayBuffer | Uint8Array,
-  fallbackName = '匯入的 XMind'
+  fallbackName?: string
 ): Promise<Workbook> {
+  const resolvedFallback = fallbackName ?? t('workbook.importedXmind');
   const zip = await JSZip.loadAsync(data);
 
   // Load any embedded resource images into Data URLs
@@ -475,15 +477,15 @@ export async function importXmindArchive(
     const legacyXmlFile = zip.file('content.xml');
     if (legacyXmlFile) {
       const xml = await legacyXmlFile.async('string');
-      return importLegacyContentXml(xml, fallbackName);
+      return importLegacyContentXml(xml, resolvedFallback);
     }
-    throw new Error('找不到有效的 XMind 內容（缺少 content.json 或 content.xml）');
+    throw new Error(t('io.xmindInvalidContent'));
   }
 
   const rawJson = await contentJsonFile.async('string');
   const rawSheets = JSON.parse(rawJson) as XMindSheetJson[];
   if (!Array.isArray(rawSheets) || rawSheets.length === 0) {
-    throw new Error('XMind 檔案內沒有任何畫布資料');
+    throw new Error(t('io.xmindNoSheets'));
   }
 
   const now = Date.now();
@@ -571,7 +573,7 @@ export async function importXmindArchive(
       // Import summaries referencing children range
       const summaryTopicMap = new Map<string, string>();
       for (const st of xTopic.children?.summary ?? []) {
-        if (st.id) summaryTopicMap.set(st.id, st.title ?? '概要');
+        if (st.id) summaryTopicMap.set(st.id, st.title ?? t('annotation.summary'));
       }
       for (const s of xTopic.summaries ?? []) {
         const parsedRange = parseXmindRange(s.range);
@@ -580,7 +582,7 @@ export async function importXmindArchive(
             id: `sum_${nanoid(8)}`,
             parentTopicId: id,
             range: parsedRange,
-            title: (s.topicId ? summaryTopicMap.get(s.topicId) : undefined) ?? '概要',
+            title: (s.topicId ? summaryTopicMap.get(s.topicId) : undefined) ?? t('annotation.summary'),
           });
         }
       }
@@ -629,7 +631,7 @@ export async function importXmindArchive(
 
     return {
       id: createSheetId(),
-      title: xSheet.title || `畫布 ${sheetIdx + 1}`,
+      title: xSheet.title || t('sheet.numbered', { index: sheetIdx + 1 }),
       rootTopicId,
       topics,
       floatingTopics,
@@ -644,7 +646,7 @@ export async function importXmindArchive(
   const firstRootTitle = convertedSheets[0].topics[convertedSheets[0].rootTopicId]?.title;
   return {
     id: createWorkbookId(),
-    name: fallbackName || firstRootTitle || '匯入的 XMind',
+    name: resolvedFallback || firstRootTitle || t('workbook.importedXmind'),
     schemaVersion: 1,
     createdAt: now,
     updatedAt: now,

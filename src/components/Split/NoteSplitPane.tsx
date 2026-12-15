@@ -34,6 +34,7 @@ import {
 import type { MindMapTheme } from '../../core/themes';
 import { markdownToTipTapHtml, tiptapJsonToMarkdown } from '../../core/tiptapMarkdown';
 import { getActiveSheet } from '../../core/treeOps';
+import { useI18n } from '../../i18n';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
 interface NoteSplitPaneProps {
@@ -51,6 +52,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
   onActivate,
   onClose,
 }) => {
+  const { t } = useI18n();
   const workbook = useWorkbookStore((s) => s.workbook);
   const openWorkbooks = useWorkbookStore((s) => s.openWorkbooks);
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
@@ -115,6 +117,10 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
     md: noteText,
   });
 
+  const visualPlaceholder = t('split.note.visualPlaceholder');
+  const visualPlaceholderRef = useRef(visualPlaceholder);
+  visualPlaceholderRef.current = visualPlaceholder;
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -134,7 +140,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
         table: { resizable: false },
       }),
       Placeholder.configure({
-        placeholder: '直接在此像 Notion / Word 一樣直觀輸入筆記，點上方工具列即可套用標題、待辦方塊、清單或表格（底層自動存為標準 Markdown）…',
+        placeholder: () => visualPlaceholderRef.current,
       }),
     ],
     content: markdownToTipTapHtml(noteText),
@@ -150,6 +156,16 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
       updateNoteRef.current(targetRef.current, md);
     },
   });
+
+  // Refresh TipTap placeholder decoration when locale changes
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    try {
+      editor.view.dispatch(editor.state.tr);
+    } catch {
+      // Ignore if editor view is not mounted yet
+    }
+  }, [editor, visualPlaceholder]);
 
   // Sync external changes (switching topic, undo/redo, or editing raw Markdown in Split/Raw mode) into TipTap
   useEffect(() => {
@@ -170,11 +186,11 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
     const seen = new Set<string>();
     while (cur && !seen.has(cur.id)) {
       seen.add(cur.id);
-      names.unshift(cur.title || '未命名主題');
+      names.unshift(cur.title || t('topic.untitled'));
       cur = cur.parentId ? resolved.sheet.topics[cur.parentId] : undefined;
     }
     return names.join(' › ');
-  }, [resolved]);
+  }, [resolved, t]);
 
   const handleRawMarkdownChange = (nextText: string) => {
     updateNoteOnTarget(resolved.target, nextText);
@@ -229,7 +245,9 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="truncate text-xs font-bold">
-                {resolved.topic?.title || '未命名主題'} — 獨立筆記
+                {t('split.note.headerTitle', {
+                  title: resolved.topic?.title || t('topic.untitled'),
+                })}
               </span>
               {resolved.isPinned && (
                 <span
@@ -237,7 +255,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
                     isDark ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-100 text-amber-800'
                   }`}
                 >
-                  已釘選
+                  {t('split.note.pinned')}
                 </span>
               )}
             </div>
@@ -257,8 +275,8 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
             }
             title={
               resolved.isPinned
-                ? '取消釘選（改回自動跟隨目前選取的節點）'
-                : '釘選此節點備註（在左側切換其他節點或檔案時固定顯示此篇筆記）'
+                ? t('split.note.unpinTitle')
+                : t('split.note.pinTitle')
             }
             className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
               resolved.isPinned
@@ -271,7 +289,9 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
             }`}
           >
             {resolved.isPinned ? <Pin className="h-3 w-3" /> : <PinOff className="h-3 w-3" />}
-            <span>{resolved.isPinned ? '已釘選' : '跟隨節點'}</span>
+            <span>
+              {resolved.isPinned ? t('split.note.pinned') : t('split.note.following')}
+            </span>
           </button>
 
           {/* Visual / Split / Raw Markdown Switcher */}
@@ -284,20 +304,20 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
               [
                 {
                   id: 'visual',
-                  label: '直觀編輯',
-                  title: '所見即所得編輯（免記 Markdown 語法，點下去就能直接改）',
+                  label: t('split.note.mode.visual'),
+                  title: t('split.note.mode.visualTitle'),
                   icon: <Sparkles className="h-3 w-3" />,
                 },
                 {
                   id: 'split',
-                  label: '對照',
-                  title: '上方直觀編輯 ＋ 下方純 Markdown 原始碼雙向即時同步',
+                  label: t('split.note.mode.split'),
+                  title: t('split.note.mode.splitTitle'),
                   icon: <Columns2 className="h-3 w-3" />,
                 },
                 {
                   id: 'markdown',
-                  label: 'MD 原始碼',
-                  title: '純 Markdown 文字編輯器',
+                  label: t('split.note.mode.markdown'),
+                  title: t('split.note.mode.markdownTitle'),
                   icon: <FileCode className="h-3 w-3" />,
                 },
               ] as const
@@ -325,7 +345,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           <button
             type="button"
             onClick={onClose}
-            title="關閉右側筆記 Split 分頁"
+            title={t('split.note.closeTitle')}
             className="rounded-lg p-1 opacity-65 transition hover:bg-slate-500/15 hover:opacity-100"
           >
             <X className="h-4 w-4" />
@@ -338,7 +358,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
         <div className={`relative flex flex-wrap items-center gap-0.5 border-b px-3 py-1.5 ${subBarCls}`}>
           <button
             type="button"
-            title="大標題 H1"
+            title={t('split.note.toolbar.h1')}
             onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
             className={toolbarBtnCls(editor.isActive('heading', { level: 1 }))}
           >
@@ -347,7 +367,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           <button
             type="button"
             data-wysiwyg-btn="h2"
-            title="小節標題 H2"
+            title={t('split.note.toolbar.h2')}
             onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
             className={toolbarBtnCls(editor.isActive('heading', { level: 2 }))}
           >
@@ -355,7 +375,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           </button>
           <button
             type="button"
-            title="次標題 H3"
+            title={t('split.note.toolbar.h3')}
             onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
             className={toolbarBtnCls(editor.isActive('heading', { level: 3 }))}
           >
@@ -367,7 +387,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           <button
             type="button"
             data-wysiwyg-btn="bold"
-            title="粗體 (Ctrl+B)"
+            title={t('split.note.toolbar.bold')}
             onClick={() => editor.chain().focus().toggleBold().run()}
             className={toolbarBtnCls(editor.isActive('bold'))}
           >
@@ -375,7 +395,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           </button>
           <button
             type="button"
-            title="斜體 (Ctrl+I)"
+            title={t('split.note.toolbar.italic')}
             onClick={() => editor.chain().focus().toggleItalic().run()}
             className={toolbarBtnCls(editor.isActive('italic'))}
           >
@@ -383,7 +403,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           </button>
           <button
             type="button"
-            title="刪除線"
+            title={t('split.note.toolbar.strike')}
             onClick={() => editor.chain().focus().toggleStrike().run()}
             className={toolbarBtnCls(editor.isActive('strike'))}
           >
@@ -391,7 +411,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           </button>
           <button
             type="button"
-            title="行內程式碼"
+            title={t('split.note.toolbar.code')}
             onClick={() => editor.chain().focus().toggleCode().run()}
             className={toolbarBtnCls(editor.isActive('code'))}
           >
@@ -402,7 +422,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
 
           <button
             type="button"
-            title="圓點清單"
+            title={t('split.note.toolbar.bulletList')}
             onClick={() => editor.chain().focus().toggleBulletList().run()}
             className={toolbarBtnCls(editor.isActive('bulletList'))}
           >
@@ -410,7 +430,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           </button>
           <button
             type="button"
-            title="編號清單"
+            title={t('split.note.toolbar.orderedList')}
             onClick={() => editor.chain().focus().toggleOrderedList().run()}
             className={toolbarBtnCls(editor.isActive('orderedList'))}
           >
@@ -419,7 +439,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           <button
             type="button"
             data-wysiwyg-btn="taskList"
-            title="可勾選待辦清單"
+            title={t('split.note.toolbar.taskList')}
             onClick={() => editor.chain().focus().toggleTaskList().run()}
             className={toolbarBtnCls(editor.isActive('taskList'))}
           >
@@ -430,7 +450,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
 
           <button
             type="button"
-            title="引用區塊"
+            title={t('split.note.toolbar.blockquote')}
             onClick={() => editor.chain().focus().toggleBlockquote().run()}
             className={toolbarBtnCls(editor.isActive('blockquote'))}
           >
@@ -438,7 +458,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           </button>
           <button
             type="button"
-            title="程式碼區塊"
+            title={t('split.note.toolbar.codeBlock')}
             onClick={() => editor.chain().focus().toggleCodeBlock().run()}
             className={toolbarBtnCls(editor.isActive('codeBlock'))}
           >
@@ -446,7 +466,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           </button>
           <button
             type="button"
-            title="插入 3×3 表格"
+            title={t('split.note.toolbar.table')}
             onClick={() =>
               editor
                 .chain()
@@ -460,7 +480,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           </button>
           <button
             type="button"
-            title="插入或移除超連結"
+            title={t('split.note.toolbar.link')}
             onClick={() => {
               const currentHref = String(editor.getAttributes('link').href ?? '');
               setLinkUrlInput(currentHref);
@@ -472,7 +492,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           </button>
           <button
             type="button"
-            title="分隔線"
+            title={t('split.note.toolbar.hr')}
             onClick={() => editor.chain().focus().setHorizontalRule().run()}
             className={toolbarBtnCls(false)}
           >
@@ -483,7 +503,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
 
           <button
             type="button"
-            title="復原筆記編輯"
+            title={t('split.note.toolbar.undo')}
             onClick={() => editor.chain().focus().undo().run()}
             disabled={!editor.can().undo()}
             className={`${toolbarBtnCls(false)} disabled:opacity-30`}
@@ -492,7 +512,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           </button>
           <button
             type="button"
-            title="重做筆記編輯"
+            title={t('split.note.toolbar.redo')}
             onClick={() => editor.chain().focus().redo().run()}
             disabled={!editor.can().redo()}
             className={`${toolbarBtnCls(false)} disabled:opacity-30`}
@@ -512,7 +532,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
                 autoFocus
                 value={linkUrlInput}
                 onChange={(e) => setLinkUrlInput(e.target.value)}
-                placeholder="https://example.com（留空則移除連結）"
+                placeholder={t('split.note.linkPlaceholder')}
                 className={`w-60 rounded-lg border px-2 py-1 text-xs outline-none focus:border-indigo-500 ${
                   isDark
                     ? 'border-slate-700 bg-slate-950 text-slate-100'
@@ -523,14 +543,14 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
                 type="submit"
                 className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-500"
               >
-                套用
+                {t('common.apply')}
               </button>
               <button
                 type="button"
                 onClick={() => setLinkPopoverOpen(false)}
                 className="rounded-lg px-1.5 py-1 text-xs opacity-65 hover:opacity-100"
               >
-                取消
+                {t('common.cancel')}
               </button>
             </form>
           )}
@@ -550,7 +570,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
             data-note-split-editor
             value={noteText}
             onChange={(e) => handleRawMarkdownChange(e.target.value)}
-            placeholder={'純 Markdown 編輯模式…\n\n## 重點整理\n- [ ] 待辦項目\n- 支援 **粗體**、`程式碼`、> 引用與表格'}
+            placeholder={t('split.note.rawPlaceholder')}
             className={`h-full w-full resize-none bg-transparent p-4 font-mono text-[13px] leading-relaxed outline-none ${
               isDark ? 'placeholder:text-slate-500' : 'placeholder:text-slate-400'
             }`}
@@ -561,7 +581,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
           <div className="flex h-full flex-col divide-y divide-slate-400/20">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <div className={`px-3.5 py-1 text-[10px] font-bold opacity-60 ${subBarCls}`}>
-                直觀視覺編輯（直接打字、勾選待辦，即時同步下方 Markdown）
+                {t('split.note.splitVisualHeader')}
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto">
                 <EditorContent editor={editor} className="h-full" />
@@ -569,13 +589,13 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
             </div>
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <div className={`px-3.5 py-1 text-[10px] font-bold opacity-60 ${subBarCls}`}>
-                標準 Markdown 原始碼（雙向同步，支援直接貼上 AI 生成的 MD）
+                {t('split.note.splitMarkdownHeader')}
               </div>
               <textarea
                 data-note-split-editor
                 value={noteText}
                 onChange={(e) => handleRawMarkdownChange(e.target.value)}
-                placeholder={'在此貼上或微調 Markdown 原始碼，上方視覺編輯器會同步更新…'}
+                placeholder={t('split.note.splitMarkdownPlaceholder')}
                 className={`min-h-0 flex-1 w-full resize-none bg-transparent p-3.5 font-mono text-[12.5px] leading-relaxed outline-none ${
                   isDark ? 'placeholder:text-slate-500' : 'placeholder:text-slate-400'
                 }`}
@@ -589,9 +609,9 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
       <div
         className={`flex items-center justify-between border-t px-3.5 py-1.5 text-[10px] opacity-65 ${subBarCls}`}
       >
-        <span>所見即所得編輯 · 底層自動存為標準 Markdown（與 AI Agent／匯出 100% 相容）</span>
+        <span>{t('split.note.footerTip')}</span>
         <span className="font-mono">
-          {charCount} 字 · {lineCount} 行
+          {t('split.note.stats', { chars: charCount, lines: lineCount })}
         </span>
       </div>
     </section>

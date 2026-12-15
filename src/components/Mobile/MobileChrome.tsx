@@ -18,6 +18,7 @@ import { compressImageFileToAttachment } from '../../core/imageUtils';
 import { usePwaStore } from '../../core/pwaSupport';
 import type { MindMapTheme } from '../../core/themes';
 import { getActiveSheet } from '../../core/treeOps';
+import { useI18n } from '../../i18n';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
 export type MobileDisplayMode = 'mobile-outliner' | 'mobile-canvas';
@@ -41,6 +42,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
   onOpenCollab,
   onOpenSettings,
 }) => {
+  const { t } = useI18n();
   const workbook = useWorkbookStore((s) => s.workbook);
   const showToast = useWorkbookStore((s) => s.showToast);
   const isOnline = usePwaStore((s) => s.isOnline);
@@ -65,7 +67,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
           type="button"
           data-mobile-open-files
           onClick={onOpenFiles}
-          aria-label="檔案清單"
+          aria-label={t('mobile.topBar.filesAria')}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs active:bg-indigo-500"
         >
           <FolderOpen className="h-4 w-4" />
@@ -76,10 +78,14 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             {!isOnline ? (
               <span className="inline-flex items-center gap-0.5 font-semibold text-amber-500">
                 <WifiOff className="h-2.5 w-2.5" />
-                離線快取中
+                {t('mobile.topBar.offlineCached')}
               </span>
             ) : (
-              <span>{Object.keys(getActiveSheet(workbook).topics).length} 個主題</span>
+              <span>
+                {t('mobile.topBar.topicCount', {
+                  count: Object.keys(getActiveSheet(workbook).topics).length,
+                })}
+              </span>
             )}
           </div>
         </div>
@@ -104,7 +110,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
           }`}
         >
           <ListTree className="h-3.5 w-3.5" />
-          <span>大綱</span>
+          <span>{t('mobile.topBar.outliner')}</span>
         </button>
         <button
           type="button"
@@ -119,7 +125,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
           }`}
         >
           <Network className="h-3.5 w-3.5" />
-          <span>畫布</span>
+          <span>{t('mobile.topBar.canvas')}</span>
         </button>
       </div>
 
@@ -131,11 +137,11 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             data-mobile-install-pwa
             onClick={() =>
               void promptInstall().then((res) => {
-                if (res === 'accepted') showToast('✅ 正在將 Jotbrink 安裝至主畫面！');
+                if (res === 'accepted') showToast(t('mobile.topBar.pwaInstallToast'));
               })
             }
-            aria-label="安裝 Jotbrink App"
-            title="安裝至手機主畫面 (PWA)"
+            aria-label={t('mobile.topBar.installAria')}
+            title={t('mobile.topBar.installTitle')}
             className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500"
           >
             <Download className="h-4 w-4" />
@@ -145,7 +151,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
           type="button"
           data-mobile-open-agent
           onClick={onOpenAgent}
-          aria-label="AI 助手"
+          aria-label={t('mobile.topBar.agentAria')}
           className="flex h-8 w-8 items-center justify-center rounded-xl opacity-80 active:bg-slate-500/15"
         >
           <Bot className="h-4 w-4 text-indigo-500" />
@@ -154,7 +160,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
           type="button"
           data-mobile-open-collab
           onClick={onOpenCollab}
-          aria-label="協作與分享"
+          aria-label={t('mobile.topBar.collabAria')}
           className="flex h-8 w-8 items-center justify-center rounded-xl opacity-80 active:bg-slate-500/15"
         >
           <Users className="h-4 w-4" />
@@ -163,7 +169,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
           type="button"
           data-mobile-open-settings
           onClick={onOpenSettings}
-          aria-label="設定"
+          aria-label={t('common.settings')}
           className="flex h-8 w-8 items-center justify-center rounded-xl opacity-80 active:bg-slate-500/15"
         >
           <Settings className="h-4 w-4" />
@@ -192,6 +198,7 @@ export const MobileThumbBar: React.FC<MobileThumbBarProps> = ({
   onOpenInsertLink,
   onOpenTopicSheet,
 }) => {
+  const { t } = useI18n();
   const workbook = useWorkbookStore((s) => s.workbook);
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
   const pasteImageAttachment = useWorkbookStore((s) => s.pasteImageAttachment);
@@ -211,7 +218,7 @@ export const MobileThumbBar: React.FC<MobileThumbBarProps> = ({
       const att = await compressImageFileToAttachment(file);
       pasteImageAttachment(att, targetId);
     } catch {
-      showToast('照片處理失敗，請再試一次');
+      showToast(t('mobile.thumb.photoFailedToast'));
     }
   };
 
@@ -241,7 +248,7 @@ export const MobileThumbBar: React.FC<MobileThumbBarProps> = ({
         className="flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl bg-indigo-600/12 text-[10.5px] font-semibold text-indigo-600 active:bg-indigo-600/25 dark:bg-indigo-500/20 dark:text-indigo-300"
       >
         <Plus className="h-4 w-4" />
-        <span>＋子主題</span>
+        <span>{t('mobile.thumb.addChild')}</span>
       </button>
 
       <button
@@ -252,7 +259,7 @@ export const MobileThumbBar: React.FC<MobileThumbBarProps> = ({
         className="flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10.5px] font-semibold active:bg-slate-500/15 disabled:opacity-35"
       >
         <GitBranchPlus className="h-4 w-4 text-sky-500" />
-        <span>＋同層</span>
+        <span>{t('mobile.thumb.addSibling')}</span>
       </button>
 
       <button
@@ -262,7 +269,7 @@ export const MobileThumbBar: React.FC<MobileThumbBarProps> = ({
         className="flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10.5px] font-semibold active:bg-slate-500/15"
       >
         <Link2 className="h-4 w-4 text-emerald-500" />
-        <span>貼連結</span>
+        <span>{t('mobile.thumb.link')}</span>
       </button>
 
       <button
@@ -272,7 +279,7 @@ export const MobileThumbBar: React.FC<MobileThumbBarProps> = ({
         className="flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10.5px] font-semibold active:bg-slate-500/15"
       >
         <Camera className="h-4 w-4 text-violet-500" />
-        <span>拍照貼圖</span>
+        <span>{t('mobile.thumb.photo')}</span>
       </button>
 
       <button
@@ -282,7 +289,7 @@ export const MobileThumbBar: React.FC<MobileThumbBarProps> = ({
         className="flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10.5px] font-semibold active:bg-slate-500/15"
       >
         <MoreHorizontal className="h-4 w-4" />
-        <span>操作</span>
+        <span>{t('mobile.thumb.more')}</span>
       </button>
     </nav>
   );

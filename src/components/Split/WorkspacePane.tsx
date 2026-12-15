@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { getActiveSheet } from '../../core/treeOps';
 import type { StructureType, Workbook } from '../../core/types';
+import { useI18n } from '../../i18n';
 import { useResolvedTheme } from '../../store/useTheme';
 import {
   useWorkbookStore,
@@ -37,9 +38,9 @@ interface WorkspacePaneProps {
 }
 
 /**
- * 統一的工作區面板元件（左右兩格皆直接掛載同一套正式 Canvas / TreeTable / Outliner）：
- * - 切換左右焦點時元件絕不卸載重掛、鏡頭座標完全保留（0px 偏移）
- * - 雙檔並排與同檔雙視角皆 100% 呈現完整標記、圖示、標籤、外框／概要／關聯線與縮圖卡片
+ * Unified workspace pane component (both left and right panes mount the same Canvas / TreeTable / Outliner):
+ * - Switching active pane focus never unmounts components and preserves camera coordinates (0px drift)
+ * - Dual-workbook and dual-view modes render full markers, badges, tags, boundaries/summaries/links, and cards
  */
 export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
   pane,
@@ -51,6 +52,7 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
   onActivate,
   onCloseSplit,
 }) => {
+  const { t } = useI18n();
   const localCanvasRef = useRef<MindMapCanvasHandle>(null);
 
   const storeViewMode = useWorkbookStore((s) => s.viewMode);
@@ -92,25 +94,25 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
         onMouseDown={() => onActivate()}
         className="flex h-full w-full flex-col items-center justify-center bg-slate-50 p-6 text-center text-slate-700"
       >
-        <div className="mb-2 text-sm font-bold">尚未選擇第二份並排檔案</div>
+        <div className="mb-2 text-sm font-bold">{t('split.workspace.emptyTitle')}</div>
         <p className="mb-4 max-w-xs text-xs opacity-65">
-          目前磁碟中只有 1 份檔案，您可以直接建立新檔案在此並排檢視，或改用「同檔雙視角／MD 備註」。
+          {t('split.workspace.emptyDesc')}
         </p>
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => void createNewWorkbook('並排心智圖')}
+            onClick={() => void createNewWorkbook(t('split.workspace.defaultNewName'))}
             className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
           >
             <FilePlus2 className="h-3.5 w-3.5" />
-            <span>建立第二份檔案</span>
+            <span>{t('split.workspace.createSecond')}</span>
           </button>
           <button
             type="button"
             onClick={onCloseSplit}
             className="rounded-xl border border-slate-400/30 px-3.5 py-2 text-xs font-semibold hover:bg-slate-500/10"
           >
-            關閉並排
+            {t('split.workspace.closeSplit')}
           </button>
         </div>
       </section>
@@ -181,11 +183,11 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
             >
               {pane === 'left'
                 ? isActivePane
-                  ? '左側面板 · 焦點中'
-                  : '左側面板（點擊切換焦點）'
+                  ? t('split.workspace.leftActive')
+                  : t('split.workspace.leftInactive')
                 : isActivePane
-                  ? '右側面板 · 焦點中'
-                  : '右側面板（點擊切換焦點）'}
+                  ? t('split.workspace.rightActive')
+                  : t('split.workspace.rightInactive')}
             </span>
             {pane === 'right' ? (
               <select
@@ -215,7 +217,7 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
               data-copy-from-active-pane={isActivePane ? 'true' : undefined}
               onMouseDown={(e) => e.stopPropagation()}
               onClick={() => void copySelectedBranchToOtherPane()}
-              title="將目前焦點面板選取的分支直接複製至對側檔案"
+              title={t('split.workspace.copyBranchTitle')}
               className={`flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold transition ${
                 isDark
                   ? 'bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30'
@@ -223,14 +225,18 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
               }`}
             >
               <ArrowLeftRight className="h-3 w-3" />
-              <span>{isActivePane ? '複製分支至對側' : '複製焦點分支至此'}</span>
+              <span>
+                {isActivePane
+                  ? t('split.workspace.copyToOther')
+                  : t('split.workspace.copyToHere')}
+              </span>
             </button>
             {pane === 'right' && (
               <button
                 type="button"
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={onCloseSplit}
-                title="關閉並排檢視"
+                title={t('split.workspace.closeSplitViewTitle')}
                 className="rounded-md p-1 opacity-65 hover:bg-slate-500/15 hover:opacity-100"
               >
                 <X className="h-3.5 w-3.5" />
@@ -245,7 +251,7 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
         <div className={`z-20 flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs ${headerCls}`}>
           <div className="flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            <span className="font-bold">同步第二視角</span>
+            <span className="font-bold">{t('split.workspace.syncViewTitle')}</span>
             <div
               className={`ml-1 flex items-center rounded-lg p-0.5 text-[11px] font-semibold ${
                 isDark ? 'bg-slate-800' : 'bg-slate-200/75'
@@ -253,11 +259,11 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
             >
               {(
                 [
-                  { id: 'mind-map', label: '心智圖', icon: <Network className="h-3 w-3" /> },
-                  { id: 'logic-right', label: '邏輯圖', icon: <GitBranch className="h-3 w-3" /> },
-                  { id: 'tree-chart', label: '樹狀圖', icon: <ListTree className="h-3 w-3" /> },
-                  { id: 'tree-table', label: '樹狀表格', icon: <Table2 className="h-3 w-3" /> },
-                  { id: 'outliner', label: '大綱', icon: <AlignLeft className="h-3 w-3" /> },
+                  { id: 'mind-map', label: t('structure.mind-map'), icon: <Network className="h-3 w-3" /> },
+                  { id: 'logic-right', label: t('split.workspace.view.logic'), icon: <GitBranch className="h-3 w-3" /> },
+                  { id: 'tree-chart', label: t('structure.tree-chart'), icon: <ListTree className="h-3 w-3" /> },
+                  { id: 'tree-table', label: t('structure.tree-table'), icon: <Table2 className="h-3 w-3" /> },
+                  { id: 'outliner', label: t('split.workspace.view.outliner'), icon: <AlignLeft className="h-3 w-3" /> },
                 ] as Array<{ id: SecondaryViewKind; label: string; icon: React.ReactNode }>
               ).map((opt) => (
                 <button
@@ -284,7 +290,7 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
             type="button"
             onMouseDown={(e) => e.stopPropagation()}
             onClick={onCloseSplit}
-            title="關閉並排檢視"
+            title={t('split.workspace.closeSplitViewTitle')}
             className="rounded-md p-1 opacity-65 hover:bg-slate-500/15 hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />

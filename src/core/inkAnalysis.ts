@@ -1,7 +1,10 @@
 import { nanoid } from 'nanoid';
+import { getActiveLocale, isChineseLocale, type ResolvedLocale } from '../i18n/core';
+import { t, type TranslationKey } from '../i18n/messages';
 import {
   computeInkLayerLocalBounds,
   computeInkLayerWorldBounds,
+  getLegacyInkLayerName,
   inkLayerLocalToWorld,
   resolveSheetInkLayers,
 } from './inkStrokes.ts';
@@ -145,7 +148,7 @@ export function analyzeSheetInkAnnotations(
 
   const toRef = (node: LayoutNode): TopicSpatialRef => ({
     id: node.id,
-    title: sheet.topics[node.id]?.title || '空白主題',
+    title: sheet.topics[node.id]?.title || t('topic.blank'),
   });
 
   const summaries: InkLayerSemanticSummary[] = [];
@@ -241,7 +244,7 @@ export function analyzeSheetInkAnnotations(
 
     summaries.push({
       layerId: layer.id,
-      name: layer.name || '塗鴉圖層',
+      name: layer.name || getLegacyInkLayerName(),
       visible: isVisible,
       locked: Boolean(layer.locked),
       strokeCount: layer.strokes.length,
@@ -271,55 +274,107 @@ export function analyzeSheetInkAnnotations(
   };
 }
 
-const TOOL_LABELS_ZH: Record<string, string> = {
-  pen: '畫筆',
-  line: '直線',
-  circle: '圓圈',
-  rect: '方格',
-  highlighter: '螢光筆',
+const INK_TOOL_KEYS: Record<string, TranslationKey> = {
+  pen: 'ink.tool.pen',
+  line: 'ink.tool.line',
+  circle: 'ink.tool.circle',
+  rect: 'ink.tool.rect',
+  highlighter: 'ink.tool.highlighter',
 };
 
 /**
- * 將塗鴉空間語意分析轉為清晰、可直接餵給 AI Agent 的繁體中文 Markdown 摘要。
+ * 將塗鴉空間語意分析轉為清晰、可直接餵給 AI Agent 的 Markdown 摘要。
  */
-export function formatInkAnalysisMarkdown(report: SheetInkAnalysisReport): string {
+export function formatInkAnalysisMarkdown(
+  report: SheetInkAnalysisReport,
+  locale: ResolvedLocale = getActiveLocale()
+): string {
   if (report.totalLayers === 0 || report.totalStrokes === 0) {
-    return '（目前畫布上沒有手繪塗鴉圖層）';
+    return t('ink.analysis.empty', undefined, locale);
   }
 
+  const sep = isChineseLocale(locale) ? '、' : ', ';
+  const formatTopic = (item: TopicSpatialRef) =>
+    locale === 'zh-TW'
+      ? `「${item.title}」(${item.id})`
+      : locale === 'zh-CN'
+        ? `“${item.title}”(${item.id})`
+        : `"${item.title}" (${item.id})`;
+
   const lines: string[] = [
-    `本畫布共有 **${report.totalLayers}** 個塗鴉圖層（顯示中 ${report.visibleLayers} 個，共 ${report.totalStrokes} 筆）：`,
+    t(
+      'ink.analysis.header',
+      {
+        totalLayers: report.totalLayers,
+        visibleLayers: report.visibleLayers,
+        totalStrokes: report.totalStrokes,
+      },
+      locale
+    ),
   ];
 
   for (const layer of report.layers) {
     if (!layer.visible) {
-      lines.push(`- 圖層「${layer.name}」（目前隱藏，${layer.strokeCount} 筆，整理時請略過）`);
+      lines.push(
+        t('ink.analysis.hiddenLayer', { name: layer.name, count: layer.strokeCount }, locale)
+      );
       continue;
     }
 
     const breakdownText = Object.entries(layer.strokeBreakdown)
-      .map(([k, count]) => `${TOOL_LABELS_ZH[k] ?? k}×${count}`)
-      .join('、');
+      .map(([k, count]) => {
+        const key = INK_TOOL_KEYS[k];
+        const label = key ? t(key, undefined, locale) : k;
+        return `${label}×${count}`;
+      })
+      .join(sep);
 
-    lines.push(`- **圖層「${layer.name}」**（${layer.strokeCount} 筆：${breakdownText}）`);
+    lines.push(
+      t(
+        'ink.analysis.layerHeading',
+        { name: layer.name, count: layer.strokeCount, breakdown: breakdownText },
+        locale
+      )
+    );
 
     for (const enc of layer.enclosures) {
       const shapeLabel =
-        enc.shape === 'circle' ? '圓圈' : enc.shape === 'rect' ? '方框' : '手繪圈選';
-      const topicNames = enc.topics.map((t) => `「${t.title}」(${t.id})`).join('、');
-      lines.push(`  - ${shapeLabel}（${enc.color}）圈選涵蓋節點：${topicNames}`);
+        enc.shape === 'circle'
+          ? t('ink.analysis.shapeCircle', undefined, locale)
+          : enc.shape === 'rect'
+            ? t('ink.analysis.shapeRect', undefined, locale)
+            : t('ink.analysis.shapeFreehand', undefined, locale);
+      const topicNames = enc.topics.map(formatTopic).join(sep);
+      lines.push(
+        t(
+          'ink.analysis.enclosure',
+          { shape: shapeLabel, color: enc.color, topics: topicNames },
+          locale
+        )
+      );
     }
 
     for (const arr of layer.arrows) {
       const arrowSym = arr.bidirectional ? '⇄' : '→';
       lines.push(
-        `  - 箭頭連線（${arr.color}）：「${arr.from.title}」(${arr.from.id}) ${arrowSym} 「${arr.to.title}」(${arr.to.id})`
+        t(
+          'ink.analysis.arrow',
+          {
+            color: arr.color,
+            fromTitle: arr.from.title,
+            fromId: arr.from.id,
+            arrow: arrowSym,
+            toTitle: arr.to.title,
+            toId: arr.to.id,
+          },
+          locale
+        )
       );
     }
 
     if (layer.nearbyTopics.length > 0) {
-      const nearNames = layer.nearbyTopics.map((t) => `「${t.title}」(${t.id})`).join('、');
-      lines.push(`  - 筆跡重點標註於節點附近：${nearNames}`);
+      const nearNames = layer.nearbyTopics.map(formatTopic).join(sep);
+      lines.push(t('ink.analysis.nearby', { topics: nearNames }, locale));
     }
 
     if (
@@ -327,7 +382,7 @@ export function formatInkAnalysisMarkdown(report: SheetInkAnalysisReport): strin
       layer.arrows.length === 0 &&
       layer.nearbyTopics.length === 0
     ) {
-      lines.push('  - 位於畫布空白區之自由草圖／備註筆跡');
+      lines.push(t('ink.analysis.freeSketch', undefined, locale));
     }
   }
 
@@ -420,7 +475,7 @@ export function buildAiAnnotationInkLayer(
 
   return {
     id: `ink_layer_${nanoid(8)}`,
-    name: params.name?.trim() || 'AI 重點標註',
+    name: params.name?.trim() || t('ink.aiAnnotationLayer'),
     x: 0,
     y: 0,
     rotation: 0,

@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Mosim-AI/jotbrink/blob/main/docs/locale-pack.schema.json",
+  "title": "Jotbrink Language Pack v1",
+  "description": "Official JSON Schema for Jotbrink UI Language Packs (schemaVersion 1). Pure data JSON only; validated at runtime and via `npm run i18n:validate`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "code",
+    "name",
+    "englishName",
+    "htmlLang",
+    "intlTag",
+    "direction",
+    "messages"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional URI or relative path to this JSON Schema file for editor validation and autocomplete."
+    },
+    "schemaVersion": {
+      "const": 1,
+      "description": "Language pack schema version. Must be 1."
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|\\d{3}))?$",
+      "not": {
+        "const": "auto"
+      },
+      "description": "BCP 47 locale tag identifying this pack (e.g. \"en-GB\", \"ko\", \"de\", \"zh-CN\", \"pt-BR\", \"es-419\"). \"auto\" is reserved; built-in codes (\"en\", \"zh-TW\", \"zh-CN\") cannot be overwritten by user custom imports."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "pattern": "\\S",
+      "description": "Endonym displayed in the Jotbrink language switcher and Command Palette (e.g. \"English\", \"繁體中文\", \"简体中文\", \"한국어\")."
+    },
+    "englishName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "\\S",
+      "description": "English display name used for search keywords and documentation (e.g. \"English\", \"Traditional Chinese\", \"Simplified Chinese\", \"Korean\")."
+    },
+    "htmlLang": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|\\d{3}))?$",
+      "description": "BCP 47 tag applied to <html lang=\"...\"> when this locale is active (e.g. \"en\", \"zh-Hans\", \"zh-Hant\", \"fr\")."
+    },
+    "intlTag": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|\\d{3}))?$",
+      "description": "BCP 47 tag passed to Intl date, time, and number formatters (e.g. \"en-US\", \"zh-TW\", \"zh-CN\", \"fr-FR\")."
+    },
+    "direction": {
+      "type": "string",
+      "enum": ["ltr", "rtl"],
+      "description": "Document writing direction applied to <html dir=\"...\"> (\"ltr\" or \"rtl\")."
+    },
+    "fallback": {
+      "type": "string",
+      "enum": ["en", "zh-TW", "zh-CN"],
+      "default": "en",
+      "description": "Built-in fallback locale used for keys omitted from `messages`. Defaults to \"en\"."
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "Optional translator, maintainer, or organization attribution."
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "description": "Optional SPDX license identifier (e.g. \"MIT\" or \"CC0-1.0\"). Self-imported packs may use any license; packs contributed to the upcoming standalone locale repository (Mosim-AI/jotbrink-locales) follow its permissive license."
+    },
+    "appVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "Optional target Jotbrink version this language pack was authored against (e.g. \"1.2.1\")."
+    },
+    "messages": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 6000,
+      "description": "Flat dictionary mapping Jotbrink translation keys to non-empty translated strings. Omit untranslated keys rather than setting them to \"\". Placeholder tokens such as {name} or {count} must exactly match the English reference.",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000,
+        "pattern": "\\S"
+      }
+    }
+  }
+}

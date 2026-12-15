@@ -1,3 +1,6 @@
+import { getActiveLocale, normalizeLocalePreference, type ResolvedLocale } from '../i18n/core';
+import { EN_MESSAGES, t, type TranslationKey } from '../i18n/messages';
+import { sanitizeCustomLanguagePacks } from '../i18n/packSchema';
 import { sanitizeCustomThemes } from './themes';
 import type {
   AgentProfile,
@@ -45,6 +48,109 @@ export const LINK_DISPLAY_MODE_LABELS: Record<LinkDisplayMode, { label: string; 
     description: '保留原始貼上的 URL 文字並維持可點擊狀態',
   },
 };
+
+const LINK_DISPLAY_MODE_KEYS: Record<
+  LinkDisplayMode,
+  { label: TranslationKey; shortLabel: TranslationKey; description: TranslationKey }
+> = {
+  both: {
+    label: 'linkMode.both.label',
+    shortLabel: 'linkMode.both.short',
+    description: 'linkMode.both.desc',
+  },
+  'title-only': {
+    label: 'linkMode.title-only.label',
+    shortLabel: 'linkMode.title-only.short',
+    description: 'linkMode.title-only.desc',
+  },
+  'thumbnail-only': {
+    label: 'linkMode.thumbnail-only.label',
+    shortLabel: 'linkMode.thumbnail-only.short',
+    description: 'linkMode.thumbnail-only.desc',
+  },
+  'url-raw': {
+    label: 'linkMode.url-raw.label',
+    shortLabel: 'linkMode.url-raw.short',
+    description: 'linkMode.url-raw.desc',
+  },
+};
+
+export function getLinkDisplayModeMeta(
+  mode: LinkDisplayMode,
+  locale: ResolvedLocale = getActiveLocale()
+): { label: string; shortLabel: string; description: string } {
+  const keys = LINK_DISPLAY_MODE_KEYS[mode] ?? LINK_DISPLAY_MODE_KEYS.both;
+  return {
+    label: t(keys.label, undefined, locale),
+    shortLabel: t(keys.shortLabel, undefined, locale),
+    description: t(keys.description, undefined, locale),
+  };
+}
+
+const BUILTIN_AGENT_PROFILE_KEYS: Record<
+  string,
+  { name: TranslationKey; desc: TranslationKey }
+> = {
+  'cli-codex': { name: 'agentProfile.cli-codex.name', desc: 'agentProfile.cli-codex.desc' },
+  'cli-opencode': { name: 'agentProfile.cli-opencode.name', desc: 'agentProfile.cli-opencode.desc' },
+  'cli-claude': { name: 'agentProfile.cli-claude.name', desc: 'agentProfile.cli-claude.desc' },
+  'cli-gemini': { name: 'agentProfile.cli-gemini.name', desc: 'agentProfile.cli-gemini.desc' },
+  'cli-hermes': { name: 'agentProfile.cli-hermes.name', desc: 'agentProfile.cli-hermes.desc' },
+  'cli-kimi': { name: 'agentProfile.cli-kimi.name', desc: 'agentProfile.cli-kimi.desc' },
+  'cli-grok': { name: 'agentProfile.cli-grok.name', desc: 'agentProfile.cli-grok.desc' },
+  'cli-agy': { name: 'agentProfile.cli-agy.name', desc: 'agentProfile.cli-agy.desc' },
+  'cli-dsh': { name: 'agentProfile.cli-dsh.name', desc: 'agentProfile.cli-dsh.desc' },
+  'cli-workbuddy': {
+    name: 'agentProfile.cli-workbuddy.name',
+    desc: 'agentProfile.cli-workbuddy.desc',
+  },
+  'http-custom': { name: 'agentProfile.http-custom.name', desc: 'agentProfile.http-custom.desc' },
+  'http-deepseek': {
+    name: 'agentProfile.http-deepseek.name',
+    desc: 'agentProfile.http-deepseek.desc',
+  },
+  'http-doubao': { name: 'agentProfile.http-doubao.name', desc: 'agentProfile.http-doubao.desc' },
+  'gui-handoff': { name: 'agentProfile.gui-handoff.name', desc: 'agentProfile.gui-handoff.desc' },
+};
+
+export function getAgentProfileDisplayName(
+  profile: Pick<AgentProfile, 'id' | 'name'>,
+  locale: ResolvedLocale = getActiveLocale()
+): string {
+  const keys = BUILTIN_AGENT_PROFILE_KEYS[profile.id];
+  if (!keys) return profile.name;
+  const trimmed = profile.name.trim();
+  const zhDefault = t(keys.name, undefined, 'zh-TW');
+  const zhCnDefault = t(keys.name, undefined, 'zh-CN');
+  const enDefault = t(keys.name, undefined, 'en');
+  if (!trimmed || trimmed === zhDefault || trimmed === zhCnDefault || trimmed === enDefault) {
+    return t(keys.name, undefined, locale);
+  }
+  return profile.name;
+}
+
+export function getAgentProfileDescription(
+  profile: Pick<AgentProfile, 'id' | 'description'>,
+  locale: ResolvedLocale = getActiveLocale()
+): string {
+  const keys = BUILTIN_AGENT_PROFILE_KEYS[profile.id];
+  if (!keys) return profile.description ?? '';
+  const trimmed = (profile.description ?? '').trim();
+  const zhDefault = t(keys.desc, undefined, 'zh-TW');
+  const zhCnDefault = t(keys.desc, undefined, 'zh-CN');
+  const enDefault = t(keys.desc, undefined, 'en');
+  const defMatch = DEFAULT_AGENT_PROFILES.find((p) => p.id === profile.id)?.description?.trim();
+  if (
+    !trimmed ||
+    trimmed === zhDefault ||
+    trimmed === zhCnDefault ||
+    trimmed === enDefault ||
+    (defMatch && trimmed === defMatch)
+  ) {
+    return t(keys.desc, undefined, locale);
+  }
+  return profile.description ?? '';
+}
 
 const VIDEO_HOST_PATTERNS = [
   'youtube.com',
@@ -302,6 +408,8 @@ export const DEFAULT_AGENT_PROFILES: AgentProfile[] = [
 
 export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   schemaVersion: 2,
+  locale: 'auto',
+  customLanguagePacks: [],
   uiMode: 'light',
   autoFetchLinkOnPaste: true,
   defaultLinkDisplayMode: 'both',
@@ -364,6 +472,7 @@ export function mergeGlobalSettings(saved?: Partial<GlobalSettings> | null): Glo
   }
 
   const customThemes = sanitizeCustomThemes(saved.customThemes);
+  const customLanguagePacks = sanitizeCustomLanguagePacks(saved.customLanguagePacks, EN_MESSAGES);
   const inkSavedColors = Array.isArray(saved.inkSavedColors)
     ? saved.inkSavedColors
         .filter((c): c is string => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.trim()))
@@ -384,6 +493,8 @@ export function mergeGlobalSettings(saved?: Partial<GlobalSettings> | null): Glo
     ...DEFAULT_GLOBAL_SETTINGS,
     ...saved,
     schemaVersion: 2,
+    locale: normalizeLocalePreference(saved.locale),
+    customLanguagePacks,
     agentProfiles: mergedProfiles,
     customThemes,
     inkSavedColors,

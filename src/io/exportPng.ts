@@ -1,3 +1,5 @@
+import { t } from '../i18n/messages';
+
 /**
  * 將心智圖（含塗鴉圖層）SVG 字串即時轉繪為高解析 PNG Data URL（供多模態 AI Agent 與 MCP 視覺快照使用）。
  */
@@ -14,7 +16,7 @@ export async function renderSvgToPngDataUrl(
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image();
       image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('畫布快照 PNG 轉換失敗'));
+      image.onerror = () => reject(new Error(t('io.pngSnapshotFailed')));
       image.src = url;
     });
 
@@ -30,7 +32,7 @@ export async function renderSvgToPngDataUrl(
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      throw new Error('無法建立 Canvas 2D 環境');
+      throw new Error(t('io.canvas2dFailed'));
     }
 
     ctx.scale(effectiveScale, effectiveScale);
@@ -53,7 +55,7 @@ export async function exportSvgToPng(
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image();
       image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('PNG 影像轉換失敗'));
+      image.onerror = () => reject(new Error(t('io.pngConvertFailed')));
       image.src = url;
     });
 
@@ -65,7 +67,7 @@ export async function exportSvgToPng(
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      throw new Error('無法建立 Canvas 2D 環境');
+      throw new Error(t('io.canvas2dFailed'));
     }
 
     ctx.scale(scale, scale);
@@ -74,7 +76,7 @@ export async function exportSvgToPng(
     const pngBlob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((blob) => {
         if (blob) resolve(blob);
-        else reject(new Error('無法輸出 PNG 檔案'));
+        else reject(new Error(t('io.pngExportFailed')));
       }, 'image/png');
     });
 

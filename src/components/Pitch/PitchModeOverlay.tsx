@@ -13,9 +13,10 @@ import {
   X,
 } from 'lucide-react';
 import { buildPitchSlides, type PitchChildCard } from '../../core/pitchSlides';
-import { MARKER_MAP } from '../../core/markers';
+import { getMarkerLabel, MARKER_MAP } from '../../core/markers';
 import type { MindMapTheme } from '../../core/themes';
 import type { Sheet } from '../../core/types';
+import { useI18n } from '../../i18n';
 
 interface PitchModeOverlayProps {
   open: boolean;
@@ -30,7 +31,8 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
   theme,
   onClose,
 }) => {
-  const slides = useMemo(() => (open ? buildPitchSlides(sheet) : []), [open, sheet]);
+  const { t, locale } = useI18n();
+  const slides = useMemo(() => (open ? buildPitchSlides(sheet, locale) : []), [open, sheet, locale]);
   const [index, setIndex] = useState(0);
   const [cinemaDark, setCinemaDark] = useState(true);
   const [showGrid, setShowGrid] = useState(false);
@@ -127,7 +129,7 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
             {item.link?.mediaType === 'video' && (
               <span className="absolute bottom-2 right-2 flex items-center gap-1 rounded-md bg-slate-950/85 px-2 py-0.5 text-[11px] font-semibold text-white">
                 <Play className="h-3 w-3 fill-current" />
-                {item.link.duration || '影片'}
+                {item.link.duration || t('pitch.videoBadge')}
               </span>
             )}
           </div>
@@ -154,7 +156,7 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               className="shrink-0 rounded-lg p-1.5 opacity-70 hover:bg-slate-500/20 hover:opacity-100"
-              title={`開啟 ${item.link.url}`}
+              title={t('pitch.openUrlTitle', { url: item.link.url })}
             >
               <ExternalLink className="h-4 w-4" />
             </a>
@@ -169,6 +171,7 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
               return (
                 <span
                   key={mId}
+                  title={getMarkerLabel(mId, locale)}
                   style={{ backgroundColor: def.bgColor, color: def.color }}
                   className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold"
                 >
@@ -204,7 +207,7 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
             ))}
             {item.childCount > item.subItems.length && (
               <li className="pl-3.5 text-[11px] opacity-55">
-                …還有 {item.childCount - item.subItems.length} 項
+                {t('pitch.moreSubitems', { count: item.childCount - item.subItems.length })}
               </li>
             )}
           </ul>
@@ -233,7 +236,7 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
             style={{ backgroundColor: `${accentColor}28`, color: accentColor }}
             className="rounded-full px-2.5 py-0.5 font-bold"
           >
-            Pitch 演說模式
+            {t('pitch.modeBadge')}
           </span>
           {slide.breadcrumbs.length > 0 && (
             <span className="hidden truncate sm:inline">{slide.breadcrumbs.join('  ›  ')}</span>
@@ -244,19 +247,21 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
           <button
             type="button"
             onClick={() => setAutoPlay((v) => !v)}
-            title={autoPlay ? '暫停自動輪播' : '開啟 6 秒自動輪播'}
+            title={autoPlay ? t('pitch.pauseAutoPlayTitle') : t('pitch.startAutoPlayTitle')}
             className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
               autoPlay ? 'bg-indigo-600 text-white' : 'hover:bg-slate-500/20'
             }`}
           >
             {autoPlay ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{autoPlay ? '輪播中' : '自動輪播'}</span>
+            <span className="hidden sm:inline">
+              {autoPlay ? t('pitch.autoPlaying') : t('pitch.autoPlay')}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowGrid((v) => !v)}
-            title="投影片總覽 (G)"
+            title={t('pitch.gridOverviewTitle')}
             className={`rounded-lg p-2 transition ${
               showGrid ? 'bg-indigo-600 text-white' : 'hover:bg-slate-500/20'
             }`}
@@ -267,7 +272,7 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
           <button
             type="button"
             onClick={() => setCinemaDark((v) => !v)}
-            title="切換深色劇院／明亮簡報風格"
+            title={t('pitch.toggleStageThemeTitle')}
             className="rounded-lg p-2 transition hover:bg-slate-500/20"
           >
             {cinemaDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -276,11 +281,11 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
           <button
             type="button"
             onClick={onClose}
-            title="退出簡報 (Esc)"
+            title={t('pitch.exitTitle')}
             className="ml-1 flex items-center gap-1 rounded-lg bg-slate-500/20 px-3 py-1.5 text-xs font-semibold transition hover:bg-rose-500 hover:text-white"
           >
             <X className="h-4 w-4" />
-            <span>結束簡報</span>
+            <span>{t('pitch.exitBtn')}</span>
           </button>
         </div>
       </header>
@@ -308,10 +313,17 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
                   }`}
                 >
                   <div className="mb-1 text-[11px] font-bold opacity-55">
-                    第 {sIdx + 1} 頁 · {s.kind === 'cover' ? '封面' : s.kind === 'overview' ? '總覽' : '分支焦點'}
+                    {t('pitch.slideNumber', { num: sIdx + 1 })} ·{' '}
+                    {s.kind === 'cover'
+                      ? t('pitch.kind.cover')
+                      : s.kind === 'overview'
+                        ? t('pitch.kind.overview')
+                        : t('pitch.kind.branch')}
                   </div>
                   <div className="line-clamp-2 text-base font-bold">{s.title}</div>
-                  <div className="mt-1.5 text-xs opacity-60">{s.items.length} 個子項目</div>
+                  <div className="mt-1.5 text-xs opacity-60">
+                    {t('pitch.subitemCount', { count: s.items.length })}
+                  </div>
                 </button>
               );
             })}
@@ -341,8 +353,11 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
                   <div className="mt-6 inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-4 py-1.5 text-sm font-semibold text-emerald-400">
                     <Check className="h-4 w-4" />
                     <span>
-                      整體任務進度：{slide.taskRollup.done} / {slide.taskRollup.total}（
-                      {slide.taskRollup.percent}%）
+                      {t('pitch.overallProgress', {
+                        done: slide.taskRollup.done,
+                        total: slide.taskRollup.total,
+                        percent: slide.taskRollup.percent,
+                      })}
                     </span>
                   </div>
                 )}
@@ -371,7 +386,9 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
                       style={{ color: accentColor }}
                       className="mb-1 text-xs font-bold uppercase tracking-wider"
                     >
-                      {slide.kind === 'overview' ? '議程總覽' : slide.breadcrumbs.join(' › ')}
+                      {slide.kind === 'overview'
+                        ? t('pitch.agendaLabel')
+                        : slide.breadcrumbs.join(' › ')}
                     </div>
                     <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
                       {slide.title}
@@ -385,7 +402,11 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
 
                   {slide.taskRollup && (
                     <span className="rounded-full bg-indigo-500/15 px-3.5 py-1 text-xs font-bold text-indigo-400">
-                      進度 {slide.taskRollup.done}/{slide.taskRollup.total} ({slide.taskRollup.percent}%)
+                      {t('pitch.branchProgress', {
+                        done: slide.taskRollup.done,
+                        total: slide.taskRollup.total,
+                        percent: slide.taskRollup.percent,
+                      })}
                     </span>
                   )}
                 </div>
@@ -408,7 +429,7 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
                         className="mt-3 inline-flex w-max items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
-                        開啟原始連結
+                        {t('pitch.openOriginalLink')}
                       </a>
                     </div>
                   </div>
@@ -428,7 +449,7 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
                   </div>
                 ) : (
                   <div className="rounded-2xl border border-dashed border-slate-500/30 p-8 text-center text-sm opacity-60">
-                    此主題尚無子分支內容
+                    {t('pitch.emptyBranch')}
                   </div>
                 )}
               </div>
@@ -439,7 +460,7 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
 
       {/* Footer Navigation */}
       <footer className="flex shrink-0 items-center justify-between px-6 py-4 text-xs">
-        <span className="opacity-55">← / → 或空白鍵翻頁 · G 總覽 · Esc 退出</span>
+        <span className="opacity-55">{t('pitch.footerHint')}</span>
 
         <div className="flex items-center gap-2">
           <button

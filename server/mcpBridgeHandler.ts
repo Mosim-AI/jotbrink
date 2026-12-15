@@ -183,7 +183,7 @@ export function resetBridgeCoordinatorForTests(): void {
 }
 
 /**
- * 每個 workbookId 獨立的 FIFO 串行佇列，確保多視窗＋多 Agent 併發寫入嚴格順序套用不競態。
+ * Per-workbookId FIFO serial queue ensuring concurrent writes from multiple windows and AI agents execute strictly in order without races.
  */
 function enqueueWorkbookTask<T>(workbookId: string, task: () => Promise<T>): Promise<T> {
   const prev = workbookQueues.get(workbookId) ?? Promise.resolve();
@@ -512,8 +512,8 @@ export async function listOpenWorkbooksStatus(
 }
 
 /**
- * L2 瀏覽器分頁推播更新（帶樂觀鎖 baseRevision 與自動 3-Way 節點級合併），
- * 寫入磁碟後僅精準通知「開啟同一 workbookId 的其他視窗」。
+ * L2 browser tab revision push (with optimistic baseRevision locking and automatic 3-way topic merge);
+ * writes to disk and notifies only other windows subscribed to the same workbookId.
  */
 export async function pushWorkbookRevision(
   params: {
@@ -590,11 +590,11 @@ export async function pushWorkbookRevision(
 }
 
 /**
- * L2 伺服器權威執行外部 MCP / Agent 原子指令：
- * 1. 精準解析目標 workbookId（絕不誤播至其他不相關檔案）
- * 2. 串行佇列排隊執行（多個 Agent 同時寫入同檔 100% 無衝突）
- * 3. 寫入前強制建立磁碟 pre-mcp 安全備份
- * 4. 寫入磁碟後僅將結果精準推播給訂閱該 workbookId 的視窗
+ * L2 server-authoritative execution for external MCP / Agent atomic commands:
+ * 1. Resolves the exact target workbookId (never broadcasts to unrelated files)
+ * 2. Executes in a per-workbook serial queue (concurrent Agent writes stay 100% conflict-free)
+ * 3. Creates a disk pre-mcp safety snapshot before mutating
+ * 4. Persists to disk and pushes updates only to windows subscribed to that workbookId
  */
 export async function executeAuthoritativeAgentCommand(
   params: {
@@ -635,7 +635,7 @@ export async function executeAuthoritativeAgentCommand(
       revision: null,
       deliveredClients: 0,
       appliedOnServer: false,
-      summary: '找不到目標工作簿（請先在 Jotbrink 開啟檔案或明確傳入 workbookId）',
+      summary: 'Target workbook not found (open a file in Jotbrink first or pass workbookId explicitly)',
       queued: false,
     };
   }
@@ -661,7 +661,7 @@ export async function executeAuthoritativeAgentCommand(
             {
               workbook: structuredClone(authWb),
               trigger: 'pre-mcp',
-              label: `MCP「${source}」寫入前自動備份`,
+              label: `Auto-backup before MCP "${source}" write`,
             },
             historyDir
           );
@@ -694,7 +694,7 @@ export async function executeAuthoritativeAgentCommand(
           createdAt: Date.now(),
         });
 
-        // Broadcast live AI Agent presence pulse ("🤖 DSH 寫入中…") to all realtime peers on this workbook
+        // Broadcast live AI Agent presence pulse (e.g. "DSH writing...") to all realtime peers on this workbook
         const targetTopicIdForPulse =
           typeof params.payload.topicId === 'string'
             ? params.payload.topicId
@@ -709,10 +709,10 @@ export async function executeAuthoritativeAgentCommand(
           topicId: targetTopicIdForPulse,
           actionLabel:
             params.type === 'add_markdown_branches'
-              ? '寫入分支中…'
+              ? 'Writing branches…'
               : params.type === 'add_links'
-                ? '新增連結中…'
-                : '編輯節點中…',
+                ? 'Adding links…'
+                : 'Editing topics…',
         });
 
         // Targeted SSE delivery ONLY to windows that have targetWorkbookId open!
@@ -757,7 +757,7 @@ export async function executeAuthoritativeAgentCommand(
         revision: authWb.revision ?? 1,
         deliveredClients: 0,
         appliedOnServer: true,
-        summary: '操作未造成內容變動',
+        summary: 'Operation produced no changes',
         queued: false,
       };
     }
@@ -786,7 +786,7 @@ export async function executeAuthoritativeAgentCommand(
       revision: null,
       deliveredClients: delivered,
       appliedOnServer: false,
-      summary: '已精準派發指令至目標工作簿視窗',
+      summary: 'Dispatched command to target workbook window(s)',
       queued: delivered === 0,
     };
   });
@@ -801,7 +801,7 @@ async function readJsonBody(
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
-    if (total > maxBytes) throw new Error('請求內容過大');
+    if (total > maxBytes) throw new Error('Request payload too large');
     chunks.push(buf);
   }
   const text = Buffer.concat(chunks).toString('utf-8').trim();
@@ -809,7 +809,7 @@ async function readJsonBody(
 }
 
 /**
- * Phase 12 MCP v1.0：由伺服器端建立一份全新獨立心智圖檔案（落盤、註冊權威快取並推播至連線瀏覽器）。
+ * Phase 12 MCP v1.0: Create a brand-new standalone mind map workbook on the server (persist to disk, register in authoritative cache, and notify connected browsers).
  */
 export async function createWorkbookOnServer(
   params: {
@@ -834,7 +834,7 @@ export async function createWorkbookOnServer(
   workbook: Workbook;
 }> {
   const workbooksDir = options.workbooksDir ?? getDefaultWorkbooksDir();
-  const cleanName = params.name?.trim() || 'AI 整理新心智圖';
+  const cleanName = params.name?.trim() || 'AI Organized Mind Map';
   const structure: StructureType =
     params.structure &&
     ['mind-map', 'logic-right', 'logic-left', 'tree-chart', 'tree-table'].includes(params.structure)
@@ -907,7 +907,7 @@ export async function createWorkbookOnServer(
 }
 
 /**
- * Phase 12 MCP v1.0：跨畫布關鍵字／任務／連結／標籤檢索。
+ * Phase 12 MCP v1.0: Cross-sheet keyword, task, link, and label search.
  */
 export async function searchWorkbookOnServer(
   params: {
@@ -974,8 +974,8 @@ export async function searchWorkbookOnServer(
 }
 
 /**
- * Phase 12 MCP v1.0 核心多模態橋樑：
- * 輸出「心智圖＋手繪塗鴉合併視覺快照（SVG + 可選 PNG）」＋ 完整 Markdown 大綱 ＋ 空間幾何塗鴉解析摘要。
+ * Phase 12 MCP v1.0 multimodal bridge:
+ * Exports a combined Mind Map + Freehand Ink visual snapshot (SVG + optional PNG), full Markdown outline, and spatial ink geometry analysis summary.
  */
 export async function exportCanvasSnapshotOnServer(
   params: {
@@ -1010,11 +1010,11 @@ export async function exportCanvasSnapshotOnServer(
 
   const targetId = resolveTargetWorkbookId(params.workbookId);
   if (!targetId) {
-    return { ok: false, error: '找不到目標工作簿，請先開啟檔案或傳入 workbookId' };
+    return { ok: false, error: 'Target workbook not found; open a file first or provide workbookId' };
   }
   const wb = await loadAuthoritativeWorkbook(targetId, workbooksDir);
   if (!wb) {
-    return { ok: false, error: `找不到工作簿「${targetId}」` };
+    return { ok: false, error: `Workbook "${targetId}" not found` };
   }
 
   const sheet =
@@ -1075,7 +1075,7 @@ export async function exportCanvasSnapshotOnServer(
 }
 
 /**
- * Phase 12 MCP v1.0：由 AI 依色票自動推導並儲存自訂主題，再立即套用到目標工作簿畫布。
+ * Phase 12 MCP v1.0: Derive and save a custom palette theme on the server, then apply it immediately to the target workbook sheet.
  */
 export async function applyThemePaletteOnServer(
   params: {
@@ -1103,11 +1103,11 @@ export async function applyThemePaletteOnServer(
     ? params.palette
     : parsePaletteInput(String(params.palette ?? ''));
   if (colors.length === 0) {
-    return { ok: false, error: '無法解析有效色票（請傳入 HEX 陣列或 Coolors 連結）' };
+    return { ok: false, error: 'Unable to parse a valid color palette (provide an array of HEX codes or a Coolors URL)' };
   }
 
   const derived = deriveThemeFromPalette({
-    name: params.name?.trim() || 'AI 專屬色票主題',
+    name: params.name?.trim() || 'AI Custom Palette Theme',
     palette: colors,
     isDark: Boolean(params.isDark),
     variant: params.variant ?? 'balanced',
@@ -1284,7 +1284,7 @@ export async function handleMcpBridgeHttp(
 
       if (!workbook || typeof workbook.id !== 'string') {
         res.statusCode = 400;
-        res.end(JSON.stringify({ error: '缺少有效工作簿資料' }));
+        res.end(JSON.stringify({ error: 'Missing valid workbook data' }));
         return true;
       }
 
@@ -1313,7 +1313,7 @@ export async function handleMcpBridgeHttp(
         res.end(
           JSON.stringify({
             available: false,
-            message: '目前尚未偵測到開啟中的 Jotbrink 畫布分頁，請先開啟 Jotbrink 或使用 jotbrink_list_open_workbooks 查看本機檔案。',
+            message: 'No open Jotbrink canvas tab detected yet. Open Jotbrink first or call jotbrink_list_open_workbooks to inspect local files.',
           })
         );
         return true;
@@ -1339,7 +1339,7 @@ export async function handleMcpBridgeHttp(
         res.end(
           JSON.stringify({
             available: false,
-            message: `找不到工作簿「${targetId}」，請先呼叫 jotbrink_list_open_workbooks 確認有效 ID。`,
+            message: `Workbook "${targetId}" not found. Call jotbrink_list_open_workbooks first to verify valid IDs.`,
           })
         );
         return true;
@@ -1393,7 +1393,7 @@ export async function handleMcpBridgeHttp(
       const wb = targetId ? await loadAuthoritativeWorkbook(targetId) : null;
       if (!wb) {
         res.statusCode = 200;
-        res.end(JSON.stringify({ ok: false, error: '找不到目標工作簿', layers: [] }));
+        res.end(JSON.stringify({ ok: false, error: 'Target workbook not found', layers: [] }));
         return true;
       }
       const sheet =
@@ -1442,7 +1442,7 @@ export async function handleMcpBridgeHttp(
       const revision = Number(body.revision ?? 0);
       if (!workbookId || !sheetId || !pngDataUrl.startsWith('data:image/png;base64,')) {
         res.statusCode = 400;
-        res.end(JSON.stringify({ error: '無效的畫布預覽圖資料' }));
+        res.end(JSON.stringify({ error: 'Invalid canvas preview image data' }));
         return true;
       }
       canvasPreviewsByKey.set(`${workbookId}:${sheetId}`, {
@@ -1514,7 +1514,7 @@ export async function handleMcpBridgeHttp(
 
       if (!type) {
         res.statusCode = 400;
-        res.end(JSON.stringify({ error: '缺少 command type' }));
+        res.end(JSON.stringify({ error: 'Missing command type' }));
         return true;
       }
 

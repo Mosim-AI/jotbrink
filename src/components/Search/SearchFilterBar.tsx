@@ -5,21 +5,23 @@ import { collectSheetTags, getActiveSheet, searchWorkbookMatches } from '../../c
 import type { FilterPreset } from '../../core/types';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
+import { useI18n, type TranslationKey } from '../../i18n';
 
 interface SearchFilterBarProps {
   theme: MindMapTheme;
 }
 
-const PRESETS: { value: FilterPreset; label: string }[] = [
-  { value: 'all', label: '全部' },
-  { value: 'has-link', label: '含連結' },
-  { value: 'has-video', label: '影片' },
-  { value: 'has-task', label: '任務' },
-  { value: 'task-todo', label: '未完成' },
-  { value: 'has-note', label: '含備註' },
+const PRESETS: { value: FilterPreset; labelKey: TranslationKey }[] = [
+  { value: 'all', labelKey: 'common.all' },
+  { value: 'has-link', labelKey: 'toolbar.search.preset.hasLink' },
+  { value: 'has-video', labelKey: 'toolbar.search.preset.hasVideo' },
+  { value: 'has-task', labelKey: 'toolbar.search.preset.hasTask' },
+  { value: 'task-todo', labelKey: 'toolbar.search.preset.taskTodo' },
+  { value: 'has-note', labelKey: 'toolbar.search.preset.hasNote' },
 ];
 
 export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({ theme }) => {
+  const { t } = useI18n();
   const search = useWorkbookStore((s) => s.search);
   const workbook = useWorkbookStore((s) => s.workbook);
   const viewMode = useWorkbookStore((s) => s.viewMode);
@@ -70,13 +72,13 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({ theme }) => {
               closeSearch();
             }
           }}
-          placeholder="跨畫布搜尋主題、連結標題、網址、標籤或備註…"
+          placeholder={t('toolbar.search.placeholder')}
           className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:opacity-50"
         />
 
         {isFiltering && (
           <span className="shrink-0 rounded-md bg-indigo-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-500">
-            {matches.length > 0 ? `${search.activeMatchIndex + 1} / ${matches.length}` : '0 筆'}
+            {matches.length > 0 ? `${search.activeMatchIndex + 1} / ${matches.length}` : t('toolbar.search.zeroMatches')}
           </span>
         )}
 
@@ -84,7 +86,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({ theme }) => {
           type="button"
           disabled={matches.length === 0}
           onClick={() => stepSearchMatch(-1)}
-          title="上一筆 (Shift+Enter)"
+          title={t('toolbar.search.prevTitle')}
           className="rounded-md p-1 transition hover:bg-slate-500/15 disabled:opacity-30"
         >
           <ChevronUp className="h-4 w-4" />
@@ -94,7 +96,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({ theme }) => {
           type="button"
           disabled={matches.length === 0}
           onClick={() => stepSearchMatch(1)}
-          title="下一筆 (Enter)"
+          title={t('toolbar.search.nextTitle')}
           className="rounded-md p-1 transition hover:bg-slate-500/15 disabled:opacity-30"
         >
           <ChevronDown className="h-4 w-4" />
@@ -103,7 +105,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({ theme }) => {
         <button
           type="button"
           onClick={closeSearch}
-          title="關閉搜尋 (Esc)"
+          title={t('toolbar.search.closeTitle')}
           className="rounded-md p-1 transition hover:bg-slate-500/15"
         >
           <X className="h-4 w-4" />
@@ -126,7 +128,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({ theme }) => {
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
-            {p.label}
+            {t(p.labelKey)}
           </button>
         ))}
 
@@ -153,7 +155,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({ theme }) => {
 
       {activeMatch && workbook.sheets.length > 1 && (
         <div className="mt-1.5 text-[11px] opacity-65">
-          目前定位於畫布「{activeMatch.sheetTitle}」→ {activeMatch.title}
+          {t('toolbar.search.locatedInSheet', { sheet: activeMatch.sheetTitle, title: activeMatch.title })}
         </div>
       )}
     </div>

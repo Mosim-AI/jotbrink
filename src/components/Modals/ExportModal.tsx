@@ -22,6 +22,7 @@ import { exportWorkbookToJson } from '../../io/jsonCodec';
 import { downloadSheetAsMarkdown } from '../../io/markdownCodec';
 import { downloadSheetAsOpml } from '../../io/opmlCodec';
 import { downloadWorkbookAsXmind } from '../../io/xmindCodec';
+import { useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
@@ -33,6 +34,7 @@ interface ExportModalProps {
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout, onClose }) => {
+  const { t } = useI18n();
   const workbook = useWorkbookStore((s) => s.workbook);
   const showToast = useWorkbookStore((s) => s.showToast);
   const globalSettings = useSettingsStore((s) => s.settings);
@@ -60,7 +62,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
       transparentBg,
     });
     downloadTextFile(svg, `${safeBaseName}.svg`, 'image/svg+xml;charset=utf-8');
-    showToast('已匯出向量 SVG 檔案');
+    showToast(t('exportModal.toast.svg'));
     onClose();
   };
 
@@ -72,10 +74,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
         transparentBg,
       });
       await exportSvgToPng(svg, `${safeBaseName}@${pngScale}x.png`, pngScale);
-      showToast(`已匯出 ${pngScale}x 高解析 PNG 圖片`);
+      showToast(t('exportModal.toast.png', { scale: pngScale }));
       onClose();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '匯出 PNG 失敗');
+      showToast(err instanceof Error ? err.message : t('exportModal.toast.pngFailed'));
     } finally {
       setBusy(false);
     }
@@ -83,7 +85,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
 
   const handleExportMarkdown = () => {
     downloadSheetAsMarkdown(workbook.name, sheet);
-    showToast('已匯出 Markdown 大綱檔（保留超連結、任務與備註）');
+    showToast(t('exportModal.toast.markdown'));
     onClose();
   };
 
@@ -91,10 +93,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
     setBusy(true);
     try {
       await downloadWorkbookAsXmind(workbook);
-      showToast('已匯出原生 .xmind 檔案（含多畫布、外框、概要、關聯線與縮圖）');
+      showToast(t('exportModal.toast.xmind'));
       onClose();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '匯出 .xmind 失敗');
+      showToast(err instanceof Error ? err.message : t('exportModal.toast.xmindFailed'));
     } finally {
       setBusy(false);
     }
@@ -102,7 +104,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
 
   const handleExportOpml = () => {
     downloadSheetAsOpml(workbook.name, sheet);
-    showToast('已匯出 OPML 2.0 大綱檔案');
+    showToast(t('exportModal.toast.opml'));
     onClose();
   };
 
@@ -113,16 +115,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
         transparentBg: false,
       });
       exportSvgToPdfPrint(svg, workbook.name);
-      showToast('已開啟向量 PDF 列印預覽，請選擇「另存為 PDF」');
+      showToast(t('exportModal.toast.pdf'));
       onClose();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '開啟 PDF 列印失敗');
+      showToast(err instanceof Error ? err.message : t('exportModal.toast.pdfFailed'));
     }
   };
 
   const handleExportJson = () => {
     exportWorkbookToJson(workbook);
-    showToast('已匯出完整 JSON 備份（含縮圖快取與本檔設定）');
+    showToast(t('exportModal.toast.json'));
     onClose();
   };
 
@@ -140,7 +142,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2 font-bold">
             <Download className="h-4 w-4 text-indigo-500" />
-            <span>匯出心智圖</span>
+            <span>{t('exportModal.title')}</span>
           </div>
           <button
             type="button"
@@ -160,7 +162,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
           }`}
         >
           <label className="flex cursor-pointer items-center justify-between">
-            <span className="font-medium">透明背景（適用於 PNG / SVG）</span>
+            <span className="font-medium">{t('exportModal.transparentBg')}</span>
             <input
               type="checkbox"
               checked={transparentBg}
@@ -170,7 +172,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
           </label>
 
           <div className="flex items-center justify-between">
-            <span className="font-medium">PNG 解析倍率</span>
+            <span className="font-medium">{t('exportModal.pngScale')}</span>
             <div className="flex gap-1.5">
               {([2, 3] as const).map((s) => (
                 <button
@@ -185,7 +187,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
                         : 'bg-white hover:bg-slate-200'
                   }`}
                 >
-                  {s}x 高畫質
+                  {t('exportModal.pngScaleOption', { scale: s })}
                 </button>
               ))}
             </div>
@@ -202,8 +204,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
           >
             <FileArchive className="h-5 w-5 shrink-0" />
             <div>
-              <div className="text-sm font-semibold">匯出原廠相容 .xmind 檔案</div>
-              <div className="text-[11px] text-white/85">完整封裝多畫布、外框、概要、關聯線與縮圖，可直接以 XMind 開啟</div>
+              <div className="text-sm font-semibold">{t('exportModal.xmind.title')}</div>
+              <div className="text-[11px] text-white/85">{t('exportModal.xmind.desc')}</div>
             </div>
           </button>
 
@@ -220,8 +222,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
                 <FileImage className="h-5 w-5" />
               )}
               <div>
-                <div className="text-sm font-semibold">匯出 PNG 圖片 ({pngScale}x)</div>
-                <div className="text-[11px] text-indigo-100">內嵌本地快取縮圖，分享簡報清晰零破圖</div>
+                <div className="text-sm font-semibold">
+                  {t('exportModal.png.title', { scale: pngScale })}
+                </div>
+                <div className="text-[11px] text-indigo-100">{t('exportModal.png.desc')}</div>
               </div>
             </div>
           </button>
@@ -237,8 +241,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
           >
             <FileCode2 className="h-5 w-5 text-emerald-500" />
             <div>
-              <div className="text-sm font-semibold">匯出 SVG 向量圖</div>
-              <div className="text-[11px] opacity-65">無限放大不失真，含外框、概要與關聯線</div>
+              <div className="text-sm font-semibold">{t('exportModal.svg.title')}</div>
+              <div className="text-[11px] opacity-65">{t('exportModal.svg.desc')}</div>
             </div>
           </button>
 
@@ -253,8 +257,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
           >
             <Printer className="h-5 w-5 text-violet-500" />
             <div>
-              <div className="text-sm font-semibold">匯出／列印向量 PDF</div>
-              <div className="text-[11px] opacity-65">橫向全幅向量輸出，文字可選取不失真</div>
+              <div className="text-sm font-semibold">{t('exportModal.pdf.title')}</div>
+              <div className="text-[11px] opacity-65">{t('exportModal.pdf.desc')}</div>
             </div>
           </button>
 
@@ -269,8 +273,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
           >
             <FileText className="h-5 w-5 text-sky-500" />
             <div>
-              <div className="text-sm font-semibold">匯出 Markdown 大綱 (.md)</div>
-              <div className="text-[11px] opacity-65">保留超連結標題、任務核取方塊、#標籤與備註</div>
+              <div className="text-sm font-semibold">{t('exportModal.md.title')}</div>
+              <div className="text-[11px] opacity-65">{t('exportModal.md.desc')}</div>
             </div>
           </button>
 
@@ -285,8 +289,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
           >
             <FileSpreadsheet className="h-5 w-5 text-teal-500" />
             <div>
-              <div className="text-sm font-semibold">匯出 OPML 2.0 大綱 (.opml)</div>
-              <div className="text-[11px] opacity-65">標準大綱交換格式，相容 OmniOutliner / WorkFlowy / XMind</div>
+              <div className="text-sm font-semibold">{t('exportModal.opml.title')}</div>
+              <div className="text-[11px] opacity-65">{t('exportModal.opml.desc')}</div>
             </div>
           </button>
 
@@ -301,8 +305,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
           >
             <FileJson className="h-5 w-5 text-amber-500" />
             <div>
-              <div className="text-sm font-semibold">匯出 JSON 專案備份 (.jotbrink.json)</div>
-              <div className="text-[11px] opacity-65">完整保存樹狀資料、單檔連結設定與已快取縮圖</div>
+              <div className="text-sm font-semibold">{t('exportModal.json.title')}</div>
+              <div className="text-[11px] opacity-65">{t('exportModal.json.desc')}</div>
             </div>
           </button>
         </div>

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { TWEET_CARD_WIDTH_PX } from '../../core/linkDisplay';
 import type { LinkAttachment, TopicImageAttachment } from '../../core/types';
+import { getActiveLocale, toIntlLocaleTag, useI18n, type ResolvedLocale } from '../../i18n';
 
 interface TweetEmbedCardProps {
   link: LinkAttachment;
@@ -26,7 +27,11 @@ export function formatCompactMetric(n?: number): string | null {
   return String(Math.floor(n));
 }
 
-export function formatTweetTimestamp(createdTimestamp?: number, createdAt?: string): string | null {
+export function formatTweetTimestamp(
+  createdTimestamp?: number,
+  createdAt?: string,
+  locale?: ResolvedLocale
+): string | null {
   let d: Date | null = null;
   if (typeof createdTimestamp === 'number' && Number.isFinite(createdTimestamp)) {
     const ms = createdTimestamp > 1e12 ? createdTimestamp : createdTimestamp * 1000;
@@ -38,12 +43,13 @@ export function formatTweetTimestamp(createdTimestamp?: number, createdAt?: stri
   if (!d || Number.isNaN(d.getTime())) return createdAt?.trim() || null;
 
   try {
-    const timeStr = d.toLocaleTimeString('en-US', {
+    const intlTag = toIntlLocaleTag(locale ?? getActiveLocale());
+    const timeStr = d.toLocaleTimeString(intlTag, {
       hour: 'numeric',
       minute: '2-digit',
       hour12: true,
     });
-    const dateStr = d.toLocaleDateString('en-US', {
+    const dateStr = d.toLocaleDateString(intlTag, {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -60,16 +66,17 @@ const XBrandLogo: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' })
   </svg>
 );
 
-const VerifiedBadge: React.FC<{ type?: 'blue' | 'gold' | 'gray' | 'none' }> = ({
-  type = 'blue',
-}) => {
+const VerifiedBadge: React.FC<{
+  type?: 'blue' | 'gold' | 'gray' | 'none';
+  ariaLabel: string;
+}> = ({ type = 'blue', ariaLabel }) => {
   if (type === 'none') return null;
   const color =
     type === 'gold' ? '#E2B719' : type === 'gray' ? '#8B98A5' : '#1D9BF0';
   return (
     <svg
       viewBox="0 0 22 22"
-      aria-label="Verified"
+      aria-label={ariaLabel}
       className="h-3.5 w-3.5 shrink-0"
       style={{ color }}
       fill="currentColor"
@@ -116,6 +123,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
   isDark,
   onOpenImageLightbox,
 }) => {
+  const { t, locale } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -154,7 +162,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
         </div>
         <div className="flex items-center gap-2 py-2 text-xs" style={{ color: mutedText }}>
           <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1D9BF0]" />
-          <span>正在擷取 X 推文完整內容…</span>
+          <span>{t('canvas.tweet.loading')}</span>
         </div>
       </div>
     );
@@ -181,7 +189,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
             className="shrink-0 rounded-md p-1 opacity-70 hover:opacity-100"
-            title="在 X 開啟"
+            title={t('canvas.tweet.openOnX')}
           >
             <ExternalLink className="h-3.5 w-3.5" />
           </a>
@@ -189,14 +197,14 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
         {link.status === 'error' && (
           <div className="mt-1.5 flex items-center gap-1 text-[11px] text-amber-500">
             <AlertCircle className="h-3 w-3 shrink-0" />
-            <span className="truncate">{link.errorMessage || '暫時無法抓取推文內容，可點此重試'}</span>
+            <span className="truncate">{link.errorMessage || t('canvas.tweet.fetchError')}</span>
           </div>
         )}
       </div>
     );
   }
 
-  const timestampText = formatTweetTimestamp(tweet.createdTimestamp, tweet.createdAt);
+  const timestampText = formatTweetTimestamp(tweet.createdTimestamp, tweet.createdAt, locale);
   const likesStr = formatCompactMetric(tweet.likes);
   const repliesStr = formatCompactMetric(tweet.replies);
   const retweetsStr = formatCompactMetric(tweet.retweets);
@@ -243,7 +251,12 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
               <span className="truncate text-[13.5px] font-bold leading-tight">
                 {tweet.authorName}
               </span>
-              {tweet.verified && <VerifiedBadge type={tweet.verifiedType ?? 'blue'} />}
+              {tweet.verified && (
+                <VerifiedBadge
+                  type={tweet.verifiedType ?? 'blue'}
+                  ariaLabel={t('canvas.tweet.verifiedAria')}
+                />
+              )}
             </div>
             <div
               className="flex items-center gap-1 truncate text-[12px] leading-tight"
@@ -258,7 +271,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
                 onClick={(e) => e.stopPropagation()}
                 className="font-semibold text-[#1D9BF0] hover:underline"
               >
-                Follow
+                {t('canvas.tweet.follow')}
               </a>
             </div>
           </div>
@@ -269,7 +282,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
-          title="在 X 開啟原始推文"
+          title={t('canvas.tweet.openOriginal')}
           className="shrink-0 rounded-md p-1 opacity-85 transition hover:bg-slate-500/15 hover:opacity-100"
           style={{ color: cardText }}
         >
@@ -294,7 +307,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
               onPointerDown={(e) => e.stopPropagation()}
               className="mt-1 text-[12px] font-semibold text-[#1D9BF0] hover:underline"
             >
-              {expanded ? '收合全文' : '顯示更多'}
+              {expanded ? t('canvas.tweet.showLess') : t('canvas.tweet.showMore')}
             </button>
           )}
         </div>
@@ -331,7 +344,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
               >
                 <img
                   src={imgSrc}
-                  alt={m.altText || `推文附圖 ${idx + 1}`}
+                  alt={m.altText || t('canvas.tweet.mediaAlt', { index: idx + 1 })}
                   draggable={false}
                   className={`w-full object-cover transition duration-200 group-hover/img:scale-[1.02] ${
                     mediaList.length === 1 ? 'max-h-56' : 'h-28'
@@ -340,7 +353,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
                 {(m.type === 'video' || m.type === 'gif') && (
                   <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-slate-950/80 px-1.5 py-0.5 text-[10px] font-bold text-white">
                     <Play className="h-2.5 w-2.5 fill-current" />
-                    <span>{m.type === 'gif' ? 'GIF' : '影片'}</span>
+                    <span>{m.type === 'gif' ? 'GIF' : t('canvas.node.videoBadge')}</span>
                   </div>
                 )}
               </div>
@@ -375,7 +388,10 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
             )}
             <span className="truncate font-bold">{tweet.quotedTweet.authorName}</span>
             {tweet.quotedTweet.verified && (
-              <VerifiedBadge type={tweet.quotedTweet.verifiedType ?? 'blue'} />
+              <VerifiedBadge
+                type={tweet.quotedTweet.verifiedType ?? 'blue'}
+                ariaLabel={t('canvas.tweet.verifiedAria')}
+              />
             )}
             {tweet.quotedTweet.authorHandle && (
               <span className="truncate text-[11px]" style={{ color: mutedText }}>
@@ -429,10 +445,10 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
           onPointerDown={(e) => e.stopPropagation()}
           className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition hover:bg-slate-500/15"
           style={{ color: copied ? '#10B981' : mutedText }}
-          title="複製推文連結"
+          title={t('canvas.tweet.copyLinkTitle')}
         >
           {copied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
-          <span>{copied ? '已複製' : 'Copy link'}</span>
+          <span>{copied ? t('common.copied') : t('canvas.tweet.copyLink')}</span>
         </button>
       </div>
 
@@ -448,8 +464,8 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
       >
         <span>
           {repliesStr && Number(tweet.replies ?? 0) > 0
-            ? `在 X 查看 ${repliesStr} 則回覆`
-            : '在 X 開啟原始推文'}
+            ? t('canvas.tweet.viewRepliesOnX', { count: repliesStr })
+            : t('canvas.tweet.openOriginal')}
         </span>
         <ExternalLink className="h-3 w-3" />
       </a>

@@ -1,6 +1,7 @@
 import { detectPreliminaryMediaType } from '../core/linkDisplay';
 import { createSheetId, createTopicId, createWorkbookId } from '../core/treeOps';
 import type { Sheet, TaskStatus, TopicNode, Workbook } from '../core/types';
+import { t } from '../i18n/messages';
 import { downloadTextFile } from './exportSvg';
 
 /**
@@ -13,11 +14,11 @@ export function exportSheetToMarkdown(sheet: Sheet): string {
   const lines: string[] = [];
 
   const formatNodeTitle = (node: TopicNode): string => {
-    const baseTitle = (node.title || '空白主題').replace(/\r?\n/g, ' ');
+    const baseTitle = (node.title || t('topic.blank')).replace(/\r?\n/g, ' ');
     const linked = node.link ? `[${baseTitle}](${node.link.url})` : baseTitle;
     const tagSuffix =
       node.labels && node.labels.length > 0
-        ? ' ' + node.labels.map((t) => `#${t.replace(/\s+/g, '_')}`).join(' ')
+        ? ' ' + node.labels.map((tag) => `#${tag.replace(/\s+/g, '_')}`).join(' ')
         : '';
     return `${linked}${tagSuffix}`;
   };
@@ -83,7 +84,7 @@ export function exportSheetToMarkdown(sheet: Sheet): string {
   emitTree(root.id, 0);
 
   if (sheet.floatingTopics && sheet.floatingTopics.length > 0) {
-    lines.push('---', '', '## 自由主題');
+    lines.push('---', '', t('io.markdownFloatingHeading'));
     for (const ft of sheet.floatingTopics) {
       if (sheet.topics[ft.topicId]) {
         emitTree(ft.topicId, 2);
@@ -144,7 +145,7 @@ function parseLineDecorations(rawText: string): {
   }
 
   return {
-    title: text || linkUrl || '空白主題',
+    title: text || linkUrl || t('topic.blank'),
     linkUrl,
     taskStatus,
     labels: labels.length > 0 ? labels : undefined,
@@ -247,7 +248,8 @@ export function parseMarkdownToForest(markdown: string): ParsedBranchNode[] {
   return roots;
 }
 
-export function importMarkdownToWorkbook(markdown: string, fallbackName = '匯入的 Markdown'): Workbook {
+export function importMarkdownToWorkbook(markdown: string, fallbackName?: string): Workbook {
+  const resolvedFallback = fallbackName ?? t('workbook.importedMarkdown');
   const forest = parseMarkdownToForest(markdown);
   const now = Date.now();
   const sheetId = createSheetId();
@@ -258,7 +260,7 @@ export function importMarkdownToWorkbook(markdown: string, fallbackName = '匯�
     rootBranch = forest[0];
   } else {
     rootBranch = {
-      title: fallbackName,
+      title: resolvedFallback,
       noteLines: [],
       children: forest,
     };
@@ -306,7 +308,7 @@ export function importMarkdownToWorkbook(markdown: string, fallbackName = '匯�
 
   return {
     id: createWorkbookId(),
-    name: rootBranch.title || fallbackName,
+    name: rootBranch.title || resolvedFallback,
     schemaVersion: 1,
     createdAt: now,
     updatedAt: now,
@@ -318,7 +320,7 @@ export function importMarkdownToWorkbook(markdown: string, fallbackName = '匯�
     sheets: [
       {
         id: sheetId,
-        title: '畫布 1',
+        title: t('sheet.numbered', { index: 1 }),
         rootTopicId: rootId,
         topics,
         floatingTopics: [],

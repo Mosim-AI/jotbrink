@@ -18,7 +18,7 @@ import {
 import { extractImagesFromDataTransfer } from '../../core/imageUtils';
 import {
   extractUrlsFromPaste,
-  LINK_DISPLAY_MODE_LABELS,
+  getLinkDisplayModeMeta,
   resolveLinkDisplayMode,
   resolveThumbnailSize,
   THUMBNAIL_DIMENSIONS,
@@ -33,6 +33,7 @@ import type {
   TopicNode,
   WorkbookLinkSettings,
 } from '../../core/types';
+import { useI18n } from '../../i18n';
 import { RichTopicTitle } from '../Shared/RichTopicTitle';
 import { TopicInlineBadges, TopicLabelPills } from '../Shared/TopicDecorations';
 import { TweetEmbedCard } from './TweetEmbedCard';
@@ -137,6 +138,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
     onDragEndTopic,
     onLongPressTopic,
   }) => {
+    const { t, locale } = useI18n();
     const containerRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const isComposingRef = useRef(false);
@@ -254,10 +256,10 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
 
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
-        onCommitEdit(topic.id, draftTitle.trim() || topic.title || '空白主題', 'none');
+        onCommitEdit(topic.id, draftTitle.trim() || topic.title || t('topic.blank'), 'none');
       } else if (e.key === 'Tab') {
         e.preventDefault();
-        onCommitEdit(topic.id, draftTitle.trim() || topic.title || '空白主題', 'child');
+        onCommitEdit(topic.id, draftTitle.trim() || topic.title || t('topic.blank'), 'child');
       } else if (e.key === 'Escape') {
         e.preventDefault();
         onCancelEdit();
@@ -372,7 +374,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                   ) : (
                     <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded bg-slate-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
                       <Play className="h-2.5 w-2.5 fill-current" />
-                      <span>{link.duration || '影片'}</span>
+                      <span>{link.duration || t('canvas.node.videoBadge')}</span>
                     </div>
                   )
                 )}
@@ -381,7 +383,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  title="開啟連結"
+                  title={t('canvas.node.openLinkTitle')}
                   className={`absolute right-1 top-1 flex items-center justify-center rounded-md bg-slate-950/70 text-white opacity-0 transition-opacity hover:bg-slate-950 group-hover/card:opacity-100 ${
                     isXs ? 'h-4.5 w-4.5' : 'h-6 w-6'
                   }`}
@@ -409,7 +411,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="line-clamp-1 text-xs font-medium">{displayTitle}</div>
-                  <div className="text-[10px] opacity-55">此網頁無封面縮圖</div>
+                  <div className="text-[10px] opacity-55">{t('canvas.node.noThumbnail')}</div>
                 </div>
                 <a
                   href={link.url}
@@ -494,7 +496,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                   )}
                   <span className="truncate">
                     {isError
-                      ? link.errorMessage || '擷取失敗'
+                      ? link.errorMessage || t('canvas.node.fetchFailedShort')
                       : link.siteName || new URL(link.url).hostname}
                   </span>
                 </div>
@@ -505,7 +507,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                title={`開啟 ${link.url}`}
+                title={t('canvas.node.openUrlTitle', { url: link.url })}
                 className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-60 transition hover:bg-slate-500/15 hover:opacity-100"
                 style={{ color: isRoot ? theme.rootText : theme.nodeSubText }}
               >
@@ -526,7 +528,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                 {isLoading ? (
                   <div className="animate-pulse-subtle flex h-full w-full flex-col items-center justify-center gap-1.5">
                     <Loader2 className="h-5 w-5 animate-spin opacity-55" />
-                    <span className="text-[11px] opacity-60">擷取縮圖與標題中…</span>
+                    <span className="text-[11px] opacity-60">{t('canvas.node.fetchingLink')}</span>
                   </div>
                 ) : (
                   <>
@@ -539,7 +541,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                     {link.mediaType === 'video' && (
                       <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded bg-slate-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                         <Play className="h-2.5 w-2.5 fill-current" />
-                        <span>{link.duration || '影片'}</span>
+                        <span>{link.duration || t('canvas.node.videoBadge')}</span>
                       </div>
                     )}
                   </>
@@ -579,7 +581,9 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                     <Globe className="h-3 w-3 shrink-0 opacity-75" />
                   )}
                   <span className="truncate">
-                    {isError ? link.errorMessage || '擷取失敗（可重試）' : link.siteName || new URL(link.url).hostname}
+                    {isError
+                      ? link.errorMessage || t('canvas.node.fetchFailedRetry')
+                      : link.siteName || new URL(link.url).hostname}
                   </span>
                 </div>
               </div>
@@ -589,7 +593,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                title={`開啟 ${link.url}`}
+                title={t('canvas.node.openUrlTitle', { url: link.url })}
                 className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-65 transition hover:bg-slate-500/15 hover:opacity-100"
                 style={{ color: isRoot ? theme.rootText : theme.nodeSubText }}
               >
@@ -643,7 +647,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            title="在新分頁開啟連結"
+            title={t('canvas.node.openNewTabTitle')}
             className="ml-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-60 transition hover:bg-slate-500/15 hover:opacity-100"
             style={{ color: isRoot ? theme.rootText : theme.nodeSubText }}
           >
@@ -708,7 +712,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                 }
               }}
               onBlur={() =>
-                onCommitEdit(topic.id, draftTitle.trim() || topic.title || '空白主題', 'none')
+                onCommitEdit(topic.id, draftTitle.trim() || topic.title || t('topic.blank'), 'none')
               }
               className={`min-w-[80px] max-w-[300px] resize-none bg-transparent text-center outline-none ${
                 isRoot ? 'text-[17px] font-bold' : isMain ? 'text-[14.5px] font-semibold' : 'text-[13.5px] font-medium'
@@ -742,7 +746,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                 onOpenImageLightbox?.(topic.image!);
               }}
               style={{ width: topic.image.width ?? 220 }}
-              title="點擊開啟大圖燈箱檢視"
+              title={t('canvas.node.openLightboxTitle')}
               data-topic-image-preview={topic.id}
               className="group/img relative mx-auto mb-2 max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-slate-500/20 bg-slate-950/5"
             >
@@ -754,7 +758,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
               />
               <span className="pointer-events-none absolute right-1.5 top-1.5 flex items-center gap-0.5 rounded-md bg-slate-900/75 px-1.5 py-0.5 text-[10px] font-medium text-white opacity-0 transition group-hover/img:opacity-100">
                 <Maximize2 className="h-2.5 w-2.5" />
-                放大
+                {t('canvas.node.zoomBadge')}
               </span>
             </div>
           )}
@@ -767,7 +771,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
               onClickNote={() => onOpenNoteInspector(topic.id)}
             />
             <RichTopicTitle
-              text={topic.title || '空白主題'}
+              text={topic.title || t('topic.blank')}
               className={topic.taskStatus === 'done' ? 'line-through opacity-65' : ''}
             />
           </div>
@@ -804,7 +808,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
             <button
               type="button"
               onClick={() => onRemoveCallout(topic.id)}
-              title="移除標註氣泡"
+              title={t('canvas.node.removeCalloutTitle')}
               className="ml-0.5 rounded-full px-1 opacity-60 hover:bg-black/10 hover:opacity-100"
             >
               ×
@@ -833,7 +837,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                 className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition ${
                   theme.isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
                 }`}
-                title="覆寫此節點的連結顯示方式"
+                title={t('canvas.node.linkOverrideTitle')}
               >
                 {resolvedMode === 'thumbnail-only' ? (
                   <ImageIcon className="h-3.5 w-3.5 text-indigo-500" />
@@ -844,8 +848,12 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                 )}
                 <span className="whitespace-nowrap">
                   {currentNodeOverride === 'inherit'
-                    ? `跟隨檔案 (${LINK_DISPLAY_MODE_LABELS[resolvedMode ?? 'both'].shortLabel})`
-                    : `單獨：${LINK_DISPLAY_MODE_LABELS[currentNodeOverride].shortLabel}`}
+                    ? t('canvas.node.linkFollowFile', {
+                        mode: getLinkDisplayModeMeta(resolvedMode ?? 'both', locale).shortLabel,
+                      })
+                    : t('canvas.node.linkCustom', {
+                        mode: getLinkDisplayModeMeta(currentNodeOverride, locale).shortLabel,
+                      })}
                 </span>
               </button>
 
@@ -859,11 +867,14 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                 >
                   {(
                     [
-                      { value: 'inherit', label: '跟隨檔案／全局設定' },
-                      { value: 'both', label: '縮圖＋標題' },
-                      { value: 'title-only', label: '僅顯示標題' },
-                      { value: 'thumbnail-only', label: '僅顯示縮圖' },
-                      { value: 'url-raw', label: '原始網址' },
+                      { value: 'inherit', label: t('canvas.node.linkFollowFileOption') },
+                      { value: 'both', label: getLinkDisplayModeMeta('both', locale).label },
+                      { value: 'title-only', label: getLinkDisplayModeMeta('title-only', locale).label },
+                      {
+                        value: 'thumbnail-only',
+                        label: getLinkDisplayModeMeta('thumbnail-only', locale).label,
+                      },
+                      { value: 'url-raw', label: getLinkDisplayModeMeta('url-raw', locale).label },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -894,7 +905,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
             <button
               type="button"
               onClick={() => onRefreshLink(topic.id)}
-              title="重新抓取網頁標題與縮圖"
+              title={t('canvas.node.refreshLinkTitle')}
               className={`rounded p-1 transition ${
                 theme.isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
               }`}
@@ -905,7 +916,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
             <button
               type="button"
               onClick={() => onStartEdit(topic.id)}
-              title="手動編輯標題"
+              title={t('canvas.node.editTitleTooltip')}
               className={`rounded p-1 transition ${
                 theme.isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
               }`}
@@ -916,7 +927,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
             <button
               type="button"
               onClick={() => onDetachLink(topic.id)}
-              title="解除連結（保留文字）"
+              title={t('canvas.node.detachLinkTitle')}
               className={`rounded p-1 transition ${
                 theme.isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
               }`}
@@ -928,7 +939,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
               <button
                 type="button"
                 onClick={() => onDeleteTopic(topic.id)}
-                title="刪除節點 (Delete)"
+                title={t('canvas.node.deleteTopicTitle')}
                 className="rounded p-1 text-rose-500 transition hover:bg-rose-500/15"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -1041,9 +1052,9 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
               }
               return;
             }
-            const t = e.touches[0];
+            const touch = e.touches[0];
             if (
-              Math.hypot(t.clientX - longPressOriginRef.current.x, t.clientY - longPressOriginRef.current.y) >
+              Math.hypot(touch.clientX - longPressOriginRef.current.x, touch.clientY - longPressOriginRef.current.y) >
               10
             ) {
               clearTimeout(longPressTimerRef.current);
@@ -1155,13 +1166,13 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                     <>
                       <span>🤖</span>
                       <span>
-                        {ind.name} {ind.label || '寫入中…'}
+                        {ind.name} {ind.label || t('canvas.presence.agentWriting')}
                       </span>
                     </>
                   ) : ind.mode === 'editing' ? (
                     <>
                       <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                      <span>{ind.name} 編輯中…</span>
+                      <span>{t('canvas.presence.editingBy', { name: ind.name })}</span>
                     </>
                   ) : (
                     <span>{ind.name}</span>
@@ -1213,7 +1224,11 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
               e.stopPropagation();
               onToggleCollapse(topic.id);
             }}
-            title={topic.collapsed ? `展開 ${hiddenDescendantCount} 個子主題` : '收合分支'}
+            title={
+              topic.collapsed
+                ? t('canvas.node.expandDescendantsTitle', { count: hiddenDescendantCount })
+                : t('canvas.node.collapseBranchTitle')
+            }
             style={{
               borderColor: branchColor,
               backgroundColor: topic.collapsed ? branchColor : theme.nodeBg,

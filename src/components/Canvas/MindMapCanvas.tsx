@@ -35,10 +35,10 @@ import {
   computeInkLayerWorldBounds,
   constrainShapeEndpoint,
   getInkLayerPivot,
+  getInkWidthPresets,
   inkLayerLocalToWorld,
   isPointNearStroke,
   PEN_OPACITY,
-  PEN_WIDTH_PRESETS,
   resolveSheetInkLayers,
   simplifyStrokePoints,
   worldPointToInkLayerLocal,
@@ -79,6 +79,7 @@ import type {
   StructureType,
   Workbook,
 } from '../../core/types';
+import { useI18n } from '../../i18n';
 import { resolveLocalCollabIdentity, usePresenceStore } from '../../store/usePresenceStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useResolvedTheme } from '../../store/useTheme';
@@ -151,6 +152,8 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
     },
     ref
   ) => {
+    const { t, locale } = useI18n();
+    const penWidthPresets = useMemo(() => getInkWidthPresets(locale), [locale]);
     const viewportRef = useRef<HTMLDivElement>(null);
 
     const storeWorkbook = useWorkbookStore((s) => s.workbook);
@@ -392,8 +395,8 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
 
     const startNewInkLayerSession = useCallback(() => {
       setActiveInkLayerId(`ink_layer_${nanoid(8)}`);
-      showToast('已開啟新塗鴉圖層，接下來繪製的筆跡將獨立成層');
-    }, [showToast]);
+      showToast(t('canvas.ink.toastNewLayer'));
+    }, [showToast, t]);
 
     // Clear selectedInkLayerId if that layer no longer exists (e.g. after Undo/Delete/Sheet switch)
     useEffect(() => {
@@ -437,7 +440,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       const layer = inkLayers.find((l) => l.id === editInkLayerSignal.layerId);
       if (!layer) return;
       if (layer.locked) {
-        showToast('此塗鴉圖層已鎖定，請先解鎖後再編輯');
+        showToast(t('canvas.ink.toastLayerLockedEdit'));
         return;
       }
       if (layer.visible === false) {
@@ -517,7 +520,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
     }, [globalSettings.defaultCanvasLeftDrag]);
 
     const hasAnyBranchOffset = useMemo(
-      () => Object.values(sheet.topics).some((t) => Boolean(t.freeOffset)),
+      () => Object.values(sheet.topics).some((topicItem) => Boolean(topicItem.freeOffset)),
       [sheet.topics]
     );
 
@@ -959,7 +962,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
             e.preventDefault();
             const targetLayer = inkLayers.find((l) => l.id === selectedInkLayerId);
             if (targetLayer?.locked) {
-              showToast('此塗鴉圖層已鎖定，請先解鎖後再刪除');
+              showToast(t('canvas.ink.toastLayerLockedDelete'));
               return;
             }
             removeInkLayer(selectedInkLayerId);
@@ -1101,6 +1104,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       redo,
       fitToView,
       zoomAroundCenter,
+      t,
     ]);
 
     // Global Smart Paste: Clipboard Screenshots/Images, URLs, Subtree, or Markdown Outline
@@ -1152,7 +1156,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                 });
                 pastedCount += 1;
               } catch {
-                showToast('剪貼簿圖片讀取失敗');
+                showToast(t('canvas.toast.clipboardImageFailed'));
               }
             }
           })();
@@ -1196,6 +1200,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       pasteUrls,
       pasteSubtree,
       pasteStructuredText,
+      t,
     ]);
 
     const handleCommitEdit = useCallback(
@@ -1608,9 +1613,9 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
             return;
           }
           ev.preventDefault();
-          const t = ev.touches[0];
-          const wx = (t.clientX - rect.left - camera.x) / camera.zoom;
-          const wy = (t.clientY - rect.top - camera.y) / camera.zoom;
+          const touch = ev.touches[0];
+          const wx = (touch.clientX - rect.left - camera.x) / camera.zoom;
+          const wy = (touch.clientY - rect.top - camera.y) / camera.zoom;
           tryEraseAt(wx, wy);
         };
         const cleanup = () => {
@@ -1670,9 +1675,9 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           return;
         }
         ev.preventDefault();
-        const t = ev.touches[0];
-        const wx = (t.clientX - rect.left - camera.x) / camera.zoom;
-        const wy = (t.clientY - rect.top - camera.y) / camera.zoom;
+        const touch = ev.touches[0];
+        const wx = (touch.clientX - rect.left - camera.x) / camera.zoom;
+        const wy = (touch.clientY - rect.top - camera.y) / camera.zoom;
         const localPt = toLayerLocal(wx, wy);
         if (isShape) {
           rawPoints[1] = localPt;
@@ -1735,11 +1740,11 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       }
 
       if (e.touches.length === 1 && inkTool === 'off') {
-        const t = e.touches[0];
+        const touch = e.touches[0];
         touchGestureRef.current = {
           mode: 'pan',
-          startX: t.clientX,
-          startY: t.clientY,
+          startX: touch.clientX,
+          startY: touch.clientY,
           camX: camera.x,
           camY: camera.y,
           moved: false,
@@ -1784,9 +1789,9 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       }
 
       if (e.touches.length === 1 && gesture.mode === 'pan') {
-        const t = e.touches[0];
-        const dx = t.clientX - gesture.startX;
-        const dy = t.clientY - gesture.startY;
+        const touch = e.touches[0];
+        const dx = touch.clientX - gesture.startX;
+        const dy = touch.clientY - gesture.startY;
         if (!gesture.moved && Math.hypot(dx, dy) < 6) return;
         gesture.moved = true;
         setIsPanning(true);
@@ -1803,11 +1808,11 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         touchGestureRef.current = null;
         setIsPanning(false);
       } else if (e.touches.length === 1 && inkTool === 'off') {
-        const t = e.touches[0];
+        const touch = e.touches[0];
         touchGestureRef.current = {
           mode: 'pan',
-          startX: t.clientX,
-          startY: t.clientY,
+          startX: touch.clientX,
+          startY: touch.clientY,
           camX: camera.x,
           camY: camera.y,
           moved: true,
@@ -2023,10 +2028,10 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
             pasteImageAttachment(att, targetTopicId, { replaceExisting: true });
           })
           .catch(() => {
-            showToast('拖曳圖片讀取失敗');
+            showToast(t('canvas.toast.droppedImageFailed'));
           });
       },
-      [isActivePane, onRequestActivatePane, pasteImageAttachment, showToast]
+      [isActivePane, onRequestActivatePane, pasteImageAttachment, showToast, t]
     );
 
     const computeCanvasDropMode = (
@@ -2140,7 +2145,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
             });
           })
           .catch(() => {
-            showToast('拖曳圖片讀取失敗');
+            showToast(t('canvas.toast.droppedImageFailed'));
           });
         return;
       }
@@ -2250,12 +2255,14 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           const mode = computeCanvasDropMode(draggedTopicId, e.altKey);
           if (mode === 'move-floating') {
             moveFloatingTopic(draggedTopicId, dropX, dropY);
-            showToast(snapToGrid ? '已移動自由主題（已吸附網格）' : '已移動自由主題');
+            showToast(
+              snapToGrid ? t('canvas.toast.floatingMovedSnap') : t('canvas.toast.floatingMoved')
+            );
           } else if (mode === 'offset-main') {
             const m = computeSingleMainOffsetMove(draggedTopicId, dropX, dropY);
             if (m && m.freeOffset) {
               setMainBranchFreeOffset(draggedTopicId, m.freeOffset, m.side, m.logicSide);
-              showToast('已自由微調主分支位置（可按左上角「重置對齊」恢復）');
+              showToast(t('canvas.toast.mainBranchOffset'));
             }
           } else {
             detachTopicAction(draggedTopicId, { x: dropX, y: dropY });
@@ -2430,16 +2437,16 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           <div className="pointer-events-none absolute left-1/2 top-3 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-lg">
             <span>
               {canvasDropGhost.mode === 'group-move'
-                ? `📦 放開即可整體移動 ${canvasDropGhost.count} 個選中節點（保留相對位置，按住 Alt 可整組脫離）`
+                ? t('canvas.dropHint.groupMove', { count: canvasDropGhost.count })
                 : canvasDropGhost.mode === 'move-floating'
-                  ? '📍 放開移動自由主題位置（拖到其他節點上可重新接回）'
+                  ? t('canvas.dropHint.moveFloating')
                   : canvasDropGhost.mode === 'offset-main'
-                    ? '↔ 放開自由微調主分支位置（按住 Alt 放開可脫離為自由主題）'
-                    : '✨ 放開即可脫離為自由主題（整棵子樹一起移動）'}
+                    ? t('canvas.dropHint.offsetMain')
+                    : t('canvas.dropHint.detach')}
             </span>
             {snapToGrid && (
               <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px]">
-                🧲 {gridSize}px 網格吸附
+                {t('canvas.dropHint.snapGridBadge', { size: gridSize })}
               </span>
             )}
           </div>
@@ -2449,7 +2456,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           <div className="pointer-events-none absolute inset-3 z-50 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-500 bg-indigo-500/15 backdrop-blur-[2px]">
             <ImagePlus className="mb-2 h-10 w-10 text-indigo-500" />
             <div className="rounded-full bg-indigo-600 px-4 py-1.5 text-xs font-bold text-white shadow-lg">
-              放開即可將圖片加入心智圖（拖到節點上可附掛、拖到空白處建立圖片節點）
+              {t('canvas.dropHint.externalImage')}
             </div>
           </div>
         )}
@@ -2498,33 +2505,38 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
             <div className="flex items-center gap-0.5">
               {(
                 [
-                  { id: 'pen', label: '畫筆', keyHint: 'B', icon: <PenTool className="h-3.5 w-3.5" /> },
-                  { id: 'line', label: '直線', keyHint: 'L', icon: <Minus className="h-3.5 w-3.5 -rotate-45" /> },
-                  { id: 'circle', label: '圓圈', keyHint: 'C', icon: <Circle className="h-3.5 w-3.5" /> },
-                  { id: 'rect', label: '方格', keyHint: 'R', icon: <Square className="h-3.5 w-3.5" /> },
+                  { id: 'pen', labelKey: 'ink.tool.pen', keyHint: 'B', icon: <PenTool className="h-3.5 w-3.5" /> },
+                  { id: 'line', labelKey: 'ink.tool.line', keyHint: 'L', icon: <Minus className="h-3.5 w-3.5 -rotate-45" /> },
+                  { id: 'circle', labelKey: 'ink.tool.circle', keyHint: 'C', icon: <Circle className="h-3.5 w-3.5" /> },
+                  { id: 'rect', labelKey: 'ink.tool.rect', keyHint: 'R', icon: <Square className="h-3.5 w-3.5" /> },
                 ] as const
-              ).map((t) => {
-                const isActive = effectiveInkTool === t.id;
+              ).map((toolItem) => {
+                const isActive = effectiveInkTool === toolItem.id;
+                const toolLabel = t(toolItem.labelKey);
                 return (
                   <button
-                    key={t.id}
+                    key={toolItem.id}
                     type="button"
-                    data-ink-tool={t.id}
+                    data-ink-tool={toolItem.id}
                     onClick={() => {
-                      lastDrawToolRef.current = t.id;
-                      setInkTool(t.id);
+                      lastDrawToolRef.current = toolItem.id;
+                      setInkTool(toolItem.id);
                       setShowInkLayer(true);
                       setHoveredEraseStrokeId(null);
                     }}
-                    title={`${t.label}（快捷鍵 ${t.keyHint}${t.id !== 'pen' ? '，繪製時按住 Shift 鎖定正形／角度' : ''}）`}
+                    title={
+                      toolItem.id === 'pen'
+                        ? t('canvas.ink.toolTitlePen', { label: toolLabel, key: toolItem.keyHint })
+                        : t('canvas.ink.toolTitleShape', { label: toolLabel, key: toolItem.keyHint })
+                    }
                     className={`flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition ${
                       isActive
                         ? 'bg-indigo-600 text-white shadow-xs'
                         : 'opacity-75 hover:bg-slate-500/10 hover:opacity-100'
                     }`}
                   >
-                    {t.icon}
-                    <span>{t.label}</span>
+                    {toolItem.icon}
+                    <span>{toolLabel}</span>
                   </button>
                 );
               })}
@@ -2536,7 +2548,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                   setInkTool((cur) => (cur === 'eraser' ? lastDrawToolRef.current : 'eraser'));
                   setShowInkLayer(true);
                 }}
-                title="橡皮擦（快捷鍵 E，或繪製時按住 Ctrl 即可臨時擦除）"
+                title={t('canvas.ink.eraserTitle')}
                 className={`flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition ${
                   effectiveInkTool === 'eraser'
                     ? 'bg-rose-600 text-white shadow-xs'
@@ -2544,7 +2556,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                 }`}
               >
                 <Eraser className="h-3.5 w-3.5" />
-                <span>{ctrlEraseHeld ? 'Ctrl 擦除中' : '橡皮擦'}</span>
+                <span>{ctrlEraseHeld ? t('canvas.ink.ctrlErasing') : t('canvas.ink.eraser')}</span>
               </button>
             </div>
 
@@ -2557,7 +2569,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                     type="button"
                     data-ink-color-trigger
                     onClick={() => setColorPopoverOpen((v) => !v)}
-                    title="調色盤（顏色、透明度、吸管、記錄顏色、RGB/CSS 色碼）"
+                    title={t('canvas.ink.colorTriggerTitle')}
                     className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[11px] font-semibold transition ${
                       colorPopoverOpen
                         ? 'border-indigo-500 bg-indigo-500/15 text-indigo-500'
@@ -2597,13 +2609,16 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                 {/* Stroke Width (4 quick dots + compact slider — no keyboard shortcuts) */}
                 <div className="h-4 w-px bg-slate-400/30" />
                 <div className="flex items-center gap-1">
-                  {PEN_WIDTH_PRESETS.map((preset) => (
+                  {penWidthPresets.map((preset) => (
                     <button
                       key={preset.id}
                       type="button"
                       data-ink-width={preset.id}
                       onClick={() => setInkWidth(preset.width)}
-                      title={`線條粗細：${preset.label} (${preset.width}px)`}
+                      title={t('canvas.ink.widthPresetTitle', {
+                        label: preset.label,
+                        width: preset.width,
+                      })}
                       className={`flex h-6 w-6 items-center justify-center rounded-lg border transition ${
                         Math.abs(inkWidth - preset.width) < 0.4
                           ? 'border-indigo-500 bg-indigo-500/15'
@@ -2621,14 +2636,14 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                   ))}
                   <input
                     type="range"
-                    aria-label="筆寬微調"
+                    aria-label={t('canvas.ink.widthSliderAria')}
                     data-ink-width-slider
                     min={1.5}
                     max={24}
                     step={0.5}
                     value={inkWidth}
                     onChange={(e) => setInkWidth(Number(e.target.value))}
-                    title={`線條粗細：${inkWidth}px`}
+                    title={t('canvas.ink.widthSliderTitle', { width: inkWidth })}
                     className="ml-0.5 h-1.5 w-14 cursor-pointer accent-indigo-500"
                   />
                 </div>
@@ -2640,7 +2655,9 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                   data-ink-toggle-dashed
                   data-ink-dashed={inkDashed ? 'true' : 'false'}
                   onClick={() => setInkDashed((v) => !v)}
-                  title={inkDashed ? '目前為虛線模式（點擊切回實線）' : '切換虛線模式'}
+                  title={
+                    inkDashed ? t('canvas.ink.dashedOnTitle') : t('canvas.ink.dashedOffTitle')
+                  }
                   className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                     inkDashed
                       ? 'bg-indigo-500/20 text-indigo-500'
@@ -2648,7 +2665,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                   }`}
                 >
                   <span className="font-mono text-xs leading-none">{inkDashed ? '┄' : '━'}</span>
-                  <span>{inkDashed ? '虛線' : '實線'}</span>
+                  <span>{inkDashed ? t('canvas.ink.dashed') : t('canvas.ink.solid')}</span>
                 </button>
 
                 {/* Arrow Mode (for Pen & Line — no shortcut) */}
@@ -2662,7 +2679,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                         cur === 'none' ? 'end' : cur === 'end' ? 'both' : 'none'
                       )
                     }
-                    title="點擊切換箭頭模式：無箭頭 → 單向箭頭 → 雙向箭頭"
+                    title={t('canvas.ink.arrowModeTitle')}
                     className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                       inkArrowMode !== 'none'
                         ? 'bg-indigo-500/20 text-indigo-500'
@@ -2678,10 +2695,10 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                     )}
                     <span>
                       {inkArrowMode === 'both'
-                        ? '雙箭頭'
+                        ? t('canvas.ink.arrowBoth')
                         : inkArrowMode === 'end'
-                          ? '單箭頭'
-                          : '無箭頭'}
+                          ? t('canvas.ink.arrowEnd')
+                          : t('canvas.ink.arrowNone')}
                     </span>
                   </button>
                 )}
@@ -2692,14 +2709,16 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                     type="button"
                     data-ink-toggle-fill
                     onClick={() => setInkShapeFill((v) => !v)}
-                    title={inkShapeFill ? '淡透明填底已開啟（點擊改為鏤空線框）' : '切換淡透明填底'}
+                    title={
+                      inkShapeFill ? t('canvas.ink.fillOnTitle') : t('canvas.ink.fillOffTitle')
+                    }
                     className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                       inkShapeFill
                         ? 'bg-indigo-500/20 text-indigo-500'
                         : 'opacity-75 hover:bg-slate-500/10 hover:opacity-100'
                     }`}
                   >
-                    <span>{inkShapeFill ? '淡填底' : '鏤空'}</span>
+                    <span>{inkShapeFill ? t('canvas.ink.filled') : t('canvas.ink.outline')}</span>
                   </button>
                 )}
               </>
@@ -2712,19 +2731,19 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               type="button"
               data-ink-new-layer
               onClick={startNewInkLayerSession}
-              title="直接開新塗鴉圖層（不需退出即可切分下一個可獨立移動／旋轉的圖層）"
+              title={t('canvas.ink.newLayerTitle')}
               className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold opacity-80 transition hover:bg-indigo-500/15 hover:text-indigo-500 hover:opacity-100"
             >
               <Plus className="h-3 w-3" />
               <Layers className="h-3 w-3" />
-              <span>新圖層</span>
+              <span>{t('canvas.ink.newLayer')}</span>
             </button>
 
             <button
               type="button"
               data-ink-toggle-visible
               onClick={() => setShowInkLayer((v) => !v)}
-              title={showInkLayer ? '隱藏所有塗鴉圖層（資料仍會保留）' : '顯示所有塗鴉圖層'}
+              title={showInkLayer ? t('canvas.ink.hideAllTitle') : t('canvas.ink.showAllTitle')}
               className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                 showInkLayer
                   ? 'opacity-85 hover:bg-slate-500/10'
@@ -2732,7 +2751,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               }`}
             >
               {showInkLayer ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-              <span>{inkLayers.length} 層</span>
+              <span>{t('canvas.ink.layerCount', { count: inkLayers.length })}</span>
             </button>
 
             <button
@@ -2740,21 +2759,21 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               data-ink-clear-all
               disabled={totalInkStrokeCount === 0}
               onClick={clearAllInkLayers}
-              title="清空目前畫布的所有塗鴉圖層（可 Ctrl+Z 復原）"
+              title={t('canvas.ink.clearAllTitle')}
               className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-500 transition hover:bg-rose-500/15 disabled:opacity-35"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              <span>清空</span>
+              <span>{t('common.clear')}</span>
             </button>
 
             <button
               type="button"
               data-ink-exit
               onClick={exitInkMode}
-              title="完成繪製並收合為單一可移動／旋轉圖層 (Esc 或 Ctrl+Shift+D)"
+              title={t('canvas.ink.exitTitle')}
               className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white shadow-xs transition hover:bg-emerald-500"
             >
-              <span>完成</span>
+              <span>{t('common.done')}</span>
               <X className="h-3 w-3" />
             </button>
           </div>
@@ -2774,7 +2793,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               type="button"
               data-canvas-tool="select"
               onClick={() => setCanvasTool('select')}
-              title="左鍵拖曳框選多節點（右鍵／中鍵／按住 Space+左鍵隨時平移畫布）"
+              title={t('canvas.mode.selectTitle')}
               className={`flex items-center gap-1 rounded-lg px-2 py-1 transition ${
                 canvasTool === 'select'
                   ? 'bg-indigo-600 text-white shadow-xs'
@@ -2782,13 +2801,13 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               }`}
             >
               <BoxSelect className="h-3 w-3" />
-              <span>框選</span>
+              <span>{t('canvas.mode.select')}</span>
             </button>
             <button
               type="button"
               data-canvas-tool="pan"
               onClick={() => setCanvasTool('pan')}
-              title="左鍵拖曳平移畫布（按住 Shift+左鍵隨時框選多節點）"
+              title={t('canvas.mode.panTitle')}
               className={`flex items-center gap-1 rounded-lg px-2 py-1 transition ${
                 canvasTool === 'pan'
                   ? 'bg-indigo-600 text-white shadow-xs'
@@ -2796,7 +2815,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               }`}
             >
               <Hand className="h-3 w-3" />
-              <span>移動</span>
+              <span>{t('canvas.mode.pan')}</span>
             </button>
             <button
               type="button"
@@ -2805,7 +2824,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                 if (inkTool === 'off') enterInkMode();
                 else exitInkMode();
               }}
-              title="PureRef 風格塗鴉模式（畫筆／直線／圓圈／方格、可移動與 Ctrl 自由旋轉，快捷鍵 Ctrl+Shift+D 或 Alt+P）"
+              title={t('canvas.mode.drawTitle')}
               className={`flex items-center gap-1 rounded-lg px-2 py-1 transition ${
                 inkTool !== 'off'
                   ? 'bg-rose-600 text-white shadow-xs'
@@ -2813,7 +2832,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               }`}
             >
               <PenTool className="h-3 w-3" />
-              <span>塗鴉</span>
+              <span>{t('canvas.mode.draw')}</span>
               {inkLayers.length > 0 && (
                 <span
                   className={`rounded-full px-1 text-[9.5px] font-bold ${
@@ -2830,7 +2849,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                   type="button"
                   data-canvas-ink-visibility-pill
                   onClick={() => setShowInkLayer((v) => !v)}
-                  title={showInkLayer ? '隱藏目前塗鴉圖層' : '顯示已隱藏的塗鴉圖層'}
+                  title={showInkLayer ? t('canvas.mode.hideInkTitle') : t('canvas.mode.showInkTitle')}
                   className={`flex items-center rounded-lg px-1.5 py-1 transition ${
                     showInkLayer ? 'opacity-70 hover:opacity-100' : 'bg-amber-500/20 text-amber-600'
                   }`}
@@ -2847,11 +2866,11 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                       })
                     )
                   }
-                  title="一鍵將「心智圖＋手繪塗鴉」交給多模態 AI Agent 整理成全新檔案（原檔與塗鴉完整保留）"
+                  title={t('canvas.mode.aiOrganizeTitle')}
                   className="flex items-center gap-1 rounded-lg bg-indigo-600/12 px-2 py-1 text-[11px] font-semibold text-indigo-600 transition hover:bg-indigo-600/22 dark:bg-indigo-500/20 dark:text-indigo-300 dark:hover:bg-indigo-500/30"
                 >
                   <Sparkles className="h-3 w-3" />
-                  <span>AI 整理新檔</span>
+                  <span>{t('canvas.mode.aiOrganize')}</span>
                 </button>
               </>
             )}
@@ -2864,12 +2883,16 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               data-snap-enabled={snapToGrid ? 'true' : 'false'}
               onClick={() => {
                 updateSettings({ snapToGrid: !snapToGrid });
-                showToast(!snapToGrid ? `🧲 已開啟背景網格吸附（${gridSize}px）` : '已關閉網格吸附（完全自由定位）');
+                showToast(
+                  !snapToGrid
+                    ? t('canvas.mode.snapOnToast', { size: gridSize })
+                    : t('canvas.mode.snapOffToast')
+                );
               }}
               title={
                 snapToGrid
-                  ? `背景網格吸附已開啟（${gridSize}px），點擊切換為完全自由定位`
-                  : '背景網格吸附已關閉，點擊開啟自動對齊背景點格'
+                  ? t('canvas.mode.snapOnTitle', { size: gridSize })
+                  : t('canvas.mode.snapOffTitle')
               }
               className={`flex items-center gap-1 rounded-lg px-2 py-1 transition ${
                 snapToGrid
@@ -2880,7 +2903,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               }`}
             >
               <Magnet className="h-3 w-3" />
-              <span>吸附網格</span>
+              <span>{t('canvas.mode.snap')}</span>
             </button>
 
             <div className="mx-0.5 h-4 w-px bg-slate-400/30" />
@@ -2891,8 +2914,8 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               onClick={resetAllBranchOffsets}
               title={
                 hasAnyBranchOffset
-                  ? '一鍵清除所有第 1 層主分支的自由偏移並恢復自動對齊'
-                  : '目前第 1 層主分支皆已自動對齊；當您拖曳第 1 層主分支到空白處自由微調後，點此可一鍵恢復整齊排版'
+                  ? t('canvas.mode.resetOffsetsActiveTitle')
+                  : t('canvas.mode.resetOffsetsIdleTitle')
               }
               className={`flex items-center gap-1 rounded-lg px-2 py-1 transition ${
                 hasAnyBranchOffset
@@ -2903,7 +2926,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               }`}
             >
               <RotateCcw className="h-3 w-3" />
-              <span>重置對齊</span>
+              <span>{t('canvas.mode.resetOffsets')}</span>
             </button>
 
             {/* Logic Chart Dedicated Per-Branch Flip, Global Flip & Line Style Switcher */}
@@ -2920,8 +2943,8 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                     onClick={() => flipLogicBranchSide()}
                     title={
                       hasBranchSelected
-                        ? '僅翻轉目前選中分支（支援多選）的左／右方向（快捷鍵 Alt+F）'
-                        : '請先點選任一分支即可單獨翻轉左／右；目前選中根節點將翻轉全圖（Alt+F）'
+                        ? t('canvas.mode.flipBranchSelectedTitle')
+                        : t('canvas.mode.flipBranchIdleTitle')
                     }
                     className={`flex items-center gap-1 rounded-lg px-2 py-1 transition ${
                       hasBranchSelected
@@ -2932,26 +2955,30 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                     }`}
                   >
                     <ArrowLeftRight className="h-3 w-3" />
-                    <span>翻轉分支</span>
+                    <span>{t('canvas.mode.flipBranch')}</span>
                   </button>
                   <button
                     type="button"
                     data-canvas-toggle-logic-dir
                     onClick={toggleLogicDirection}
-                    title="全圖一鍵統一翻轉邏輯圖方向（全部朝右 ⇄ 全部朝左，快捷鍵 Alt+Shift+F）"
+                    title={t('canvas.mode.flipAllLogicTitle')}
                     className={`flex items-center gap-1 rounded-lg px-2 py-1 transition ${
                       theme.isDark
                         ? 'bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30'
                         : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
                     }`}
                   >
-                    <span>{sheet.structure === 'logic-left' ? '← 全左' : '全右 →'}</span>
+                    <span>
+                      {sheet.structure === 'logic-left'
+                        ? t('canvas.mode.logicAllLeft')
+                        : t('canvas.mode.logicAllRight')}
+                    </span>
                   </button>
                   <button
                     type="button"
                     data-canvas-toggle-logic-line
                     onClick={toggleLogicLineStyle}
-                    title="切換邏輯圖連線風格：經典圓角折線 ⇄ 柔順曲線"
+                    title={t('canvas.mode.logicLineStyleTitle')}
                     className={`flex items-center gap-1 rounded-lg px-2 py-1 transition ${
                       (sheet.logicLineStyle ?? 'elbow') === 'curve'
                         ? theme.isDark
@@ -2965,7 +2992,11 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                     ) : (
                       <GitBranch className="h-3 w-3" />
                     )}
-                    <span>{(sheet.logicLineStyle ?? 'elbow') === 'curve' ? '曲線' : '折線'}</span>
+                    <span>
+                      {(sheet.logicLineStyle ?? 'elbow') === 'curve'
+                        ? t('canvas.mode.lineCurve')
+                        : t('canvas.mode.lineElbow')}
+                    </span>
                   </button>
                 </>
               );
@@ -2985,7 +3016,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
             }`}
           >
             <span className="rounded-lg bg-indigo-600 px-2 py-0.5 text-[11px] font-bold text-white">
-              已選 {selectedTopicIds.length} 個節點
+              {t('canvas.batch.selectedCount', { count: selectedTopicIds.length })}
             </span>
 
             <div className="flex items-center gap-1">
@@ -2994,7 +3025,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                   key={hex}
                   type="button"
                   data-batch-color={hex}
-                  title={`批次填色 ${hex}`}
+                  title={t('canvas.batch.fillTitle', { hex })}
                   onClick={() => batchUpdateTopicStyle(selectedTopicIds, { bgColor: hex })}
                   style={{ backgroundColor: hex }}
                   className="h-4.5 w-4.5 rounded-full border border-slate-400/50 transition hover:scale-115"
@@ -3011,7 +3042,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-slate-500/15"
             >
               <CheckSquare className="h-3.5 w-3.5 text-indigo-500" />
-              <span>設待辦</span>
+              <span>{t('canvas.batch.setTodo')}</span>
             </button>
 
             <button
@@ -3020,7 +3051,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               onClick={() => batchSetTaskStatus(selectedTopicIds, 'done')}
               className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-emerald-600 hover:bg-emerald-500/15"
             >
-              <span>✓ 已完成</span>
+              <span>{t('canvas.batch.setDone')}</span>
             </button>
 
             {showBatchTagInput ? (
@@ -3039,7 +3070,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                   autoFocus
                   value={batchTagDraft}
                   onChange={(e) => setBatchTagDraft(e.target.value)}
-                  placeholder="輸入標籤…"
+                  placeholder={t('canvas.batch.tagPlaceholder')}
                   className={`w-24 rounded-md border px-2 py-0.5 text-[11px] outline-none focus:border-indigo-500 ${
                     theme.isDark
                       ? 'border-slate-700 bg-slate-800 text-white'
@@ -3050,7 +3081,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                   type="submit"
                   className="rounded-md bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white"
                 >
-                  加入
+                  {t('canvas.batch.addTagConfirm')}
                 </button>
               </form>
             ) : (
@@ -3061,7 +3092,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                 className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-slate-500/15"
               >
                 <Tag className="h-3.5 w-3.5 text-amber-500" />
-                <span>加標籤</span>
+                <span>{t('canvas.batch.addTag')}</span>
               </button>
             )}
 
@@ -3072,13 +3103,13 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-500 hover:bg-rose-500/15"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              <span>批次刪除</span>
+              <span>{t('canvas.batch.delete')}</span>
             </button>
 
             <button
               type="button"
               onClick={clearMultiSelection}
-              title="取消多選 (Esc)"
+              title={t('canvas.batch.clearTitle')}
               className="rounded-lg p-1 opacity-65 hover:bg-slate-500/15 hover:opacity-100"
             >
               <X className="h-3.5 w-3.5" />
@@ -3090,13 +3121,13 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
             data-linking-banner
             className="absolute left-1/2 top-3 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full bg-pink-600 px-4 py-1.5 text-xs font-semibold text-white shadow-lg"
           >
-            <span>關聯線模式 (Ctrl+L)：移動滑鼠點擊目標節點立即連結</span>
+            <span>{t('canvas.linking.banner')}</span>
             <button
               type="button"
               onClick={cancelRelationshipLinking}
               className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] hover:bg-white/30"
             >
-              取消 (Esc)
+              {t('canvas.linking.cancel')}
             </button>
           </div>
         )}
@@ -3134,7 +3165,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                 cp1Offset: undefined,
                 cp2Offset: undefined,
               });
-              showToast('已重新連接關聯線');
+              showToast(t('canvas.relationship.reattachedToast'));
             }}
             onResetRelationshipCurve={resetRelationshipCurve}
             onRemoveRelationship={removeRelationship}

@@ -1,3 +1,5 @@
+import { getActiveLocale, type ResolvedLocale } from '../i18n/core';
+import { t, type TranslationKey } from '../i18n/messages';
 import { deriveThemeFromPalette, normalizeHex, parsePaletteInput } from './themeGenerator';
 import type { MindMapTheme } from './types';
 
@@ -74,8 +76,26 @@ export const THEMES: MindMapTheme[] = BUILTIN_THEMES;
 
 const BUILTIN_THEME_IDS = new Set(BUILTIN_THEMES.map((t) => t.id));
 
+const BUILTIN_THEME_NAME_KEYS: Record<string, TranslationKey> = {
+  'rainbow-light': 'theme.builtin.rainbow-light',
+  'business-light': 'theme.builtin.business-light',
+  'botanical-light': 'theme.builtin.botanical-light',
+  'aurora-dark': 'theme.builtin.aurora-dark',
+};
+
 export function isBuiltInThemeId(themeId: string): boolean {
   return BUILTIN_THEME_IDS.has(themeId);
+}
+
+export function getThemeDisplayName(
+  theme: Pick<MindMapTheme, 'id' | 'name' | 'isCustom'>,
+  locale: ResolvedLocale = getActiveLocale()
+): string {
+  if (!theme.isCustom) {
+    const key = BUILTIN_THEME_NAME_KEYS[theme.id];
+    if (key) return t(key, undefined, locale);
+  }
+  return theme.name;
 }
 
 function sanitizeColorString(value: unknown, fallback: string): string {
@@ -100,7 +120,8 @@ function sanitizeDotColor(value: unknown, fallback: string): string {
  */
 export function sanitizeCustomTheme(
   raw: unknown,
-  fallbackIndex = 0
+  fallbackIndex = 0,
+  locale: ResolvedLocale = getActiveLocale()
 ): MindMapTheme | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
@@ -120,7 +141,10 @@ export function sanitizeCustomTheme(
     return deriveThemeFromPalette({
       palette: colors,
       isDark: Boolean(obj.isDark),
-      name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : '匯入色票主題',
+      name:
+        typeof obj.name === 'string' && obj.name.trim()
+          ? obj.name.trim()
+          : t('theme.default.importedPalette', undefined, locale),
       id: safeId,
     });
   }
@@ -148,7 +172,7 @@ export function sanitizeCustomTheme(
   const safeName =
     typeof obj.name === 'string' && obj.name.trim()
       ? obj.name.trim().slice(0, 48)
-      : `自訂主題 ${fallbackIndex + 1}`;
+      : t('theme.default.customNumbered', { index: fallbackIndex + 1 }, locale);
 
   const sourcePalette = Array.isArray(obj.sourcePalette)
     ? obj.sourcePalette
@@ -211,14 +235,17 @@ export function sanitizeCustomThemes(raw: unknown): MindMapTheme[] {
  * 支援 Jotbrink 匯出包（{ themes: [...] }）、單一主題 JSON、陣列、settings.json（{ customThemes: [...] }）、
  * 簡易色票 JSON（{ name, isDark, palette }）或純文字色票清單。
  */
-export function parseImportedThemesJson(rawText: string): {
+export function parseImportedThemesJson(
+  rawText: string,
+  locale: ResolvedLocale = getActiveLocale()
+): {
   themes: MindMapTheme[];
   warnings: string[];
 } {
   const warnings: string[] = [];
   const trimmed = rawText.trim();
   if (!trimmed) {
-    return { themes: [], warnings: ['匯入內容為空'] };
+    return { themes: [], warnings: [t('theme.import.empty', undefined, locale)] };
   }
 
   try {
@@ -237,7 +264,7 @@ export function parseImportedThemesJson(rawText: string): {
               deriveThemeFromPalette({
                 palette: colors,
                 isDark: false,
-                name: '匯入色票主題',
+                name: t('theme.default.importedPalette', undefined, locale),
               }),
             ],
             warnings: [],
@@ -258,7 +285,7 @@ export function parseImportedThemesJson(rawText: string): {
 
     const themes = sanitizeCustomThemes(candidates);
     if (themes.length === 0) {
-      warnings.push('JSON 中找不到有效的主題結構或色票陣列');
+      warnings.push(t('theme.import.noValidStructure', undefined, locale));
     }
     return { themes, warnings };
   } catch {
@@ -270,13 +297,13 @@ export function parseImportedThemesJson(rawText: string): {
           deriveThemeFromPalette({
             palette,
             isDark: false,
-            name: '匯入色票主題',
+            name: t('theme.default.importedPalette', undefined, locale),
           }),
         ],
-        warnings: ['已將純文字色票自動推導為完整主題'],
+        warnings: [t('theme.import.derivedFromPlainText', undefined, locale)],
       };
     }
-    return { themes: [], warnings: ['無法解析檔案，請確認為有效的主題 JSON 或色票文字'] };
+    return { themes: [], warnings: [t('theme.import.parseFailed', undefined, locale)] };
   }
 }
 

@@ -23,7 +23,7 @@ export function getDefaultHistoryBaseDir(): string {
 export function sanitizeSnapshotId(rawId: string): string {
   const cleaned = rawId.trim().replace(/[^a-zA-Z0-9_-]/g, '');
   if (!cleaned) {
-    throw new Error('無效的快照 ID');
+    throw new Error('Invalid snapshot ID');
   }
   return cleaned;
 }
@@ -36,7 +36,7 @@ export function getWorkbookHistoryDir(
   const full = path.resolve(historyBaseDir, safeWbId);
   const resolvedBase = path.resolve(historyBaseDir);
   if (!full.startsWith(resolvedBase)) {
-    throw new Error('非法的歷史目錄路徑');
+    throw new Error('Invalid history directory path');
   }
   return full;
 }
@@ -50,7 +50,7 @@ function getSnapshotFilePath(wbDir: string, snapshotId: string): string {
   const full = path.resolve(wbDir, `${safeSnapId}.snapshot.json`);
   const resolvedWbDir = path.resolve(wbDir);
   if (!full.startsWith(resolvedWbDir)) {
-    throw new Error('非法的快照檔案路徑');
+    throw new Error('Invalid snapshot file path');
   }
   return full;
 }
@@ -106,7 +106,7 @@ export async function createSnapshotOnDisk(
 }> {
   const { workbook, trigger, label } = params;
   if (!workbook || typeof workbook.id !== 'string' || !Array.isArray(workbook.sheets)) {
-    throw new Error('無效的工作簿資料，無法建立快照');
+    throw new Error('Invalid workbook data; unable to create snapshot');
   }
 
   const wbDir = getWorkbookHistoryDir(workbook.id, historyBaseDir);
@@ -142,7 +142,7 @@ export async function createSnapshotOnDisk(
     workbookName: workbook.name,
     createdAt: now,
     trigger,
-    label: label.trim() || (trigger === 'manual' ? '手動里程碑' : '自動安全備份'),
+    label: label.trim() || (trigger === 'manual' ? 'Manual Milestone' : 'Auto Safety Backup'),
     pinned,
     sheetCount: workbook.sheets.length,
     topicCount: countWorkbookTopics(workbook),
@@ -263,7 +263,7 @@ async function readJsonBody(req: IncomingMessage, maxBytes = 25 * 1024 * 1024): 
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
     if (total > maxBytes) {
-      throw new Error('快照大小超過上限（25MB）');
+      throw new Error('Snapshot payload exceeds limit (25MB)');
     }
     chunks.push(buf);
   }
@@ -307,7 +307,7 @@ export async function handleHistoryHttp(
         const pinned = typeof body.pinned === 'boolean' ? body.pinned : undefined;
         if (!workbook) {
           res.statusCode = 400;
-          res.end(JSON.stringify({ error: '缺少工作簿資料' }));
+          res.end(JSON.stringify({ error: 'Missing workbook data' }));
           return true;
         }
         const created = await createSnapshotOnDisk({
@@ -332,7 +332,7 @@ export async function handleHistoryHttp(
         const snapshot = await readSnapshotFromDisk(workbookId, snapshotId);
         if (!snapshot) {
           res.statusCode = 404;
-          res.end(JSON.stringify({ error: '找不到該歷史快照' }));
+          res.end(JSON.stringify({ error: 'History snapshot not found' }));
           return true;
         }
         res.statusCode = 200;
@@ -348,7 +348,7 @@ export async function handleHistoryHttp(
         });
         if (!updated) {
           res.statusCode = 404;
-          res.end(JSON.stringify({ error: '找不到該歷史快照' }));
+          res.end(JSON.stringify({ error: 'History snapshot not found' }));
           return true;
         }
         res.statusCode = 200;
@@ -370,7 +370,7 @@ export async function handleHistoryHttp(
   } catch (err) {
     res.statusCode = 422;
     res.end(
-      JSON.stringify({ error: err instanceof Error ? err.message : '版本歷史操作失敗' })
+      JSON.stringify({ error: err instanceof Error ? err.message : 'Version history operation failed' })
     );
     return true;
   }

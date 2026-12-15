@@ -1,13 +1,18 @@
 import { produce } from 'immer';
 import { nanoid } from 'nanoid';
 import { create } from 'zustand';
-import { computeInkLayerLocalBounds, LEGACY_STROKES_LAYER_ID } from '../core/inkStrokes';
+import {
+  computeInkLayerLocalBounds,
+  getDefaultInkLayerName,
+  getLegacyInkLayerName,
+  LEGACY_STROKES_LAYER_ID,
+} from '../core/inkStrokes';
 import {
   detectPreliminaryMediaType,
   formatUrlFallbackTitle,
 } from '../core/linkDisplay';
 import { cycleTaskStatus, toggleMarkerList } from '../core/markers';
-import { JOTBRINK_TEMPLATES } from '../core/templates';
+import { getJotbrinkTemplateById, JOTBRINK_TEMPLATES } from '../core/templates';
 import {
   addChildTopic,
   addFloatingTopic,
@@ -83,10 +88,29 @@ import {
   saveWorkbook,
   saveWorkbookLocalCache,
 } from './storage';
+import { getActiveLocale, isChineseLocale } from '../i18n/core';
+import { t } from '../i18n/messages';
 import { useSettingsStore } from './useSettingsStore';
 
 const MAX_HISTORY = 60;
-const PLACEHOLDER_TITLES = new Set(['主要主題', '子主題', '分支主題', '空白主題', '自由主題', '']);
+const PLACEHOLDER_TITLES = new Set([
+  '主要主題',
+  '子主題',
+  '分支主題',
+  '空白主題',
+  '自由主題',
+  '主要主题',
+  '子主题',
+  '分支主题',
+  '空白主题',
+  '自由主题',
+  'Main Topic',
+  'Subtopic',
+  'Branch Topic',
+  'Blank Topic',
+  'Floating Topic',
+  '',
+]);
 
 export type SplitMode = 'off' | 'workbook' | 'view' | 'note';
 export type SecondaryViewKind =
@@ -480,7 +504,7 @@ interface WorkbookState {
   showToast: (message: string) => void;
 }
 
-const initialWb = createWelcomeWorkbook();
+const initialWb = createWelcomeWorkbook(getActiveLocale());
 
 export const useWorkbookStore = create<WorkbookState>((set, get) => {
   const performSaveNow = async (wb: Workbook) => {
@@ -546,7 +570,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     });
 
     if (pushed?.merged) {
-      get().showToast(`🔄 已自動無衝突合併他視窗／Agent 變更 (Rev #${pushed.revision})`);
+      get().showToast(t('store.sync.autoMerged', { rev: pushed.revision }));
     }
   };
 
@@ -730,7 +754,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         const topic = sheet?.topics[topicId];
         if (!topic?.link || topic.link.url !== url) return;
 
-        const message = err instanceof Error ? err.message : '無法抓取連結資訊';
+        const message = err instanceof Error ? err.message : t('store.link.fetchFailed');
         commit(
           (draft) => {
             const draftSheet = draft.sheets.find((s) => s.id === sheetId);
@@ -868,14 +892,24 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       if (isCurrentActive) {
         if (options.isAgentOp) {
           const src = options.source || 'MCP Agent';
-          const detail = options.summary ? `：${options.summary}` : '';
+          const detail = options.summary
+            ? isChineseLocale(getActiveLocale())
+              ? `：${options.summary}`
+              : `: ${options.summary}`
+            : '';
           get().showToast(
-            `🤖 ${src}${detail}（Rev #${incomingRev || adoptedWb.revision || 1} · 已自動備份）`
+            t('store.sync.agentAdopted', {
+              source: src,
+              detail,
+              rev: incomingRev || adoptedWb.revision || 1,
+            })
           );
         } else if (mergedWithLocal) {
-          get().showToast(`🔄 已無衝突合併其他視窗的即時修改 (Rev #${incomingRev})`);
+          get().showToast(t('store.sync.mergedPeer', { rev: incomingRev }));
         } else if (options.source) {
-          get().showToast(`🔄 已同步來自「${options.source}」的更新 (Rev #${incomingRev})`);
+          get().showToast(
+            t('store.sync.syncedSource', { source: options.source, rev: incomingRev })
+          );
         }
       }
     },
@@ -918,14 +952,14 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         if (!options.silent) {
           get().showToast(
             res.skipped
-              ? '目前內容與最新快照相同，無需重複備份'
-              : `已建立還原點「${res.meta.label}」`
+              ? t('store.history.unchanged')
+              : t('store.history.created', { label: res.meta.label })
           );
         }
         return res.meta;
       } catch {
         if (!options.silent) {
-          get().showToast('建立版本快照失敗，請檢查本機服務狀態');
+          get().showToast(t('store.history.createFailed'));
         }
         return null;
       }
@@ -937,7 +971,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       // Always capture a pre-restore safety point so restoration itself is 100% reversible
       await get().createSafetySnapshot(
         'pre-restore',
-        `還原至「${snapshot.meta.label}」前的安全備份`,
+        t('store.history.preRestoreLabel', { label: snapshot.meta.label }),
         { silent: true, workbookOverride: currentWb }
       );
 
@@ -964,7 +998,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       }));
 
       await performSaveNow(restored);
-      get().showToast(`已還原至「${snapshot.meta.label}」（還原前狀態已自動備份）`);
+      get().showToast(t('store.history.restored', { label: snapshot.meta.label }));
     },
 
     saveSnapshotAsNewWorkbook: async (snapshot) => {
@@ -973,7 +1007,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const copy: Workbook = {
         ...structuredClone(snapshot.workbook),
         id: createWorkbookId(),
-        name: `${snapshot.workbook.name}（快照副本）`,
+        name: t('workbook.snapshotCopyName', { name: snapshot.workbook.name }),
         createdAt: now,
         updatedAt: now,
       };
@@ -986,7 +1020,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           diskWorkbooksDir: getLastDiskWorkbooksDir() ?? get().diskWorkbooksDir,
         },
       });
-      get().showToast(`已將快照另存為新檔案「${copy.name}」`);
+      get().showToast(t('store.history.savedAsNew', { name: copy.name }));
     },
 
     showToast: (message) => {
@@ -1002,7 +1036,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const storedList = await listWorkbooks();
 
       if (storedList.length === 0) {
-        const welcome = createWelcomeWorkbook();
+        const welcome = createWelcomeWorkbook(getActiveLocale());
         const saveRes = await saveWorkbook(welcome);
         await saveLastWorkbookId(welcome.id);
         set({
@@ -1061,7 +1095,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
     createNewWorkbook: async (name) => {
       await get().flushPendingSave();
-      const wb = createBlankWorkbook(name || `未命名心智圖 ${get().workbookList.length + 1}`);
+      const wb = createBlankWorkbook(
+        name || t('workbook.untitledNumbered', { index: get().workbookList.length + 1 })
+      );
       const saveRes = await saveWorkbook(wb);
       await saveLastWorkbookId(wb.id);
       activateWorkbookInState(wb, {
@@ -1071,12 +1107,14 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           diskWorkbooksDir: getLastDiskWorkbooksDir() ?? get().diskWorkbooksDir,
         },
       });
-      get().showToast(`已建立新檔案「${wb.name}」`);
+      get().showToast(t('store.workbook.created', { name: wb.name }));
     },
 
     createWorkbookFromTemplate: async (templateId) => {
       await get().flushPendingSave();
-      const tpl = JOTBRINK_TEMPLATES.find((t) => t.id === templateId);
+      const tpl =
+        getJotbrinkTemplateById(templateId, getActiveLocale()) ??
+        JOTBRINK_TEMPLATES.find((item) => item.id === templateId);
       if (!tpl) return;
       const wb = tpl.build();
       const saveRes = await saveWorkbook(wb);
@@ -1089,7 +1127,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           diskWorkbooksDir: getLastDiskWorkbooksDir() ?? get().diskWorkbooksDir,
         },
       });
-      get().showToast(`已從範本建立「${wb.name}」`);
+      get().showToast(t('store.workbook.createdFromTemplate', { name: wb.name }));
     },
 
     openWorkbook: async (id) => {
@@ -1121,7 +1159,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     closeWorkbookTab: async (id) => {
       const state = get();
       if (state.openWorkbookIds.length <= 1) {
-        get().showToast('至少需保留一個開啟中的檔案分頁');
+        get().showToast(t('store.workbook.keepOneTab'));
         return;
       }
       if (state.workbook.id === id) {
@@ -1392,7 +1430,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const targetWbId =
         state.activePane === 'left' ? state.rightWorkbookId : state.leftWorkbookId;
       if (!targetWbId || targetWbId === sourceWb.id) {
-        get().showToast('請先在兩側並排開啟兩份不同檔案，再跨面板複製分支');
+        get().showToast(t('store.workbook.splitCopyNeedTwo'));
         return false;
       }
 
@@ -1439,7 +1477,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       });
 
       await saveWorkbook(nextTarget);
-      get().showToast(`已將「${sourceTopic.title}」分支複製至對側檔案「${nextTarget.name}」`);
+      get().showToast(
+        t('store.workbook.splitCopied', { topic: sourceTopic.title, target: nextTarget.name })
+      );
       return true;
     },
 
@@ -1458,7 +1498,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const copy: Workbook = {
         ...structuredClone(source),
         id: createWorkbookId(),
-        name: `${source.name} (副本)`,
+        name: t('workbook.copyName', { name: source.name }),
         createdAt: now,
         updatedAt: now,
       };
@@ -1469,14 +1509,14 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           workbookList: [summarizeWorkbook(copy), ...get().workbookList],
         },
       });
-      get().showToast(`已複製為「${copy.name}」`);
+      get().showToast(t('store.workbook.duplicated', { name: copy.name }));
     },
 
     removeWorkbook: async (id) => {
       await deleteWorkbookFromDb(id);
       const remaining = (await listWorkbooks()).filter((w) => w.id !== id);
       if (remaining.length === 0) {
-        const fresh = createBlankWorkbook('我的心智圖');
+        const fresh = createBlankWorkbook(t('workbook.myMindMap'));
         await saveWorkbook(fresh);
         await saveLastWorkbookId(fresh.id);
         set((state) => ({
@@ -1538,7 +1578,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           rightWorkbookId: state.rightWorkbookId === id ? null : state.rightWorkbookId,
         }));
       }
-      get().showToast('已刪除檔案');
+      get().showToast(t('store.workbook.deleted'));
     },
 
     importWorkbookObject: async (wb) => {
@@ -1557,13 +1597,13 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           workbookList: [summarizeWorkbook(imported), ...get().workbookList],
         },
       });
-      get().showToast(`已匯入「${imported.name}」`);
+      get().showToast(t('store.workbook.imported', { name: imported.name }));
     },
 
     createWorkbookFromMarkdown: async (name, markdown, options = {}) => {
       const currentSheet = getActiveSheet(get().workbook);
       const structure = options.structure ?? currentSheet.structure ?? 'mind-map';
-      const cleanName = name.trim() || 'AI 整理新心智圖';
+      const cleanName = name.trim() || t('workbook.aiOrganized');
       const wb = createBlankWorkbook(cleanName, structure);
       wb.revision = 1;
       const newSheet = getActiveSheet(wb);
@@ -1607,7 +1647,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           },
         },
       });
-      get().showToast(`✨ 已建立並開啟新心智圖「${wb.name}」（原檔案與塗鴉完整保留）`);
+      get().showToast(t('store.workbook.aiCreatedAndOpened', { name: wb.name }));
       return wb;
     },
 
@@ -1630,7 +1670,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
             },
           },
         });
-        get().showToast(`🤖 ${source} 已建立全新檔案「${wb.name}」並為您開啟新分頁`);
+        get().showToast(t('store.workbook.externalCreatedOpened', { source, name: wb.name }));
       } else {
         set((state) => ({
           workbookList: [
@@ -1642,7 +1682,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
             [wb.id]: structuredClone(wb),
           },
         }));
-        get().showToast(`🤖 ${source} 已建立新檔案「${wb.name}」（可由檔案總管開啟）`);
+        get().showToast(t('store.workbook.externalCreated', { source, name: wb.name }));
       }
     },
 
@@ -1673,7 +1713,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const currentSheet = getActiveSheet(get().workbook);
       const nextNum = get().workbook.sheets.length + 1;
       const newSheet = createNewSheet(
-        title || `畫布 ${nextNum}`,
+        title || t('sheet.numbered', { index: nextNum }),
         currentSheet.structure,
         currentSheet.themeId
       );
@@ -1691,7 +1731,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           },
         }
       );
-      get().showToast(`已新增畫布「${newSheet.title}」`);
+      get().showToast(t('store.sheet.added', { title: newSheet.title }));
     },
 
     renameSheet: (sheetId, title) => {
@@ -1708,7 +1748,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       if (!src) return;
       const copy = structuredClone(src);
       copy.id = createSheetId();
-      copy.title = `${src.title} (副本)`;
+      copy.title = t('workbook.copyName', { name: src.title });
       commit(
         (draft) => {
           const idx = draft.sheets.findIndex((s) => s.id === sheetId);
@@ -1724,13 +1764,13 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           },
         }
       );
-      get().showToast(`已複製畫布「${copy.title}」`);
+      get().showToast(t('store.sheet.duplicated', { title: copy.title }));
     },
 
     removeSheet: (sheetId) => {
       const wb = get().workbook;
       if (wb.sheets.length <= 1) {
-        get().showToast('至少需保留一張畫布');
+        get().showToast(t('store.sheet.keepOne'));
         return;
       }
       const idx = wb.sheets.findIndex((s) => s.id === sheetId);
@@ -1753,7 +1793,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           },
         }
       );
-      get().showToast('已刪除畫布');
+      get().showToast(t('store.sheet.deleted'));
     },
 
     // View Mode, Inspector, Structure, Theme & Link Settings
@@ -1809,7 +1849,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         editingTopicId: null,
         measureEpoch: state.measureEpoch + 1,
       }));
-      get().showToast(`已聚焦分支「${sheet.topics[topicId].title}」`);
+      get().showToast(t('store.drillDown.entered', { title: sheet.topics[topicId].title }));
     },
 
     exitDrillDown: () => {
@@ -1818,7 +1858,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         focusedTopicId: null,
         measureEpoch: state.measureEpoch + 1,
       }));
-      get().showToast('已返回完整心智圖');
+      get().showToast(t('store.drillDown.exited'));
     },
 
     setStructure: (structure) => {
@@ -1845,8 +1885,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           const sheet = getActiveSheet(draft);
           sheet.structure = next;
           // Clear per-branch overrides when unifying global direction so all branches align cleanly
-          for (const t of Object.values(sheet.topics)) {
-            if (t.logicSide) delete t.logicSide;
+          for (const topic of Object.values(sheet.topics)) {
+            if (topic.logicSide) delete topic.logicSide;
           }
         },
         {
@@ -1858,9 +1898,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         }
       );
       get().showToast(
-        next === 'logic-right'
-          ? '⇄ 全圖已統一為「向右邏輯圖」'
-          : '⇄ 全圖已統一為「向左邏輯圖」'
+        next === 'logic-right' ? t('store.logic.unifiedRight') : t('store.logic.unifiedLeft')
       );
     },
 
@@ -1926,8 +1964,10 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
       get().showToast(
         owners.length === 1
-          ? `⇄ 已將此分支翻轉為「${lastNextDir === 'left' ? '← 向左' : '向右 →'}」`
-          : `⇄ 已將 ${owners.length} 條選中分支獨立翻轉左右方向`
+          ? lastNextDir === 'left'
+            ? t('store.logic.flippedSingleLeft')
+            : t('store.logic.flippedSingleRight')
+          : t('store.logic.flippedMulti', { count: owners.length })
       );
       return owners.length;
     },
@@ -1941,7 +1981,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         { extraState: { measureEpoch: get().measureEpoch + 1 } }
       );
       get().showToast(
-        style === 'curve' ? '邏輯圖連線已切換為「柔順曲線」' : '邏輯圖連線已切換為「經典圓角折線」'
+        style === 'curve' ? t('store.logic.lineCurve') : t('store.logic.lineOrthogonal')
       );
     },
 
@@ -1968,7 +2008,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         const sheet = getActiveSheet(draft);
         sheet.handDrawn = next;
       });
-      get().showToast(next ? '✏️ 已開啟手繪草圖風格' : '已切回標準俐落線條');
+      get().showToast(next ? t('store.handDrawn.on') : t('store.handDrawn.off'));
     },
 
     setWorkbookLinkDisplayMode: (mode) => {
@@ -2030,7 +2070,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const ids = collectSubtreeIds(sheet, topicId);
       if (ids.length === 0) return;
       set({ selectedTopicIds: ids, selectedTopicId: topicId, editingTopicId: null });
-      get().showToast(`已選取整棵子樹共 ${ids.length} 個節點`);
+      get().showToast(t('store.select.subtree', { count: ids.length }));
     },
 
     selectSiblings: (topicId) => {
@@ -2038,7 +2078,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const ids = collectSiblingIds(sheet, topicId);
       if (ids.length === 0) return;
       set({ selectedTopicIds: ids, selectedTopicId: topicId, editingTopicId: null });
-      get().showToast(`已選取同層共 ${ids.length} 個節點`);
+      get().showToast(t('store.select.siblings', { count: ids.length }));
     },
 
     selectAllTopics: () => {
@@ -2050,7 +2090,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         selectedTopicId: get().selectedTopicId ?? sheet.rootTopicId,
         editingTopicId: null,
       });
-      get().showToast(`已全選本畫布共 ${ids.length} 個節點`);
+      get().showToast(t('store.select.all', { count: ids.length }));
     },
 
     clearMultiSelection: () => {
@@ -2069,7 +2109,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         }
       });
       set((state) => ({ measureEpoch: state.measureEpoch + 1 }));
-      get().showToast(`已批次套用樣式至 ${ids.length} 個節點`);
+      get().showToast(t('store.batch.styleApplied', { count: ids.length }));
     },
 
     batchResetStyle: (ids) => {
@@ -2082,7 +2122,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         }
       });
       set((state) => ({ measureEpoch: state.measureEpoch + 1 }));
-      get().showToast(`已批次重設 ${ids.length} 個節點樣式`);
+      get().showToast(t('store.batch.styleReset', { count: ids.length }));
     },
 
     batchToggleMarker: (ids, markerId) => {
@@ -2115,7 +2155,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           node.taskStatus = status;
         }
       });
-      get().showToast(`已批次更新 ${ids.length} 個節點任務狀態`);
+      get().showToast(t('store.batch.taskUpdated', { count: ids.length }));
     },
 
     batchAddLabel: (ids, label) => {
@@ -2132,7 +2172,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         }
       });
       set((state) => ({ measureEpoch: state.measureEpoch + 1 }));
-      get().showToast(`已為 ${ids.length} 個節點加上標籤 #${clean}`);
+      get().showToast(t('store.batch.labelAdded', { count: ids.length, label: clean }));
     },
 
     batchRemoveTopics: (ids) => {
@@ -2144,7 +2184,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       if (deletable.length >= 2) {
         void get().createSafetySnapshot(
           'pre-bulk-delete',
-          `批次刪除 ${deletable.length} 個節點前自動備份`,
+          t('store.batch.preDeleteLabel', { count: deletable.length }),
           { silent: true, workbookOverride: wb }
         );
       }
@@ -2166,7 +2206,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           },
         }
       );
-      get().showToast(`已批次刪除 ${deletable.length} 個節點（可按 Ctrl+Z 復原）`);
+      get().showToast(t('store.batch.deleted', { count: deletable.length }));
     },
 
     startEditing: (id) => {
@@ -2232,7 +2272,10 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         if (subtreeCount >= 3) {
           void get().createSafetySnapshot(
             'pre-bulk-delete',
-            `刪除「${targetTopic.title.slice(0, 18) || '分支'}」等 ${subtreeCount} 個節點前備份`,
+            t('store.topic.preDeleteSubtreeLabel', {
+              title: targetTopic.title.slice(0, 18) || t('topic.branchFallback'),
+              count: subtreeCount,
+            }),
             { silent: true, workbookOverride: currWb }
           );
         }
@@ -2293,7 +2336,11 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         },
         { extraState: { measureEpoch: get().measureEpoch + 1 } }
       );
-      get().showToast(count > 0 ? `已展開全部 ${count} 個收合分支` : '所有分支皆已展開');
+      get().showToast(
+        count > 0
+          ? t('store.collapse.expandedCount', { count })
+          : t('store.collapse.allAlreadyExpanded')
+      );
     },
 
     collapseAllTopicsAction: () => {
@@ -2304,7 +2351,11 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         },
         { extraState: { measureEpoch: get().measureEpoch + 1 } }
       );
-      get().showToast(count > 0 ? `已收合全部 ${count} 個分支` : '所有分支皆已收合');
+      get().showToast(
+        count > 0
+          ? t('store.collapse.collapsedCount', { count })
+          : t('store.collapse.allAlreadyCollapsed')
+      );
     },
 
     toggleExpandCollapseAll: () => {
@@ -2323,15 +2374,16 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         },
         { extraState: { measureEpoch: get().measureEpoch + 1 } }
       );
-      get().showToast(`已切換顯示至第 ${maxDepth} 層分支`);
+      get().showToast(t('store.collapse.expandedToLevel', { level: maxDepth }));
     },
 
     // Floating Topics & Free Branch Offsets
-    createFloatingTopic: (x, y, title = '自由主題') => {
+    createFloatingTopic: (x, y, title) => {
+      const resolvedTitle = title ?? t('topic.floating');
       let createdId = '';
       commit((draft) => {
         const sheet = getActiveSheet(draft);
-        createdId = addFloatingTopic(sheet, Math.round(x), Math.round(y), title);
+        createdId = addFloatingTopic(sheet, Math.round(x), Math.round(y), resolvedTitle);
       });
       set({
         selectedTopicId: createdId,
@@ -2389,7 +2441,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           selectedTopicIds: movedIds,
           editingTopicId: null,
         });
-        get().showToast(`已整體搬移 ${movedCount} 個節點`);
+        get().showToast(t('store.move.groupMoved', { count: movedCount }));
       }
       return movedCount;
     },
@@ -2454,9 +2506,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           editingTopicId: null,
         });
         if (detachedCount === movedCount && detachedCount > 1) {
-          get().showToast(`已整體脫離 ${detachedCount} 個節點為自由主題（保留相對位置）`);
+          get().showToast(t('store.move.groupDetached', { count: detachedCount }));
         } else if (movedCount > 1) {
-          get().showToast(`已整體移動 ${movedCount} 個選中節點`);
+          get().showToast(t('store.move.groupSelectedMoved', { count: movedCount }));
         }
       }
       return movedCount;
@@ -2465,7 +2517,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     detachTopicAction: (topicId, worldPos) => {
       const sheet = getActiveSheet(get().workbook);
       if (topicId === sheet.rootTopicId || !sheet.topics[topicId]) {
-        get().showToast('中心主題無法脫離為自由主題');
+        get().showToast(t('store.floating.cannotDetachRoot'));
         return false;
       }
       const fallbackX = worldPos?.x ?? 260;
@@ -2476,7 +2528,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       });
       if (detached) {
         set({ selectedTopicId: topicId, selectedTopicIds: [topicId], editingTopicId: null });
-        get().showToast('已脫離為自由主題（可任意拖曳位置，拖回其他節點可重新接上）');
+        get().showToast(t('store.floating.detached'));
       }
       return detached;
     },
@@ -2504,14 +2556,18 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       let cleared = 0;
       commit((draft) => {
         const sheet = getActiveSheet(draft);
-        for (const t of Object.values(sheet.topics)) {
-          if (t.freeOffset) {
-            delete t.freeOffset;
+        for (const topic of Object.values(sheet.topics)) {
+          if (topic.freeOffset) {
+            delete topic.freeOffset;
             cleared++;
           }
         }
       });
-      get().showToast(cleared > 0 ? `已重置 ${cleared} 條主分支自由位置並自動對齊` : '所有主分支皆已自動對齊');
+      get().showToast(
+        cleared > 0
+          ? t('store.layout.resetFreeOffsets', { count: cleared })
+          : t('store.layout.alreadyAligned')
+      );
     },
 
     // Styles, Markers, Tasks, Tags, Notes & Images
@@ -2630,7 +2686,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           delete nextSizes[topicId];
           return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
         });
-        get().showToast(`已將此節點的 #${oldLabel} 改為 #${newLabel}`);
+        get().showToast(t('store.label.renamedSingle', { oldLabel, newLabel }));
       }
       return changed;
     },
@@ -2645,8 +2701,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const wb = get().workbook;
       let alreadyHasTarget = false;
       for (const s of wb.sheets) {
-        for (const t of Object.values(s.topics)) {
-          if (t.labels?.includes(newLabel)) {
+        for (const topic of Object.values(s.topics)) {
+          if (topic.labels?.includes(newLabel)) {
             alreadyHasTarget = true;
             break;
           }
@@ -2696,8 +2752,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         });
         get().showToast(
           alreadyHasTarget
-            ? `已將 #${oldLabel} 合併至 #${newLabel}（同步更新 ${updatedTopics} 個節點，可 Ctrl+Z 復原）`
-            : `已將全檔 ${updatedTopics} 個節點的 #${oldLabel} 改為 #${newLabel}（可 Ctrl+Z 復原）`
+            ? t('store.label.mergedWorkbook', { oldLabel, newLabel, count: updatedTopics })
+            : t('store.label.renamedWorkbook', { oldLabel, newLabel, count: updatedTopics })
         );
       }
 
@@ -2740,7 +2796,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
             search: nextSearch,
           };
         });
-        get().showToast(`已從全檔 ${updatedTopics} 個節點移除 #${targetLabel}（可 Ctrl+Z 復原）`);
+        get().showToast(
+          t('store.label.deletedWorkbook', { label: targetLabel, count: updatedTopics })
+        );
       }
 
       return updatedTopics;
@@ -2773,7 +2831,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
       if (options.floatingPos) {
         const cleanTitle =
-          image.name?.replace(/\.[^.]+$/, '').slice(0, 32) || '貼上圖片';
+          image.name?.replace(/\.[^.]+$/, '').slice(0, 32) || t('topic.pastedImage');
         commit((draft) => {
           const s = getActiveSheet(draft);
           const newId = addFloatingTopic(
@@ -2805,7 +2863,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
         if (shouldCreateChild) {
           const cleanTitle =
-            image.name?.replace(/\.[^.]+$/, '').slice(0, 32) || '圖片節點';
+            image.name?.replace(/\.[^.]+$/, '').slice(0, 32) || t('topic.imageNode');
           commit((draft) => {
             const s = getActiveSheet(draft);
             const newId = addChildTopic(s, resolvedTargetId, { title: cleanTitle });
@@ -2835,7 +2893,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
             measureEpoch: state.measureEpoch + 1,
           };
         });
-        get().showToast(`🖼️ 已貼上圖片「${image.name || '圖片'}」（點擊可放大燈箱）`);
+        get().showToast(
+          t('store.image.pasted', { name: image.name || t('topic.imageFallback') })
+        );
       }
       return resultingId;
     },
@@ -2884,7 +2944,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           for (const id of ids) delete nextSizes[id];
           return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
         });
-        get().showToast(`已批次調整 ${updatedCount} 張圖片寬度為 ${clamped}px`);
+        get().showToast(
+          t('store.image.batchResized', { count: updatedCount, width: clamped })
+        );
       }
     },
 
@@ -2906,7 +2968,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           for (const id of ids) delete nextSizes[id];
           return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
         });
-        get().showToast(`已批次移除 ${removedCount} 張圖片附件`);
+        get().showToast(t('store.image.batchRemoved', { count: removedCount }));
       }
     },
 
@@ -2946,7 +3008,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           const s = getActiveSheet(draft);
           s.boundaries = (s.boundaries ?? []).filter((b) => b.id !== existing.id);
         });
-        get().showToast('已移除外框');
+        get().showToast(t('store.boundary.removed'));
         return;
       }
       commit((draft) => {
@@ -2955,11 +3017,11 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         s.boundaries.push({
           id: `bnd_${nanoid(8)}`,
           topicId,
-          title: title ?? '外框分組',
+          title: title ?? t('annotation.boundary'),
           dashed: true,
         });
       });
-      get().showToast('已新增外框分組');
+      get().showToast(t('store.boundary.added'));
     },
 
     updateBoundary: (boundaryId, patch) => {
@@ -2979,7 +3041,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       });
     },
 
-    addSummaryForTopic: (parentTopicId, title = '階段概要') => {
+    addSummaryForTopic: (parentTopicId, title) => {
+      const resolvedTitle = title ?? t('annotation.stageSummary');
       const sheet = getActiveSheet(get().workbook);
       const node = sheet.topics[parentTopicId];
       if (!node) return;
@@ -2990,7 +3053,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
       if (node.childrenIds.length === 0) {
         if (!node.parentId || !sheet.topics[node.parentId]) {
-          get().showToast('此節點沒有子主題可供建立概要');
+          get().showToast(t('store.summary.noChildren'));
           return;
         }
         const parent = sheet.topics[node.parentId];
@@ -3005,10 +3068,10 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           id: `sum_${nanoid(8)}`,
           parentTopicId: targetParentId,
           range,
-          title,
+          title: resolvedTitle,
         });
       });
-      get().showToast('已新增花括號概要');
+      get().showToast(t('store.summary.added'));
     },
 
     updateSummary: (summaryId, patch) => {
@@ -3032,7 +3095,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const sheet = getActiveSheet(get().workbook);
       if (!sheet.topics[sourceTopicId]) return;
       set({ linkingSourceId: sourceTopicId, editingTopicId: null });
-      get().showToast('請移動滑鼠指向目標節點並點擊建立關聯線（按 Esc 或右鍵取消）');
+      get().showToast(t('store.relationship.pickTarget'));
     },
 
     cancelRelationshipLinking: () => {
@@ -3054,14 +3117,14 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
             id: newRelId,
             sourceTopicId: srcId,
             targetTopicId,
-            title: '關聯',
+            title: t('annotation.relationship'),
             dashed: true,
             arrowMode: 'end',
           });
         },
         { extraState: { linkingSourceId: null } }
       );
-      get().showToast('已建立關聯線（拖曳中央圓點可調弧度，拖曳端點可改接節點）');
+      get().showToast(t('store.relationship.created'));
       return newRelId;
     },
 
@@ -3086,7 +3149,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           delete item.cp2Offset;
         }
       });
-      get().showToast('已重置關聯線預設曲線');
+      get().showToast(t('store.relationship.resetCurve'));
     },
 
     removeRelationship: (relId) => {
@@ -3096,7 +3159,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           s.relationships = s.relationships.filter((r) => r.id !== relId);
         }
       });
-      get().showToast('已移除關聯線');
+      get().showToast(t('store.relationship.removed'));
     },
 
     // Phase 11 & 11.1: World-Space Freehand Ink Strokes & PureRef Ink Layers
@@ -3136,7 +3199,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         s.inkLayers = [];
       });
       set({ selectedInkLayerId: null });
-      get().showToast(`已清空 ${total} 筆塗鴉（可按 Ctrl+Z 復原）`);
+      get().showToast(t('store.ink.clearedAll', { count: total }));
     },
 
     selectInkLayer: (layerId) => {
@@ -3188,7 +3251,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         if (layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
           s.inkLayers.unshift({
             id: LEGACY_STROKES_LAYER_ID,
-            name: '塗鴉圖層',
+            name: getLegacyInkLayerName(),
             x: 0,
             y: 0,
             rotation: 0,
@@ -3206,7 +3269,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           const nextNum = s.inkLayers.length + 1;
           const newLayer: InkLayerItem = {
             id: layerId,
-            name: layerName || `塗鴉圖層 #${nextNum}`,
+            name: layerName || getDefaultInkLayerName(nextNum),
             x: 0,
             y: 0,
             rotation: 0,
@@ -3244,7 +3307,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         if (layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
           s.inkLayers.unshift({
             id: LEGACY_STROKES_LAYER_ID,
-            name: '塗鴉圖層',
+            name: getLegacyInkLayerName(),
             x: 0,
             y: 0,
             rotation: 0,
@@ -3286,7 +3349,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         if (layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
           s.inkLayers.unshift({
             id: LEGACY_STROKES_LAYER_ID,
-            name: '塗鴉圖層',
+            name: getLegacyInkLayerName(),
             x: 0,
             y: 0,
             rotation: 0,
@@ -3314,7 +3377,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         if (layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
           s.inkLayers.unshift({
             id: LEGACY_STROKES_LAYER_ID,
-            name: '塗鴉圖層',
+            name: getLegacyInkLayerName(),
             x: 0,
             y: 0,
             rotation: 0,
@@ -3335,7 +3398,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         nextVisible = target.visible;
       });
       if (nextVisible !== null) {
-        get().showToast(nextVisible ? '已顯示塗鴉圖層' : '已隱藏塗鴉圖層');
+        get().showToast(nextVisible ? t('store.ink.layerShown') : t('store.ink.layerHidden'));
       }
     },
 
@@ -3347,7 +3410,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         if (layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
           s.inkLayers.unshift({
             id: LEGACY_STROKES_LAYER_ID,
-            name: '塗鴉圖層',
+            name: getLegacyInkLayerName(),
             x: 0,
             y: 0,
             rotation: 0,
@@ -3367,7 +3430,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         nextLocked = target.locked;
       });
       if (nextLocked !== null) {
-        get().showToast(nextLocked ? '🔒 已鎖定塗鴉圖層（畫布點擊將穿透）' : '🔓 已解鎖塗鴉圖層');
+        get().showToast(nextLocked ? t('store.ink.layerLocked') : t('store.ink.layerUnlocked'));
       }
     },
 
@@ -3381,7 +3444,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           if (!alreadyMigrated) {
             s.inkLayers.unshift({
               id: LEGACY_STROKES_LAYER_ID,
-              name: '塗鴉圖層',
+              name: getLegacyInkLayerName(),
               x: 0,
               y: 0,
               rotation: 0,
@@ -3405,7 +3468,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         moved = true;
       });
       if (moved) {
-        get().showToast(direction === 'up' ? '已將圖層上移一層' : '已將圖層下移一層');
+        get().showToast(direction === 'up' ? t('store.ink.layerMovedUp') : t('store.ink.layerMovedDown'));
       }
     },
 
@@ -3418,7 +3481,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         if (!source && layerId === LEGACY_STROKES_LAYER_ID && s.strokes && s.strokes.length > 0) {
           source = {
             id: LEGACY_STROKES_LAYER_ID,
-            name: '塗鴉圖層',
+            name: getLegacyInkLayerName(),
             x: 0,
             y: 0,
             rotation: 0,
@@ -3434,7 +3497,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         const now = Date.now();
         const copy: InkLayerItem = {
           id: newId,
-          name: `${source.name || '塗鴉圖層'} 複本`,
+          name: t('ink.layerCopyName', { name: source.name || getLegacyInkLayerName() }),
           groupId: source.groupId,
           x: source.x + 28,
           y: source.y + 28,
@@ -3463,7 +3526,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         createdId = newId;
       });
       if (createdId) {
-        get().showToast('已複製塗鴉圖層');
+        get().showToast(t('store.ink.layerDuplicated'));
       }
       return createdId;
     },
@@ -3481,7 +3544,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       if (get().selectedInkLayerId === layerId) {
         set({ selectedInkLayerId: null });
       }
-      get().showToast('已刪除塗鴉圖層（可按 Ctrl+Z 復原）');
+      get().showToast(t('store.ink.layerDeleted'));
     },
 
     clearAllInkLayers: () => {
@@ -3505,7 +3568,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         floatingTopics: [],
       };
       const md = exportSheetToMarkdown(tempSheet);
-      get().showToast(`已複製子樹「${sheet.topics[id].title}」`);
+      get().showToast(t('store.clipboard.copiedSubtree', { title: sheet.topics[id].title }));
       return md;
     },
 
@@ -3516,7 +3579,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const md = get().copySubtree(id);
       if (md !== null) {
         get().removeTopic(id);
-        get().showToast('已剪下分支');
+        get().showToast(t('store.clipboard.cutBranch'));
       }
       return md;
     },
@@ -3533,7 +3596,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       });
       if (newRootId) {
         set({ selectedTopicId: newRootId, editingTopicId: null });
-        get().showToast('已貼上子樹分支');
+        get().showToast(t('store.clipboard.pastedSubtree'));
         return true;
       }
       return false;
@@ -3562,7 +3625,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           selectedTopicId: result.createdIds[result.createdIds.length - 1],
           editingTopicId: null,
         });
-        get().showToast(`已從文字大綱貼上 ${result.createdIds.length} 個分支`);
+        get().showToast(t('store.clipboard.pastedOutline', { count: result.createdIds.length }));
         if (autoFetch) {
           for (const pair of result.linkPairs) {
             triggerMetadataFetch(wb.id, sheet.id, pair.topicId, pair.url);
@@ -3702,8 +3765,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         if (autoFetch) {
           get().showToast(
             createdPairs.length === 1
-              ? '已貼上連結，正在擷取標題與縮圖…'
-              : `已批次貼上 ${createdPairs.length} 筆連結，背景擷取中…`
+              ? t('store.link.pastedSingle')
+              : t('store.link.pastedBatch', { count: createdPairs.length })
           );
           for (const pair of createdPairs) {
             triggerMetadataFetch(wb.id, activeSheet.id, pair.topicId, pair.url);
@@ -3787,16 +3850,16 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     refreshAllLinksInSheet: () => {
       const wb = get().workbook;
       const sheet = getActiveSheet(wb);
-      const linkTargets = Object.values(sheet.topics).filter((t) => Boolean(t.link?.url));
+      const linkTargets = Object.values(sheet.topics).filter((topic) => Boolean(topic.link?.url));
       if (linkTargets.length === 0) {
-        get().showToast('目前畫布中沒有連結節點可刷新');
+        get().showToast(t('store.link.noneToRefresh'));
         return;
       }
       commit(
         (draft) => {
           const draftSheet = getActiveSheet(draft);
-          for (const t of linkTargets) {
-            const dn = draftSheet.topics[t.id];
+          for (const topic of linkTargets) {
+            const dn = draftSheet.topics[topic.id];
             if (dn?.link) {
               dn.link.status = 'loading';
               dn.link.errorMessage = undefined;
@@ -3805,12 +3868,12 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         },
         { recordHistory: false }
       );
-      for (const t of linkTargets) {
-        if (t.link?.url) {
-          triggerMetadataFetch(wb.id, sheet.id, t.id, t.link.url, true);
+      for (const topic of linkTargets) {
+        if (topic.link?.url) {
+          triggerMetadataFetch(wb.id, sheet.id, topic.id, topic.link.url, true);
         }
       }
-      get().showToast(`🔄 正在批次重新抓取 ${linkTargets.length} 筆連結資訊與縮圖…`);
+      get().showToast(t('store.link.refreshingBatch', { count: linkTargets.length }));
     },
 
     setTopicLinkCustomThumbnail: (topicId, thumbnailDataUrl) => {
@@ -3826,7 +3889,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         delete nextSizes[topicId];
         return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
       });
-      get().showToast('已更新此連結的自訂縮圖');
+      get().showToast(t('store.link.thumbnailUpdated'));
     },
 
     detachTopicLink: (topicId) => {

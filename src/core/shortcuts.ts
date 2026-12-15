@@ -5,6 +5,9 @@
  * - Guards browser/OS reserved combos, IME composition (`isComposing`), and same-scope conflicts.
  */
 
+import { getActiveLocale, type ResolvedLocale } from '../i18n/core';
+import { t, type TranslationKey } from '../i18n/messages';
+
 export type ShortcutCategory = 'editing' | 'navigation' | 'ink';
 export type ShortcutScope = 'global' | 'canvas' | 'ink';
 
@@ -395,22 +398,86 @@ const SHORTCUT_DEF_MAP = new Map<ShortcutActionId, ShortcutDefinition>(
   SHORTCUT_DEFINITIONS.map((d) => [d.id, d])
 );
 
-const BROWSER_RESERVED_COMBOS: Record<string, string> = {
-  'Mod+W': '瀏覽器保留（關閉視窗／分頁）',
-  'Mod+N': '瀏覽器保留（開啟新視窗）',
-  'Mod+T': '瀏覽器保留（開啟新分頁）',
-  'Mod+Shift+T': '瀏覽器保留（重開關閉的分頁）',
-  'Mod+Tab': '瀏覽器保留（切換分頁）',
-  'Mod+Shift+Tab': '瀏覽器保留（切換分頁）',
-  'Mod+Q': '作業系統保留（結束瀏覽器）',
-  'Mod+R': '瀏覽器保留（重新整理頁面）',
-  'Mod+Shift+R': '瀏覽器保留（強制重新整理）',
-  'Alt+F4': '作業系統保留（關閉視窗）',
-  'Mod+C': '系統保留（原生複製剪貼簿）',
-  'Mod+X': '系統保留（原生剪下剪貼簿）',
-  'Mod+V': '系統保留（原生貼上事件，負責貼圖／貼連結）',
-  'Mod+Shift+V': '系統保留（直接附掛圖片或單一連結／推文貼上）',
-  Escape: '固定保留（萬能退出與關閉彈窗鍵）',
+const SHORTCUT_CATEGORY_KEYS: Record<ShortcutCategory, TranslationKey> = {
+  editing: 'shortcut.category.editing',
+  navigation: 'shortcut.category.navigation',
+  ink: 'shortcut.category.ink',
+};
+
+export function getShortcutCategoryLabel(
+  category: ShortcutCategory,
+  locale: ResolvedLocale = getActiveLocale()
+): string {
+  return t(SHORTCUT_CATEGORY_KEYS[category], undefined, locale);
+}
+
+export function getShortcutLabel(
+  actionId: ShortcutActionId,
+  locale: ResolvedLocale = getActiveLocale()
+): string {
+  return t(`shortcut.action.${actionId}.label` as TranslationKey, undefined, locale);
+}
+
+export function getShortcutDescription(
+  actionId: ShortcutActionId,
+  locale: ResolvedLocale = getActiveLocale()
+): string {
+  return t(`shortcut.action.${actionId}.desc` as TranslationKey, undefined, locale);
+}
+
+export function getFixedShortcutReference(
+  locale: ResolvedLocale = getActiveLocale()
+): FixedShortcutReferenceItem[] {
+  return [
+    {
+      combo: 'Esc',
+      label: t('shortcut.fixed.esc.label', undefined, locale),
+      description: t('shortcut.fixed.esc.desc', undefined, locale),
+    },
+    {
+      combo: '↑ ↓ ← →',
+      label: t('shortcut.fixed.arrows.label', undefined, locale),
+      description: t('shortcut.fixed.arrows.desc', undefined, locale),
+    },
+    {
+      combo: 'Space',
+      label: t('shortcut.fixed.space.label', undefined, locale),
+      description: t('shortcut.fixed.space.desc', undefined, locale),
+    },
+    {
+      combo: 'Mod+C / Mod+X / Mod+V',
+      label: t('shortcut.fixed.clipboard.label', undefined, locale),
+      description: t('shortcut.fixed.clipboard.desc', undefined, locale),
+    },
+    {
+      combo: 'Alt+1 / 2 / 3',
+      label: t('shortcut.fixed.depth.label', undefined, locale),
+      description: t('shortcut.fixed.depth.desc', undefined, locale),
+    },
+    {
+      combo: t('shortcut.fixed.holdCtrlInk.combo', undefined, locale),
+      label: t('shortcut.fixed.holdCtrlInk.label', undefined, locale),
+      description: t('shortcut.fixed.holdCtrlInk.desc', undefined, locale),
+    },
+  ];
+}
+
+const BROWSER_RESERVED_COMBO_KEYS: Record<string, TranslationKey> = {
+  'Mod+W': 'shortcut.reserved.Mod+W',
+  'Mod+N': 'shortcut.reserved.Mod+N',
+  'Mod+T': 'shortcut.reserved.Mod+T',
+  'Mod+Shift+T': 'shortcut.reserved.Mod+Shift+T',
+  'Mod+Tab': 'shortcut.reserved.Mod+Tab',
+  'Mod+Shift+Tab': 'shortcut.reserved.Mod+Shift+Tab',
+  'Mod+Q': 'shortcut.reserved.Mod+Q',
+  'Mod+R': 'shortcut.reserved.Mod+R',
+  'Mod+Shift+R': 'shortcut.reserved.Mod+Shift+R',
+  'Alt+F4': 'shortcut.reserved.Alt+F4',
+  'Mod+C': 'shortcut.reserved.Mod+C',
+  'Mod+X': 'shortcut.reserved.Mod+X',
+  'Mod+V': 'shortcut.reserved.Mod+V',
+  'Mod+Shift+V': 'shortcut.reserved.Mod+Shift+V',
+  Escape: 'shortcut.reserved.Escape',
 };
 
 const CODE_TO_CANONICAL_KEY: Record<string, string> = {
@@ -595,10 +662,14 @@ export function matchesShortcutEvent(
   return false;
 }
 
-export function checkReservedBrowserCombo(combo: string): string | null {
+export function checkReservedBrowserCombo(
+  combo: string,
+  locale: ResolvedLocale = getActiveLocale()
+): string | null {
   const norm = normalizeComboString(combo);
-  if (!norm) return '無效的快捷鍵組合';
-  return BROWSER_RESERVED_COMBOS[norm] ?? null;
+  if (!norm) return t('shortcut.reserved.invalid', undefined, locale);
+  const key = BROWSER_RESERVED_COMBO_KEYS[norm];
+  return key ? t(key, undefined, locale) : null;
 }
 
 function scopesCanConflict(a: ShortcutScope, b: ShortcutScope): boolean {

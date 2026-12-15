@@ -22,7 +22,7 @@ export function stripAnsi(text: string): string {
 }
 
 /**
- * 從 Agent 輸出文字中提取最乾淨的 Markdown 樹狀清單（自動剝除圍欄 ```markdown ... ```）。
+ * Extract a clean Markdown tree list from raw Agent output (automatically stripping ```markdown ... ``` fences).
  */
 export function extractMarkdownFromAgentOutput(raw: string): string {
   const cleaned = stripAnsi(raw);
@@ -34,7 +34,7 @@ export function extractMarkdownFromAgentOutput(raw: string): string {
 }
 
 /**
- * 收集本機常見的 CLI 安裝熱點資料夾（僅回傳實際存在且去重後的目錄）。
+ * Collect common local CLI installation directories (returning only existing, deduplicated folders).
  */
 export function getCommonCliSearchDirs(extraDirs: string[] = []): string[] {
   const home = os.homedir();
@@ -298,7 +298,9 @@ export async function probeCliHelp(command: string): Promise<{
 }> {
   const detailed = await resolveExecutableDetailed(command);
   if (!detailed) {
-    throw new Error(`本機找不到執行檔「${command}」，請先確認已安裝或填寫完整路徑`);
+    throw new Error(
+      `Local executable "${command}" not found (本機找不到執行檔). Please verify it is installed or provide the full path.`
+    );
   }
 
   let result = await runShortCommand(detailed.path, ['--help'], 5000);
@@ -308,17 +310,19 @@ export async function probeCliHelp(command: string): Promise<{
     text = stripAnsi(result.stdout || result.stderr);
   }
   if (!text) {
-    throw new Error(`指令「${detailed.path}」未回傳 --help 說明文字（若為桌面 GUI 軟體請改用 MCP 或 GUI 協作）`);
+    throw new Error(
+      `Command "${detailed.path}" returned no --help output (for desktop GUI apps, use MCP or GUI Handoff instead)`
+    );
   }
 
   return {
     resolvedPath: detailed.path,
-    helpText: text.length > 3500 ? `${text.slice(0, 3500)}\n…（內容過長已截斷）` : text,
+    helpText: text.length > 3500 ? `${text.slice(0, 3500)}\n…(output truncated)` : text,
   };
 }
 
 /**
- * 深度掃描本機已安裝的主流 AI Agent CLI（PATH + Windows/Unix 常見目錄 + 版本驗證）。
+ * Deep-scan locally installed mainstream AI Agent CLIs (PATH + Windows/Unix common directories + version verification).
  */
 export async function discoverLocalAgentClis(
   extraCommands: string[] = [],
@@ -402,7 +406,7 @@ export async function runCliAgent(
 ): Promise<{ output: string; stderr: string; durationMs: number }> {
   const rawCmd = (profile.command ?? '').trim().replace(/^["']|["']$/g, '');
   if (!rawCmd || UNSAFE_CMD_PATTERN.test(rawCmd)) {
-    throw new Error('CLI 指令名稱不合法或為空，請檢查 Agent 設定');
+    throw new Error('CLI command name is invalid or empty; please check your Agent profile settings');
   }
 
   const resolved = (await resolveExecutablePath(rawCmd)) ?? rawCmd;
@@ -435,7 +439,7 @@ export async function runCliAgent(
       if (finished) return;
       finished = true;
       child.kill();
-      reject(new Error(`Agent 執行逾時（超過 ${Math.round(timeoutMs / 1000)} 秒）`));
+      reject(new Error(`Agent execution timed out (exceeded ${Math.round(timeoutMs / 1000)}s)`));
     }, timeoutMs);
 
     child.stdout?.on('data', (chunk: Buffer) => outChunks.push(chunk));
@@ -447,7 +451,7 @@ export async function runCliAgent(
       clearTimeout(timer);
       reject(
         new Error(
-          `無法啟動本機指令「${rawCmd}」：${err.message}（請點擊「深度掃描並自動填入」或填入完整路徑）`
+          `Failed to launch local command "${rawCmd}": ${err.message} (click "Deep Scan & Auto-Fill" or provide the full path)`
         )
       );
     });
@@ -463,7 +467,7 @@ export async function runCliAgent(
       if (code !== 0 && !stdout.trim()) {
         reject(
           new Error(
-            `Agent「${profile.name}」退出碼 ${code}${stderr.trim() ? `：${stripAnsi(stderr).slice(0, 300)}` : ''}`
+            `Agent "${profile.name}" exited with code ${code}${stderr.trim() ? `: ${stripAnsi(stderr).slice(0, 300)}` : ''}`
           )
         );
         return;
@@ -495,10 +499,10 @@ export async function runHttpOpenAiAgent(
   const baseUrl = (profile.baseUrl ?? '').trim().replace(/\/+$/, '');
   const model = (profile.model ?? '').trim();
   if (!baseUrl || !/^https?:\/\//i.test(baseUrl)) {
-    throw new Error('請填寫有效的 API Base URL（http:// 或 https://）');
+    throw new Error('Please enter a valid API Base URL (http:// or https://)');
   }
   if (!model) {
-    throw new Error('請填寫 Model 或 Endpoint ID（例如火山方舟豆包接入點 ID）');
+    throw new Error('Please enter a Model or Endpoint ID');
   }
 
   const endpoint = baseUrl.endsWith('/chat/completions')
@@ -541,7 +545,7 @@ export async function runHttpOpenAiAgent(
 
     const text = await res.text();
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status}：${text.slice(0, 260)}`);
+      throw new Error(`HTTP ${res.status}: ${text.slice(0, 260)}`);
     }
 
     const data = JSON.parse(text) as {
@@ -549,7 +553,7 @@ export async function runHttpOpenAiAgent(
     };
     const content = data.choices?.[0]?.message?.content ?? '';
     if (!content.trim()) {
-      throw new Error('API 回傳空內容，請確認模型設定是否正確');
+      throw new Error('API returned empty content; please verify your model configuration');
     }
 
     return {
@@ -570,17 +574,17 @@ export async function testAgentProfile(profile: AgentProfile): Promise<{
   if (profile.kind === 'cli') {
     const rawCmd = (profile.command ?? '').trim();
     if (!rawCmd) {
-      throw new Error('尚未填寫 CLI 指令或執行檔路徑');
+      throw new Error('CLI command or executable path is not set');
     }
     const detailed = await resolveExecutableDetailed(rawCmd);
     if (!detailed) {
       throw new Error(
-        `找不到本機執行檔「${rawCmd}」。請點擊「深度掃描並自動填入」，或確認該工具是否為桌面 GUI 版（建議改用 MCP 反向接入）。`
+        `Local executable "${rawCmd}" not found. Click "Deep Scan & Auto-Fill" or verify whether this tool is a desktop GUI app (use MCP reverse integration instead).`
       );
     }
     const result = await runCliAgent(
       { ...profile, command: detailed.path },
-      '請只回覆 OK 這兩個英文字母，不要輸出任何其他文字。',
+      'Reply with only the two English letters OK and nothing else.',
       30_000
     );
     return {
@@ -594,8 +598,8 @@ export async function testAgentProfile(profile: AgentProfile): Promise<{
   if (profile.kind === 'http-openai') {
     const result = await runHttpOpenAiAgent(
       profile,
-      '你是連線測試助手，請只回覆 OK。',
-      '請只回覆 OK',
+      'You are a connection test assistant. Reply with only OK.',
+      'Reply with only OK',
       20_000
     );
     return {
@@ -605,7 +609,7 @@ export async function testAgentProfile(profile: AgentProfile): Promise<{
     };
   }
 
-  throw new Error('GUI 協作交接模式無需網路或 CLI 連線，可直接使用「複製任務包」流程！');
+  throw new Error('GUI Handoff mode requires no network or CLI connection — use the "Copy Task Bundle" workflow directly.');
 }
 
 async function readBody(req: IncomingMessage, maxBytes = 1024 * 1024): Promise<Record<string, unknown>> {
@@ -614,7 +618,7 @@ async function readBody(req: IncomingMessage, maxBytes = 1024 * 1024): Promise<R
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
-    if (total > maxBytes) throw new Error('請求內容過大');
+    if (total > maxBytes) throw new Error('Request payload too large');
     chunks.push(buf);
   }
   const text = Buffer.concat(chunks).toString('utf-8').trim();
@@ -684,7 +688,7 @@ export async function handleAgentBridgeHttp(
       const command = String(body.command ?? '').trim();
       if (!command) {
         res.statusCode = 400;
-        res.end(JSON.stringify({ error: '請先輸入 CLI 指令或執行檔路徑' }));
+        res.end(JSON.stringify({ error: 'Please enter a CLI command or executable path first' }));
         return true;
       }
       const result = await probeCliHelp(command);
@@ -699,7 +703,7 @@ export async function handleAgentBridgeHttp(
       const profile = body.profile as AgentProfile | undefined;
       if (!profile) {
         res.statusCode = 400;
-        res.end(JSON.stringify({ error: '缺少要測試的 Agent 設定檔' }));
+        res.end(JSON.stringify({ error: 'Missing Agent profile to test' }));
         return true;
       }
       const result = await testAgentProfile(profile);
@@ -721,7 +725,7 @@ export async function handleAgentBridgeHttp(
 
       if (!profile || !userPrompt.trim()) {
         res.statusCode = 400;
-        res.end(JSON.stringify({ error: '缺少 Agent 設定或指令內容' }));
+        res.end(JSON.stringify({ error: 'Missing Agent profile or prompt content' }));
         return true;
       }
 
@@ -741,7 +745,7 @@ export async function handleAgentBridgeHttp(
         }
 
         const imageNote = savedImagePath
-          ? `\n\n【畫布＋手繪塗鴉合併高解析截圖本機路徑】\n${savedImagePath}\n（若你具備視覺讀圖能力，請直接讀取此圖片並結合下方空間塗鴉解析一起整理。）`
+          ? `\n\n[Local Path to High-Resolution Combined Canvas + Ink Screenshot]\n${savedImagePath}\n(If you support image vision, read this image directly together with the spatial ink analysis below.)`
           : '';
         const combined = systemPrompt.trim()
           ? `${systemPrompt.trim()}\n\n---\n\n${userPrompt.trim()}${imageNote}`
@@ -766,7 +770,7 @@ export async function handleAgentBridgeHttp(
       }
 
       res.statusCode = 400;
-      res.end(JSON.stringify({ error: '此設定檔為 GUI 協作交接模式，請直接在側欄使用複製／貼上流程' }));
+      res.end(JSON.stringify({ error: 'This profile uses GUI Handoff mode; use the Copy/Paste workflow in the sidebar directly' }));
       return true;
     }
 
@@ -775,7 +779,7 @@ export async function handleAgentBridgeHttp(
     return true;
   } catch (err) {
     res.statusCode = 422;
-    res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Agent 執行失敗' }));
+    res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Agent execution failed' }));
     return true;
   }
 }

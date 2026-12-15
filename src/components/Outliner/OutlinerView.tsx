@@ -15,6 +15,7 @@ import {
 import { computeDescendantTaskRollup } from '../../core/markers';
 import { getActiveSheet, topicMatchesFilter } from '../../core/treeOps';
 import type { TopicNode, Workbook } from '../../core/types';
+import { useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { matchesShortcutEvent } from '../../core/shortcuts';
 import { useResolvedTheme } from '../../store/useTheme';
@@ -40,6 +41,7 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
   workbookOverride,
   onRequestActivatePane,
 }) => {
+  const { t } = useI18n();
   const storeWorkbook = useWorkbookStore((s) => s.workbook);
   const workbook = workbookOverride ?? storeWorkbook;
   const isSameWorkbookAsStore = workbook.id === storeWorkbook.id;
@@ -290,12 +292,12 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
         if (isComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') {
           e.preventDefault();
-          updateTopicTitle(topic.id, draftTitle.trim() || topic.title || '空白主題', true);
+          updateTopicTitle(topic.id, draftTitle.trim() || topic.title || t('topic.blank'), true);
           stopEditing();
           if (!isRoot) addSibling(topic.id, 'after', true);
         } else if (e.key === 'Tab') {
           e.preventDefault();
-          updateTopicTitle(topic.id, draftTitle.trim() || topic.title || '空白主題', true);
+          updateTopicTitle(topic.id, draftTitle.trim() || topic.title || t('topic.blank'), true);
           stopEditing();
           if (e.shiftKey) outdentTopicAction(topic.id);
           else indentTopicAction(topic.id);
@@ -320,7 +322,7 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
         }
       }}
       onBlur={() => {
-        updateTopicTitle(topic.id, draftTitle.trim() || topic.title || '空白主題', true);
+        updateTopicTitle(topic.id, draftTitle.trim() || topic.title || t('topic.blank'), true);
         stopEditing();
       }}
       className={`w-full rounded-md border border-indigo-500 bg-transparent px-2 py-0.5 outline-none ${
@@ -369,12 +371,12 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
                   className="flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>新增項目</span>
+                  <span>{t('outliner.addItem')}</span>
                 </button>
               </div>
             )}
             <p className="mt-1.5 text-xs opacity-60">
-              大綱視圖與心智圖／樹狀圖／樹狀表格即時雙向同步 · Tab 縮排 · Shift+Tab 反縮排 · Enter 新增同級
+              {t('outliner.subtitle')}
             </p>
           </div>
         )}
@@ -476,12 +478,12 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
                       >
                         {resolvedMode === 'url-raw' && topic.link
                           ? topic.link.url
-                          : topic.title || '空白主題'}
+                          : topic.title || t('topic.blank')}
                       </span>
 
                       {row.isFloating && (
                         <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-500">
-                          自由主題
+                          {t('topic.floating')}
                         </span>
                       )}
 
@@ -517,7 +519,7 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
                         {topic.link.mediaType === 'video' && (
                           <span className="absolute bottom-1 right-1 flex items-center gap-0.5 rounded bg-slate-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                             <Play className="h-2.5 w-2.5 fill-current" />
-                            {topic.link.duration || '影片'}
+                            {topic.link.duration || t('outliner.videoBadge')}
                           </span>
                         )}
                       </div>
@@ -556,7 +558,7 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
                     e.stopPropagation();
                     addChild(topic.id, true);
                   }}
-                  title="新增子項目"
+                  title={t('outliner.addChildTitle')}
                   className="mt-0.5 rounded p-1 opacity-0 transition hover:bg-slate-500/15 group-hover:opacity-75"
                 >
                   <Plus className="h-3.5 w-3.5" />

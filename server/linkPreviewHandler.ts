@@ -82,43 +82,42 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
   try {
     parsed = new URL(rawUrl);
   } catch {
-    throw new Error('無效的網址格式');
+    throw new Error('Invalid URL format');
   }
 
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('僅支援 HTTP 與 HTTPS 連結');
+    throw new Error('Only HTTP and HTTPS links are supported');
   }
 
   const host = parsed.hostname.toLowerCase();
   if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
-    throw new Error('不允許存取本機或內網位址');
+    throw new Error('Access to local or internal network addresses is not allowed');
   }
 
   if (net.isIP(host)) {
     if (isPrivateIp(host)) {
-      throw new Error('不允許存取私有 IP 位址');
+      throw new Error('Access to private IP addresses is not allowed');
     }
     return parsed;
   }
 
+  let blockedError: Error | null = null;
   try {
     const records = await dns.lookup(host, { all: true });
     if (records.length === 0) {
-      throw new Error('無法解析網域名稱');
+      throw new Error('Unable to resolve domain name');
     }
     for (const rec of records) {
       if (isPrivateIp(rec.address)) {
-        throw new Error('目標網域解析至內網位址，已阻擋存取');
+        blockedError = new Error('Target domain resolves to a private network address; access blocked');
+        break;
       }
     }
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('不允許')) {
-      throw err;
-    }
-    if (err instanceof Error && err.message.includes('阻擋')) {
-      throw err;
-    }
+  } catch {
     // Allow fetch to surface network/DNS errors cleanly if lookup fails
+  }
+  if (blockedError) {
+    throw blockedError;
   }
 
   return parsed;
@@ -239,7 +238,7 @@ export function buildTweetSummaryTitle(authorName: string, handle: string, text:
     .replace(/\s+/g, ' ')
     .trim();
   if (!cleanLine) {
-    return `${authorName || `@${handle}`} 的推文`;
+    return `${authorName || `@${handle}`}'s post`;
   }
   const snippet = cleanLine.length > 44 ? `${cleanLine.slice(0, 42)}…` : cleanLine;
   return authorName ? `${authorName}：${snippet}` : snippet;
@@ -357,6 +356,44 @@ export function parseHtmlMetadata(html: string, baseUrl: string): ParsedHtmlMeta
   };
 }
 
+function resolveLinkPreviewLocale(): 'en' | 'zh-TW' | 'zh-CN' {
+  const raw = (process.env.JOTBRINK_LOCALE ?? '').trim().toLowerCase().replace(/_/g, '-');
+  if (
+    raw === 'zh-tw' ||
+    raw === 'zh-hk' ||
+    raw === 'zh-mo' ||
+    raw === 'zh-hant' ||
+    raw.startsWith('zh-hant-')
+  ) {
+    return 'zh-TW';
+  }
+  if (
+    raw === 'zh' ||
+    raw === 'zh-cn' ||
+    raw === 'zh-sg' ||
+    raw === 'zh-hans' ||
+    raw.startsWith('zh-hans-') ||
+    raw.startsWith('zh-')
+  ) {
+    return 'zh-CN';
+  }
+  return 'en';
+}
+
+export function resolveAcceptLanguageHeader(): string {
+  const locale = resolveLinkPreviewLocale();
+  if (locale === 'zh-TW') return 'zh-TW,zh;q=0.9,en;q=0.8';
+  if (locale === 'zh-CN') return 'zh-CN,zh;q=0.9,en;q=0.8';
+  return 'en-US,en;q=0.9';
+}
+
+export function resolveSyndicationLang(): 'en' | 'zh-tw' | 'zh-cn' {
+  const locale = resolveLinkPreviewLocale();
+  if (locale === 'zh-TW') return 'zh-tw';
+  if (locale === 'zh-CN') return 'zh-cn';
+  return 'en';
+}
+
 async function fetchWithTimeout(
   url: string,
   options: { timeoutMs?: number; headers?: Record<string, string> } = {}
@@ -369,7 +406,7 @@ async function fetchWithTimeout(
       signal: controller.signal,
       headers: {
         'User-Agent': DEFAULT_UA,
-        'Accept-Language': 'zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7',
+        'Accept-Language': resolveAcceptLanguageHeader(),
         ...options.headers,
       },
     });
@@ -445,7 +482,7 @@ async function fetchImageAsDataUrl(
 
 async function resolveYouTube(url: URL, videoId: string): Promise<LinkPreviewResult> {
   const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
-  let title = `YouTube 影片 (${videoId})`;
+  let title = `YouTube Video (${videoId})`;
   let author: string | undefined;
   let thumbUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
@@ -667,7 +704,7 @@ async function resolveTweet(
           quotedAvatarRawUrl = t.quote.author?.avatar_url;
           quotedTweet = {
             tweetId: t.quote.id,
-            authorName: t.quote.author?.name || t.quote.author?.screen_name || 'X 用戶',
+            authorName: t.quote.author?.name || t.quote.author?.screen_name || 'X User',
             authorHandle: (t.quote.author?.screen_name || '').replace(/^@/, ''),
             verified: Boolean(t.quote.author?.verification?.verified),
             verifiedType: t.quote.author?.verification?.verified
@@ -762,7 +799,7 @@ async function resolveTweet(
             quotedAvatarRawUrl = vx.qrt.user_profile_image_url;
             quotedTweet = {
               tweetId: vx.qrt.tweetID,
-              authorName: vx.qrt.user_name || vx.qrt.user_screen_name || 'X 用戶',
+              authorName: vx.qrt.user_name || vx.qrt.user_screen_name || 'X User',
               authorHandle: (vx.qrt.user_screen_name || '').replace(/^@/, ''),
               text: (vx.qrt.text || '').trim(),
               createdAt: vx.qrt.date,
@@ -794,7 +831,8 @@ async function resolveTweet(
   if (!tweet) {
     try {
       const token = computeTwitterSyndicationToken(info.tweetId);
-      const synUrl = `https://cdn.syndication.twimg.com/tweet-result?id=${encodeURIComponent(info.tweetId)}&lang=zh-tw&token=${encodeURIComponent(token)}`;
+      const synLang = resolveSyndicationLang();
+      const synUrl = `https://cdn.syndication.twimg.com/tweet-result?id=${encodeURIComponent(info.tweetId)}&lang=${synLang}&token=${encodeURIComponent(token)}`;
       const res = await fetchWithTimeout(synUrl, {
         timeoutMs: 5500,
         headers: { Accept: 'application/json' },
@@ -841,7 +879,7 @@ async function resolveTweet(
             quotedAvatarRawUrl = syn.quoted_tweet.user?.profile_image_url_https;
             quotedTweet = {
               tweetId: syn.quoted_tweet.id_str,
-              authorName: syn.quoted_tweet.user?.name || syn.quoted_tweet.user?.screen_name || 'X 用戶',
+              authorName: syn.quoted_tweet.user?.name || syn.quoted_tweet.user?.screen_name || 'X User',
               authorHandle: (syn.quoted_tweet.user?.screen_name || '').replace(/^@/, ''),
               text: syn.quoted_tweet.text.trim(),
               createdAt: syn.quoted_tweet.created_at,
@@ -1085,7 +1123,7 @@ export async function handleLinkPreviewHttp(
 
     if (!targetUrl) {
       res.statusCode = 400;
-      res.end(JSON.stringify({ error: '缺少 url 參數' }));
+      res.end(JSON.stringify({ error: 'Missing url parameter' }));
       return true;
     }
 
@@ -1093,7 +1131,7 @@ export async function handleLinkPreviewHttp(
     res.statusCode = 200;
     res.end(JSON.stringify(data));
   } catch (err) {
-    const message = err instanceof Error ? err.message : '抓取連結資訊失敗';
+    const message = err instanceof Error ? err.message : 'Failed to fetch link preview';
     res.statusCode = 422;
     res.end(JSON.stringify({ error: message }));
   }

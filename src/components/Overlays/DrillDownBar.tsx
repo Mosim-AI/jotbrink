@@ -3,6 +3,7 @@ import { ChevronRight, Focus, Undo2 } from 'lucide-react';
 import type { MindMapTheme } from '../../core/themes';
 import { getBreadcrumbPath } from '../../core/treeOps';
 import type { Sheet } from '../../core/types';
+import { useI18n } from '../../i18n';
 
 interface DrillDownBarProps {
   sheet: Sheet;
@@ -19,6 +20,7 @@ export const DrillDownBar: React.FC<DrillDownBarProps> = ({
   onSelectBreadcrumb,
   onExit,
 }) => {
+  const { t } = useI18n();
   const path = getBreadcrumbPath(sheet, focusedTopicId);
 
   return (
@@ -30,7 +32,7 @@ export const DrillDownBar: React.FC<DrillDownBarProps> = ({
       }`}
     >
       <Focus className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
-      <span className="shrink-0 font-bold text-indigo-500">聚焦中</span>
+      <span className="shrink-0 font-bold text-indigo-500">{t('toolbar.drillDown.focusingBadge')}</span>
 
       <div className="mx-1 h-3.5 w-px bg-slate-400/30" />
 
@@ -50,7 +52,7 @@ export const DrillDownBar: React.FC<DrillDownBarProps> = ({
                     : 'opacity-75 hover:bg-slate-500/15 hover:opacity-100'
                 }`}
               >
-                {node.title || '空白主題'}
+                {node.title || t('topic.blank')}
               </button>
             </React.Fragment>
           );
@@ -63,7 +65,7 @@ export const DrillDownBar: React.FC<DrillDownBarProps> = ({
         className="ml-2 flex shrink-0 items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
       >
         <Undo2 className="h-3 w-3" />
-        <span>返回全圖</span>
+        <span>{t('toolbar.drillDown.exitFullMap')}</span>
       </button>
     </div>
   );

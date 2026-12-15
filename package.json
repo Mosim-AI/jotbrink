@@ -1,7 +1,7 @@
 {
   "name": "jotbrink",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Local-first visual thinking, mind mapping, real-time ink collaboration, and 15-tool MCP v1.0 workstation for AI coding agents.",
   "license": "AGPL-3.0-only",
   "author": "C.J. Yen (Mosim-AI)",
@@ -31,6 +31,8 @@
     "preview": "vite preview",
     "start": "tsx server/serve.ts",
     "icon:generate": "tsx scripts/generate-ico.ts",
+    "i18n:export": "tsx scripts/i18n-pack-tool.ts export",
+    "i18n:validate": "tsx scripts/i18n-pack-tool.ts validate",
     "app:start": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/jotbrink-launcher.ps1 -Action start",
     "app:lan": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/jotbrink-launcher.ps1 -Action start -Lan",
     "app:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/jotbrink-launcher.ps1 -Action stop",

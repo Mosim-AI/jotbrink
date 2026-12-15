@@ -1,4 +1,4 @@
-# Jotbrink — Local-First 智慧心智圖與 AI 視覺思考工作站（v1.2.0）
+# Jotbrink — Local-First 智慧心智圖與 AI 視覺思考工作站（v1.2.1）
 
 [English](README.md) | **繁體中文**
 
@@ -14,6 +14,7 @@
 - **完整可自訂快捷鍵總表**：全局設定內建 35 項完整快捷鍵查詢與點擊錄製、瀏覽器保留鍵防護、衝突偵測與一鍵還原，並以實體鍵位 `e.code` 完整相容 Windows `Ctrl` 與 macOS `⌘ / ⌥`。
 - **多人即時協作＋PureRef 風格手繪塗鴉**：WebSocket 雙向即時同步浮動箭頭游標、節點編輯鎖與世界座標塗鴉圖層（左側「綱要／圖層／標籤」三分頁管理），內建區網／Tailscale／Cloudflare Quick Tunnel 免月費協作指南。
 - **AI Agent 與 MCP v1.0（15 支全功能工具）**：支援多模態「畫布＋塗鴉一鍵整理成新檔」、本機 CLI 自動掃描與外部 Agent（Codex / OpenCode / Claude Code / Gemini CLI / Antigravity / DSH 等）即時同步讀寫。
+- **多語系介面與可擴充語言包（English / 繁體中文 / 简体中文）**：首次開啟依瀏覽器語系智慧偵測（`auto`：`zh-TW`/`zh-HK`/`zh-Hant` → 繁體中文；`zh-CN`/`zh-SG`/`zh-Hans` → 简体中文；其餘 → English），可於「全局設定」或指令面板（`Ctrl+K`）一鍵即時切換，涵蓋全部介面、8 套三語範本、歡迎工作簿與 15 支 MCP 工具說明（支援 `JOTBRINK_LOCALE=zh-TW` / `zh-CN`），並內建標準 JSON **語言包 v1** 匯出範本與本機匯入（詳見 [`docs/i18n-language-pack-spec.zh-TW.md`](docs/i18n-language-pack-spec.zh-TW.md)）。
 - **無黑框獨立桌面視窗**：Windows 零黑框背景啟動＋Chrome／Edge／Brave 原生 `--app=` 獨立視窗與專屬 `.ico` 桌面／工作列捷徑；手機與摺疊屏支援獨立全螢幕 PWA 安裝與離線快取。
 
 ---
@@ -126,6 +127,8 @@ npm run build
 | `npm run app:status` | *(Windows)* 查詢背景服務 PID、版本、模式與日誌路徑 |
 | `npm run build` | TypeScript 型別檢查並建置正式版 `dist/` |
 | `npm run dev` | 開發熱重載模式（預設埠 `5173`） |
+| `npm run i18n:export` | 匯出英文基準 JSON 語言包範本（供翻譯新語系） |
+| `npm run i18n:validate` | 檢驗自訂或內建 JSON 語言包的格式、佔位符與安全性 |
 | `npm test` | 執行全專案單元與整合測試（Vitest） |
 
 ---
@@ -134,5 +137,6 @@ npm run build
 
 - **開源授權**：[`AGPL-3.0-only`](LICENSE) · **商業雙重授權**：[`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md) · **貢獻政策**：[`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **[AI Agent 與 MCP v1.0 完整指南](docs/agent-mcp-guide.zh-TW.md)**（[English](docs/agent-mcp-guide.md)）
+- **[語言包 v1 規範與擴充指南](docs/i18n-language-pack-spec.zh-TW.md)**（[English](docs/i18n-language-pack-spec.md)）· **[JSON Schema](docs/locale-pack.schema.json)**
 - **[手機／摺疊屏 PWA 與 Docker 部署指南](deploy/MOBILE-REMOTE-GUIDE.md)**
 - **[更新日誌 CHANGELOG](CHANGELOG.md)** · **[公開路線圖 ROADMAP](ROADMAP.md)** · **[安全性政策 SECURITY](SECURITY.md)**

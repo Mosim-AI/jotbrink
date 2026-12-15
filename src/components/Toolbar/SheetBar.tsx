@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Copy, Plus, X } from 'lucide-react';
 import type { MindMapTheme } from '../../core/themes';
+import { useI18n } from '../../i18n';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
 interface SheetBarProps {
@@ -18,6 +19,7 @@ export const SheetBar: React.FC<SheetBarProps> = ({ theme }) => {
 
   const [editingSheetId, setEditingSheetId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
+  const { t } = useI18n();
 
   const isDark = theme.isDark;
 
@@ -42,7 +44,7 @@ export const SheetBar: React.FC<SheetBarProps> = ({ theme }) => {
                 setEditingSheetId(sheet.id);
                 setNameDraft(sheet.title);
               }}
-              title="雙擊可重新命名畫布"
+              title={t('toolbar.sheet.renameTitle')}
               className={`group flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 font-medium transition ${
                 isActive
                   ? isDark
@@ -81,7 +83,7 @@ export const SheetBar: React.FC<SheetBarProps> = ({ theme }) => {
                 <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
                   <button
                     type="button"
-                    title="複製畫布"
+                    title={t('toolbar.sheet.duplicateTitle')}
                     onClick={(e) => {
                       e.stopPropagation();
                       duplicateSheet(sheet.id);
@@ -93,7 +95,7 @@ export const SheetBar: React.FC<SheetBarProps> = ({ theme }) => {
                   {sheets.length > 1 && (
                     <button
                       type="button"
-                      title="刪除畫布"
+                      title={t('toolbar.sheet.deleteTitle')}
                       onClick={(e) => {
                         e.stopPropagation();
                         removeSheet(sheet.id);
@@ -112,7 +114,7 @@ export const SheetBar: React.FC<SheetBarProps> = ({ theme }) => {
         <button
           type="button"
           onClick={() => addSheet()}
-          title="新增畫布分頁"
+          title={t('toolbar.sheet.addTitle')}
           className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition ${
             isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-200/70'
           }`}
@@ -122,7 +124,11 @@ export const SheetBar: React.FC<SheetBarProps> = ({ theme }) => {
       </div>
 
       <div className="hidden shrink-0 items-center gap-2 pl-3 text-[11px] opacity-65 sm:flex">
-        <span>共 {sheets.length} 張畫布</span>
+        <span>
+          {sheets.length === 1
+            ? t('toolbar.sheet.totalCountSingle')
+            : t('toolbar.sheet.totalCount', { count: sheets.length })}
+        </span>
       </div>
     </footer>
   );

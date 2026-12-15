@@ -1,7 +1,8 @@
 import { produce } from 'immer';
 import { nanoid } from 'nanoid';
+import { t } from '../i18n/messages';
 import { buildAiAnnotationInkLayer } from './inkAnalysis.ts';
-import { LEGACY_STROKES_LAYER_ID } from './inkStrokes.ts';
+import { getLegacyInkLayerName, LEGACY_STROKES_LAYER_ID } from './inkStrokes.ts';
 import {
   detectPreliminaryMediaType,
   formatUrlFallbackTitle,
@@ -77,7 +78,7 @@ export function applyAtomicOpToWorkbook(
       if (!sheet.inkLayers.some((l) => l.id === LEGACY_STROKES_LAYER_ID)) {
         sheet.inkLayers.unshift({
           id: LEGACY_STROKES_LAYER_ID,
-          name: '塗鴉圖層',
+          name: getLegacyInkLayerName(),
           x: 0,
           y: 0,
           rotation: 0,
@@ -123,7 +124,10 @@ export function applyAtomicOpToWorkbook(
       if (createdIds.length > 0) {
         changed = true;
         meta = { createdIds };
-        summary = `於「${sheet.topics[targetId]?.title || '節點'}」新增 ${createdIds.length} 個分支`;
+        summary = t('collab.op.appendBranches', {
+          title: sheet.topics[targetId]?.title || t('topic.nodeFallback'),
+          count: createdIds.length,
+        });
       }
       return;
     }
@@ -154,7 +158,7 @@ export function applyAtomicOpToWorkbook(
       if (addedLinks.length > 0) {
         changed = true;
         meta = { createdIds };
-        summary = `新增 ${addedLinks.length} 筆智慧連結`;
+        summary = t('collab.op.addLinks', { count: addedLinks.length });
       }
       return;
     }
@@ -303,8 +307,10 @@ export function applyAtomicOpToWorkbook(
         meta = { updatedCount, targetIds };
         summary =
           targetIds.length === 1
-            ? `更新節點「${sheet.topics[targetIds[0]]?.title || targetIds[0]}」`
-            : `批次更新 ${updatedCount} 個節點`;
+            ? t('collab.op.updateSingleTopic', {
+                title: sheet.topics[targetIds[0]]?.title || targetIds[0],
+              })
+            : t('collab.op.updateBatchTopics', { count: updatedCount });
       }
       return;
     }
@@ -352,13 +358,14 @@ export function applyAtomicOpToWorkbook(
         changed = true;
       }
       if (changed) {
-        summary = '更新畫布檢視、主題或結構設定';
+        summary = t('collab.op.switchView');
       }
       return;
     }
 
     if (op.type === 'create_sheet') {
-      const title = String(op.payload.title ?? 'Agent 畫布').trim() || 'Agent 畫布';
+      const defaultSheetTitle = t('sheet.agentCanvas');
+      const title = String(op.payload.title ?? defaultSheetTitle).trim() || defaultSheetTitle;
       const structureArg =
         typeof op.payload.structure === 'string' &&
         ['mind-map', 'logic-right', 'logic-left', 'tree-chart', 'tree-table'].includes(
@@ -387,7 +394,7 @@ export function applyAtomicOpToWorkbook(
       draft.activeSheetId = newSheet.id;
       changed = true;
       meta = { sheetId: newSheet.id, rootTopicId: newSheet.rootTopicId };
-      summary = `建立新畫布「${title}」`;
+      summary = t('collab.op.createSheet', { title });
       return;
     }
 
@@ -415,7 +422,7 @@ export function applyAtomicOpToWorkbook(
         }
         if (movedCount > 0) {
           meta = { movedCount };
-          summary = `重新歸納移動 ${movedCount} 個節點`;
+          summary = t('collab.op.moveTopics', { count: movedCount });
         }
         return;
       }
@@ -427,13 +434,14 @@ export function applyAtomicOpToWorkbook(
         if (topicId && detachTopicToFloating(sheet, topicId, x, y)) {
           changed = true;
           meta = { topicId, x, y };
-          summary = `已將節點脫離為自由主題`;
+          summary = t('collab.op.detachFloating');
         }
         return;
       }
 
       if (action === 'add_floating') {
-        const title = String(op.payload.title ?? '自由主題').trim() || '自由主題';
+        const defaultFloating = t('topic.floating');
+        const title = String(op.payload.title ?? defaultFloating).trim() || defaultFloating;
         const x = typeof op.payload.x === 'number' ? op.payload.x : 380;
         const y = typeof op.payload.y === 'number' ? op.payload.y : 180;
         const newId = addFloatingTopic(sheet, x, y, title);
@@ -449,7 +457,7 @@ export function applyAtomicOpToWorkbook(
         }
         changed = true;
         meta = { topicId: newId, x, y };
-        summary = `新增自由主題「${title}」`;
+        summary = t('collab.op.addFloating', { title });
         return;
       }
 
@@ -468,7 +476,7 @@ export function applyAtomicOpToWorkbook(
         }
         if (deletedCount > 0) {
           meta = { deletedCount };
-          summary = `已刪除 ${deletedCount} 個節點`;
+          summary = t('collab.op.deleteTopics', { count: deletedCount });
         }
         return;
       }
@@ -483,8 +491,8 @@ export function applyAtomicOpToWorkbook(
 
         let alreadyHasTarget = false;
         for (const s of draft.sheets) {
-          for (const t of Object.values(s.topics)) {
-            if (t.labels?.includes(newLabel)) {
+          for (const topicNode of Object.values(s.topics)) {
+            if (topicNode.labels?.includes(newLabel)) {
               alreadyHasTarget = true;
               break;
             }
@@ -513,8 +521,8 @@ export function applyAtomicOpToWorkbook(
         if (updatedTopics > 0) {
           meta = { updatedTopics, merged: alreadyHasTarget, oldLabel, newLabel };
           summary = alreadyHasTarget
-            ? `已將全檔 #${oldLabel} 合併至 #${newLabel}（更新 ${updatedTopics} 個節點）`
-            : `已將全檔 #${oldLabel} 同步更名為 #${newLabel}（更新 ${updatedTopics} 個節點）`;
+            ? t('collab.op.mergeLabel', { oldLabel, newLabel, count: updatedTopics })
+            : t('collab.op.renameLabel', { oldLabel, newLabel, count: updatedTopics });
         }
         return;
       }
@@ -534,7 +542,7 @@ export function applyAtomicOpToWorkbook(
         }
         if (updatedTopics > 0) {
           meta = { updatedTopics, label: targetLabel };
-          summary = `已從全檔 ${updatedTopics} 個節點移除 #${targetLabel}`;
+          summary = t('collab.op.deleteLabel', { count: updatedTopics, label: targetLabel });
         }
         return;
       }
@@ -565,7 +573,10 @@ export function applyAtomicOpToWorkbook(
           sheet.relationships.push(item);
           changed = true;
           meta = { relationshipId: item.id };
-          summary = `新增關聯線（${sheet.topics[src].title} → ${sheet.topics[tgt].title}）`;
+          summary = t('collab.op.addRelationship', {
+            source: sheet.topics[src].title,
+            target: sheet.topics[tgt].title,
+          });
         } else if (action === 'update') {
           const id = String(op.payload.id ?? '');
           const item = sheet.relationships.find((r) => r.id === id);
@@ -577,14 +588,14 @@ export function applyAtomicOpToWorkbook(
             item.arrowMode = op.payload.arrowMode;
           }
           changed = true;
-          summary = '更新關聯線樣式';
+          summary = t('collab.op.updateRelationship');
         } else if (action === 'remove') {
           const id = String(op.payload.id ?? '');
           const before = sheet.relationships.length;
           sheet.relationships = sheet.relationships.filter((r) => r.id !== id);
           if (sheet.relationships.length !== before) {
             changed = true;
-            summary = '移除關聯線';
+            summary = t('collab.op.removeRelationship');
           }
         }
         return;
@@ -606,7 +617,7 @@ export function applyAtomicOpToWorkbook(
           sheet.boundaries.push(item);
           changed = true;
           meta = { boundaryId: item.id };
-          summary = `為「${sheet.topics[topicId].title}」新增外框`;
+          summary = t('collab.op.addBoundary', { title: sheet.topics[topicId].title });
         } else if (action === 'update') {
           const id = String(op.payload.id ?? '');
           const item = sheet.boundaries.find((b) => b.id === id);
@@ -616,14 +627,14 @@ export function applyAtomicOpToWorkbook(
           if (typeof op.payload.fillColor === 'string') item.fillColor = op.payload.fillColor || undefined;
           if (typeof op.payload.dashed === 'boolean') item.dashed = op.payload.dashed;
           changed = true;
-          summary = '更新外框屬性';
+          summary = t('collab.op.updateBoundary');
         } else if (action === 'remove') {
           const id = String(op.payload.id ?? '');
           const before = sheet.boundaries.length;
           sheet.boundaries = sheet.boundaries.filter((b) => b.id !== id);
           if (sheet.boundaries.length !== before) {
             changed = true;
-            summary = '移除外框';
+            summary = t('collab.op.removeBoundary');
           }
         }
         return;
@@ -639,17 +650,18 @@ export function applyAtomicOpToWorkbook(
           const maxIdx = parent.childrenIds.length - 1;
           const start = rawRange ? Math.max(0, Math.min(maxIdx, Number(rawRange[0]) || 0)) : 0;
           const end = rawRange ? Math.max(start, Math.min(maxIdx, Number(rawRange[1]) || maxIdx)) : maxIdx;
+          const defaultSummary = t('annotation.keySummary');
           const item: SummaryItem = {
             id: `sum_${nanoid(8)}`,
             parentTopicId,
             range: [start, end],
-            title: String(op.payload.title ?? '重點概要').trim() || '重點概要',
+            title: String(op.payload.title ?? defaultSummary).trim() || defaultSummary,
             color: typeof op.payload.color === 'string' ? op.payload.color : undefined,
           };
           sheet.summaries.push(item);
           changed = true;
           meta = { summaryId: item.id };
-          summary = `為「${parent.title}」新增概要「${item.title}」`;
+          summary = t('collab.op.addSummary', { parent: parent.title, summary: item.title });
         } else if (action === 'update') {
           const id = String(op.payload.id ?? '');
           const item = sheet.summaries.find((s) => s.id === id);
@@ -660,14 +672,14 @@ export function applyAtomicOpToWorkbook(
             item.range = [Number(op.payload.range[0]) || 0, Number(op.payload.range[1]) || 0];
           }
           changed = true;
-          summary = '更新概要內容';
+          summary = t('collab.op.updateSummary');
         } else if (action === 'remove') {
           const id = String(op.payload.id ?? '');
           const before = sheet.summaries.length;
           sheet.summaries = sheet.summaries.filter((s) => s.id !== id);
           if (sheet.summaries.length !== before) {
             changed = true;
-            summary = '移除概要';
+            summary = t('collab.op.removeSummary');
           }
         }
         return;
@@ -682,7 +694,7 @@ export function applyAtomicOpToWorkbook(
           sheet.strokes = [];
           sheet.inkLayers = [];
           changed = true;
-          summary = '已清空本畫布所有塗鴉圖層';
+          summary = t('collab.op.clearInk');
         }
         return;
       }
@@ -716,7 +728,7 @@ export function applyAtomicOpToWorkbook(
           sheet.inkLayers.push(created);
           changed = true;
           meta = { layerId: created.id, name: created.name };
-          summary = `新增 AI 標註塗鴉圖層「${created.name}」`;
+          summary = t('collab.op.addInkAnnotation', { name: created.name });
         }
         return;
       }
@@ -733,18 +745,18 @@ export function applyAtomicOpToWorkbook(
           target.name = name;
           target.updatedAt = Date.now();
           changed = true;
-          summary = `重新命名塗鴉圖層為「${name}」`;
+          summary = t('collab.op.renameInk', { name });
         }
       } else if (action === 'set_visibility' && typeof op.payload.visible === 'boolean') {
         target.visible = op.payload.visible;
         target.updatedAt = Date.now();
         changed = true;
-        summary = op.payload.visible ? '顯示塗鴉圖層' : '隱藏塗鴉圖層';
+        summary = t(op.payload.visible ? 'collab.op.showInk' : 'collab.op.hideInk');
       } else if (action === 'set_lock' && typeof op.payload.locked === 'boolean') {
         target.locked = op.payload.locked;
         target.updatedAt = Date.now();
         changed = true;
-        summary = op.payload.locked ? '鎖定塗鴉圖層' : '解鎖塗鴉圖層';
+        summary = t(op.payload.locked ? 'collab.op.lockInk' : 'collab.op.unlockInk');
       } else if (action === 'reorder') {
         const dir = op.payload.direction === 'down' ? 'down' : 'up';
         const nextIdx = dir === 'up' ? idx + 1 : idx - 1;
@@ -752,12 +764,12 @@ export function applyAtomicOpToWorkbook(
           const [moved] = sheet.inkLayers!.splice(idx, 1);
           sheet.inkLayers!.splice(nextIdx, 0, moved);
           changed = true;
-          summary = dir === 'up' ? '塗鴉圖層上移一層' : '塗鴉圖層下移一層';
+          summary = t(dir === 'up' ? 'collab.op.reorderInkUp' : 'collab.op.reorderInkDown');
         }
       } else if (action === 'delete') {
         sheet.inkLayers!.splice(idx, 1);
         changed = true;
-        summary = '刪除塗鴉圖層';
+        summary = t('collab.op.deleteInk');
       }
     }
   });

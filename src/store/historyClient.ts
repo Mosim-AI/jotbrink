@@ -1,5 +1,6 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import type { Workbook } from '../core/types';
+import { t } from '../i18n/messages';
 import {
   computeWorkbookContentHash,
   countWorkbookLinks,
@@ -88,7 +89,7 @@ async function createSnapshotInIdb(params: {
     workbookName: workbook.name,
     createdAt: now,
     trigger,
-    label: label.trim() || (trigger === 'manual' ? '手動里程碑' : '自動安全備份'),
+    label: label.trim() || (trigger === 'manual' ? t('history.fallback.manual') : t('history.fallback.auto')),
     pinned: params.pinned ?? trigger === 'manual',
     sheetCount: workbook.sheets.length,
     topicCount: countWorkbookTopics(workbook),

@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.2.1] — 2026-12-15
+
+Full multi-locale UI internationalization (**English + 繁體中文 + 简体中文**) and an extensible **Jotbrink Language Pack v1** pure-JSON system across the entire application, starter templates, onboarding workbook, and 15-tool MCP v1.0 server.
+
+### Added
+- **Lightweight Modular i18n Engine (`src/i18n/`)**: Zero-dependency typed dictionary layer split into 8 domain modules (`common`, `toolbar`, `canvas`, `inspector`, `modals`, `agent`, `mobile`, `store`) plus built-in JSON packs (`src/i18n/packs/zh-CN.json`), with `{param}` interpolation, locale-aware date/time formatting, `html lang`/`dir` sync, and instant reactive switching via `useI18n()`.
+- **Three Built-in Locales (`English`, `繁體中文`, `简体中文`) & Smart Auto-Detection**: Defaults to `auto` (`zh-TW`/`zh-HK`/`zh-MO`/`zh-Hant*` → `繁體中文`; `zh-CN`/`zh-SG`/`zh-Hans*`/`zh` → `简体中文`; custom pack match; all others → `English`), persists preference in `~/.jotbrink/settings.json` with instant `localStorage` cache, and exposes a prominent **Interface Language** switcher in **Global Settings** plus quick language commands in the **Command Palette (`Ctrl+K`)**.
+- **Jotbrink Language Pack v1 (Extensible Community Localization)**: Pure-JSON schema (`docs/locale-pack.schema.json`), bilingual specification (`docs/i18n-language-pack-spec.md` / `.zh-TW.md`), strict runtime & CLI validator (`npm run i18n:export`, `npm run i18n:validate` with `--list-missing`), and live **Import Language Pack (`.json`)** / **Export Base Template (`en.json`)** controls in **Global Settings** with safe English fallback and UI-evolution key lifecycle rules.
+- **Complete Multi-Locale UI & Core Coverage**: Localized all 40 React components and modals (toolbars, canvas, PureRef ink layers, inspector, outline/layers/tags sidebar, outliner, tree table, split panes, AI Agent panel, version history, pitch mode, mobile PWA, and toasts), plus localized built-in theme names, markers, task statuses, 35 customizable shortcuts, and AI prompts across `en`, `zh-TW`, and `zh-CN`.
+- **Expanded Multi-Locale Starter Templates & Welcome Workbooks**: Full English, Traditional Chinese, and Mainland Simplified Chinese onboarding welcome workbooks (`createWelcomeWorkbook`) and 8 localized starter templates (including 2 new templates: **System Architecture & RFC** and **AI & Tech Research Hub**).
+- **International MCP v1.0 & Server Localization**: All 15 `jotbrink_*` MCP tool descriptions and JSON schema fields default to crisp English for Codex, OpenCode, Claude Code, and Gemini CLI (with opt-in `JOTBRINK_LOCALE=zh-TW` and `JOTBRINK_LOCALE=zh-CN` support), alongside locale-aware link previews and localized PWA `manifest.webmanifest`.
+- **Automated i18n Regression, Pack Validation & Leak Guard (`src/__tests__/i18n.test.ts`)**: Verifies 100% EN / ZH-TW / ZH-CN key parity, placeholder parity, Language Pack v1 security & schema validation, custom pack live fallback, zero CJK leaks in English dictionaries/UI components, localized templates, and 3-locale MCP switching.
+
+### Fixed
+- Hardened SSRF DNS-rebinding error detection in `server/linkPreviewHandler.ts` to use explicit structured error tracking instead of locale-dependent error message substring matching.
+
+---
+
 ## [1.2.0] — 2026-12-14
 
 First public open-source release of **Jotbrink** by **Mosim-AI** under `AGPL-3.0-only` + Commercial Dual Licensing.

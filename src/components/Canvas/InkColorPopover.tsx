@@ -7,6 +7,7 @@ import {
   parseFlexibleColorInput,
 } from '../../core/inkStrokes';
 import type { MindMapTheme } from '../../core/themes';
+import { useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/useSettingsStore';
 
 interface InkColorPopoverProps {
@@ -43,6 +44,7 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
   onChangeOpacity,
   onClose,
 }) => {
+  const { t } = useI18n();
   const isDark = theme.isDark;
   const savedColors = useSettingsStore((s) => s.settings.inkSavedColors ?? []);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
@@ -50,7 +52,7 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
   const [hsv, setHsv] = useState(() => hexToHsv(color));
   const [codeInput, setCodeInput] = useState(color.toUpperCase());
   const [codeError, setCodeError] = useState(false);
-  const [eyedropperTip, setEyedropperTip] = useState<string | null>(null);
+  const [eyedropperUnsupported, setEyedropperUnsupported] = useState(false);
   const svBoxRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
@@ -142,11 +144,11 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
   const handleEyedropper = async () => {
     const ctor = (window as unknown as { EyeDropper?: EyeDropperConstructor }).EyeDropper;
     if (!ctor) {
-      setEyedropperTip('此瀏覽器不支援原生吸管，可改點下方主題色或輸入色碼');
+      setEyedropperUnsupported(true);
       return;
     }
     try {
-      setEyedropperTip(null);
+      setEyedropperUnsupported(false);
       const dropper = new ctor();
       const res = await dropper.open();
       if (res?.sRGBHex) {
@@ -230,7 +232,7 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
           type="button"
           data-ink-eyedropper
           onClick={() => void handleEyedropper()}
-          title="吸管取色（直接吸取畫布或螢幕任意顏色）"
+          title={t('canvas.inkColor.eyedropperTitle')}
           className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition ${
             isDark
               ? 'border-slate-700 bg-slate-800 text-slate-200 hover:border-indigo-500 hover:text-indigo-300'
@@ -244,7 +246,7 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
           {/* Rainbow Hue Track */}
           <input
             type="range"
-            aria-label="色相"
+            aria-label={t('canvas.inkColor.hueAria')}
             data-ink-hue-slider
             min={0}
             max={360}
@@ -269,7 +271,7 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
             >
               <input
                 type="range"
-                aria-label="透明度"
+                aria-label={t('canvas.inkColor.opacityAria')}
                 data-ink-opacity-slider
                 min={5}
                 max={100}
@@ -289,8 +291,10 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
         </div>
       </div>
 
-      {eyedropperTip && (
-        <div className="mt-1.5 text-[10px] text-amber-500">{eyedropperTip}</div>
+      {eyedropperUnsupported && (
+        <div className="mt-1.5 text-[10px] text-amber-500">
+          {t('canvas.inkColor.eyedropperUnsupported')}
+        </div>
       )}
 
       {/* 3. Flexible Color Code Input (Hex / RGB / RGBA / HSL / CSS Name) */}
@@ -340,7 +344,7 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
             type="button"
             data-ink-color-apply
             onClick={applyCodeInput}
-            title="套用輸入色碼"
+            title={t('canvas.inkColor.applyCodeTitle')}
             className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition ${
               isDark
                 ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-indigo-600 hover:text-white'
@@ -352,7 +356,7 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
         </div>
         <div className="mt-1 flex items-center justify-between text-[10px] opacity-60">
           <span className="truncate font-mono">{rgbDisplay}</span>
-          <span>支援 Hex / RGB / HSL / CSS</span>
+          <span>{t('canvas.inkColor.supportedFormats')}</span>
         </div>
       </div>
 
@@ -360,7 +364,7 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
       <div className="mt-3 border-t border-slate-500/20 pt-2.5">
         <div className="mb-1.5 flex items-center justify-between">
           <span className="text-[10px] font-bold opacity-70">
-            記錄顏色（{savedColors.length}）
+            {t('canvas.inkColor.savedColorsHeader', { count: savedColors.length })}
           </span>
           <button
             type="button"
@@ -374,7 +378,7 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
             }`}
           >
             <Plus className="h-3 w-3" />
-            <span>{isAlreadySaved ? '已記錄' : '記錄目前顏色'}</span>
+            <span>{isAlreadySaved ? t('canvas.inkColor.saved') : t('canvas.inkColor.saveCurrent')}</span>
           </button>
         </div>
 
@@ -405,7 +409,7 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
                     e.stopPropagation();
                     handleRemoveSavedColor(hex);
                   }}
-                  title={`移除記錄顏色 ${hex}`}
+                  title={t('canvas.inkColor.removeSavedTitle', { hex })}
                   className="absolute -right-1 -top-1 hidden h-3.5 w-3.5 items-center justify-center rounded-full bg-slate-900 text-white shadow group-hover:flex"
                 >
                   <X className="h-2.5 w-2.5" />
@@ -418,7 +422,9 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
 
       {/* 5. Current Sheet Theme Swatches (quick harmonize) */}
       <div className="mt-2.5 border-t border-slate-500/15 pt-2">
-        <div className="mb-1 text-[10px] font-semibold opacity-55">目前畫布主題色</div>
+        <div className="mb-1 text-[10px] font-semibold opacity-55">
+          {t('canvas.inkColor.themeSwatchesHeader')}
+        </div>
         <div className="flex items-center gap-1.5">
           {themeSwatches.map((hex) => (
             <button
@@ -429,7 +435,7 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
                 setHsv(hexToHsv(hex));
                 setCodeInput(hex);
               }}
-              title={`套用主題色 ${hex}`}
+              title={t('canvas.inkColor.applyThemeColorTitle', { hex })}
               className="h-5 w-5 rounded-full border border-slate-500/30 transition hover:scale-110"
               style={{ backgroundColor: hex }}
             />

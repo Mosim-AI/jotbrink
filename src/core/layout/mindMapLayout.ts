@@ -1,3 +1,4 @@
+import { t } from '../../i18n/messages';
 import {
   DEFAULT_GLOBAL_SETTINGS,
   resolveLinkDisplayMode,
@@ -138,7 +139,7 @@ export function estimateTopicSize(
   const maxWidth = depth === 0 ? 340 : 280;
   const minWidth = depth === 0 ? 150 : depth === 1 ? 104 : 84;
 
-  const text = topic.title.trim() || '空白主題';
+  const text = topic.title.trim() || t('topic.blank');
   const explicitLines = text.split('\n');
   let maxLinePx = 0;
   let totalLines = 0;

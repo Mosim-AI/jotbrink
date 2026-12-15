@@ -26,10 +26,11 @@ import {
 } from 'lucide-react';
 import {
   CURATED_PALETTES,
-  THEME_VARIANT_PRESETS,
   deriveThemeFromPalette,
   evaluateThemeContrast,
   exportThemesToJson,
+  getCuratedPalettePresets,
+  getThemeVariantPresets,
   hexToRgba,
   normalizeHex,
   parsePaletteInput,
@@ -38,6 +39,7 @@ import {
 } from '../../core/themeGenerator';
 import { parseImportedThemesJson, type MindMapTheme } from '../../core/themes';
 import { getActiveSheet } from '../../core/treeOps';
+import { useI18n } from '../../i18n';
 import { downloadTextFile } from '../../io/exportSvg';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
@@ -66,6 +68,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
   initialEditThemeId = null,
   onClose,
 }) => {
+  const { t, locale } = useI18n();
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const customThemes = useSettingsStore((s) => s.settings.customThemes ?? []);
@@ -82,8 +85,13 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
 
   const activeSheet = getActiveSheet(workbook);
 
+  const curatedPalettes = useMemo(() => getCuratedPalettePresets(locale), [locale]);
+  const variantPresets = useMemo(() => getThemeVariantPresets(locale), [locale]);
+  const defaultStarterName =
+    curatedPalettes[0]?.label ?? t('themeModal.customPaletteDefaultName');
+
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [themeName, setThemeName] = useState('地中海暖陶');
+  const [themeName, setThemeName] = useState(() => defaultStarterName);
   const [isDarkBase, setIsDarkBase] = useState(false);
   const [protectContrast, setProtectContrast] = useState(true);
   const [paletteColors, setPaletteColors] = useState<string[]>(DEFAULT_PALETTE);
@@ -96,7 +104,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
   const [liveCanvasPreview, setLiveCanvasPreview] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
-  const activeVariantPreset = THEME_VARIANT_PRESETS[variantIndex % THEME_VARIANT_PRESETS.length];
+  const activeVariantPreset = variantPresets[variantIndex % variantPresets.length];
 
   const triggerPulse = () => {
     setActionPulse(true);
@@ -107,7 +115,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
     deriveThemeFromPalette({
       palette: DEFAULT_PALETTE,
       isDark: false,
-      name: '地中海暖陶',
+      name: defaultStarterName,
       protectContrast: true,
     })
   );
@@ -133,7 +141,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
   // Helper to start a brand-new custom theme from a palette
   const startNewTheme = (
     palette = DEFAULT_PALETTE,
-    name = '自訂色票主題',
+    name = t('themeModal.customPaletteDefaultName'),
     dark = false
   ) => {
     const nextId = `custom-${Date.now().toString(36)}`;
@@ -164,14 +172,14 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
       return;
     }
     if (initialEditThemeId) {
-      const existing = customThemes.find((t) => t.id === initialEditThemeId);
+      const existing = customThemes.find((ct) => ct.id === initialEditThemeId);
       if (existing) {
         loadExistingTheme(existing);
         return;
       }
     }
     // Start fresh with classic Mediterranean palette example
-    startNewTheme(DEFAULT_PALETTE, '地中海暖陶', false);
+    startNewTheme(DEFAULT_PALETTE, defaultStarterName, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialEditThemeId]);
 
@@ -201,7 +209,10 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose, setPreviewTheme]);
 
-  const contrastReport = useMemo(() => evaluateThemeContrast(draftTheme), [draftTheme]);
+  const contrastReport = useMemo(
+    () => evaluateThemeContrast(draftTheme, locale),
+    [draftTheme, locale]
+  );
 
   if (!open) return null;
 
@@ -241,8 +252,8 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
   };
 
   const handleCycleVariant = () => {
-    const nextVarIdx = (variantIndex + 1) % THEME_VARIANT_PRESETS.length;
-    const preset = THEME_VARIANT_PRESETS[nextVarIdx];
+    const nextVarIdx = (variantIndex + 1) % variantPresets.length;
+    const preset = variantPresets[nextVarIdx];
     setVariantIndex(nextVarIdx);
     // Reset fixed anchor when cycling to vibrant/reversed so the variant's own style shines
     const nextAnchor = preset.id === 'balanced' ? anchorIndex : undefined;
@@ -256,7 +267,12 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
       preset.id
     );
     setParseFeedback(
-      `已切換配色變化「${preset.label}」(${nextVarIdx + 1}/${THEME_VARIANT_PRESETS.length}) — ${preset.description}`
+      t('themeModal.feedback.variantSwitched', {
+        label: preset.label,
+        current: nextVarIdx + 1,
+        total: variantPresets.length,
+        desc: preset.description,
+      })
     );
     triggerPulse();
   };
@@ -265,7 +281,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
     const text = rawText ?? paletteInput;
     const parsed = parsePaletteInput(text);
     if (parsed.length === 0) {
-      setParseFeedback('找不到合法色碼，請輸入如 #264653, #2A9D8F 或貼上 Coolors 連結');
+      setParseFeedback(t('themeModal.feedback.parseError'));
       return;
     }
 
@@ -284,7 +300,12 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
           protectContrast,
           activeVariantPreset.id
         );
-        setParseFeedback(`已依目前 ${parsed.length} 色重新套用「${activeVariantPreset.label}」並清除手動細調`);
+        setParseFeedback(
+          t('themeModal.feedback.reappliedReset', {
+            count: parsed.length,
+            label: activeVariantPreset.label,
+          })
+        );
         triggerPulse();
         return;
       }
@@ -297,7 +318,12 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
     setPaletteInput(parsed.join(', '));
     setAnchorIndex(undefined);
     setVariantIndex(0);
-    setParseFeedback(`已解析 ${parsed.length} 個色票並套用「${THEME_VARIANT_PRESETS[0].label}」自動配色`);
+    setParseFeedback(
+      t('themeModal.feedback.parsedColors', {
+        count: parsed.length,
+        label: variantPresets[0].label,
+      })
+    );
     recomputeFromPalette(parsed, isDarkBase, themeName, undefined, protectContrast, 'balanced');
     triggerPulse();
   };
@@ -327,7 +353,12 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
       protectContrast,
       activeVariantPreset.id
     );
-    setParseFeedback(`已輪換中心主色至色票 #${nextIdx + 1}（${paletteColors[nextIdx]}）`);
+    setParseFeedback(
+      t('themeModal.feedback.rotatedAnchor', {
+        index: nextIdx + 1,
+        color: paletteColors[nextIdx],
+      })
+    );
     triggerPulse();
   };
 
@@ -408,7 +439,9 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
   };
 
   const handleSaveTheme = (applyImmediately: boolean) => {
-    const finalName = themeName.trim() || (isDarkBase ? '自訂深色主題' : '自訂淺色主題');
+    const finalName =
+      themeName.trim() ||
+      t(isDarkBase ? 'theme.default.customDark' : 'theme.default.customLight');
     const finalId = editingId || `custom-${Date.now().toString(36)}`;
     const themeToSave: MindMapTheme = {
       ...draftTheme,
@@ -424,10 +457,10 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
     if (applyImmediately) {
       setTheme(saved.id);
       setPreviewTheme(null);
-      showToast(`已儲存並套用自訂主題「${saved.name}」`);
+      showToast(t('themeModal.toast.savedAndApplied', { name: saved.name }));
       onClose();
     } else {
-      showToast(`已儲存自訂主題「${saved.name}」至本機設定檔`);
+      showToast(t('themeModal.toast.savedToDisk', { name: saved.name }));
     }
   };
 
@@ -437,22 +470,22 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
       setTheme('rainbow-light');
     }
     if (editingId === target.id) {
-      startNewTheme(DEFAULT_PALETTE, '地中海暖陶', false);
+      startNewTheme(DEFAULT_PALETTE, defaultStarterName, false);
     }
-    showToast(`已刪除自訂主題「${target.name}」`);
+    showToast(t('themeModal.toast.deleted', { name: target.name }));
   };
 
   const handleDuplicateSaved = (target: MindMapTheme) => {
     const copy: MindMapTheme = {
       ...target,
       id: `custom-${Date.now().toString(36)}`,
-      name: `${target.name}（副本）`,
+      name: t('themeModal.copyName', { name: target.name }),
       branchColors: [...target.branchColors],
       isCustom: true,
     };
     const saved = upsertCustomTheme(copy);
     loadExistingTheme(saved);
-    showToast(`已建立副本「${saved.name}」`);
+    showToast(t('themeModal.toast.duplicated', { name: saved.name }));
   };
 
   const handleExportSingle = () => {
@@ -468,7 +501,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
       filename,
       'application/json;charset=utf-8'
     );
-    showToast(`已匯出主題色票檔 ${filename}`);
+    showToast(t('themeModal.toast.exportedSingle', { filename }));
   };
 
   const handleExportAll = () => {
@@ -481,7 +514,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
       'jotbrink-custom-themes.json',
       'application/json;charset=utf-8'
     );
-    showToast(`已匯出全部 ${customThemes.length} 套自訂主題`);
+    showToast(t('themeModal.toast.exportedAll', { count: customThemes.length }));
   };
 
   const handleCopyJson = async () => {
@@ -493,9 +526,9 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
     };
     try {
       await navigator.clipboard.writeText(exportThemesToJson([payload]));
-      showToast('已複製主題色票 JSON 至剪貼簿');
+      showToast(t('themeModal.toast.copiedJson'));
     } catch {
-      showToast('無法寫入剪貼簿，請改用匯出 JSON 按鈕');
+      showToast(t('themeModal.toast.copyJsonFailed'));
     }
   };
 
@@ -504,9 +537,9 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
     if (!file) return;
     try {
       const text = await file.text();
-      const { themes: parsedThemes, warnings } = parseImportedThemesJson(text);
+      const { themes: parsedThemes, warnings } = parseImportedThemesJson(text, locale);
       if (parsedThemes.length === 0) {
-        showToast(warnings[0] || '匯入的色票 JSON 無效');
+        showToast(warnings[0] || t('themeModal.toast.importInvalid'));
         return;
       }
       const saved = importCustomThemes(parsedThemes);
@@ -514,24 +547,66 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
         loadExistingTheme(saved[0]);
         showToast(
           saved.length === 1
-            ? `已匯入自訂主題「${saved[0].name}」`
-            : `已成功匯入 ${saved.length} 套自訂主題`
+            ? t('themeModal.toast.importedOne', { name: saved[0].name })
+            : t('themeModal.toast.importedMany', { count: saved.length })
         );
       }
     } catch {
-      showToast('讀取主題檔案失敗');
+      showToast(t('themeModal.toast.importReadFailed'));
     } finally {
       e.target.value = '';
     }
   };
 
   const previewBranches = [
-    { side: 'left' as const, label: '核心概念', sub: '主幹一', y: 38, idx: 0, selected: false },
-    { side: 'left' as const, label: '靈感發想', sub: '已選中聚焦', y: 112, idx: 1, selected: true },
-    { side: 'left' as const, label: '執行步驟', sub: '子節點 ×3', y: 186, idx: 2, selected: false },
-    { side: 'right' as const, label: '視覺重點', sub: '主幹四', y: 38, idx: 3, selected: false },
-    { side: 'right' as const, label: '參考資料', sub: '含縮圖卡片', y: 112, idx: 4, selected: false },
-    { side: 'right' as const, label: '行動清單', sub: '2/3 完成', y: 186, idx: 5, selected: false },
+    {
+      side: 'left' as const,
+      label: t('themeModal.preview.node1'),
+      sub: t('themeModal.preview.node1Sub'),
+      y: 38,
+      idx: 0,
+      selected: false,
+    },
+    {
+      side: 'left' as const,
+      label: t('themeModal.preview.node2'),
+      sub: t('themeModal.preview.node2Sub'),
+      y: 112,
+      idx: 1,
+      selected: true,
+    },
+    {
+      side: 'left' as const,
+      label: t('themeModal.preview.node3'),
+      sub: t('themeModal.preview.node3Sub'),
+      y: 186,
+      idx: 2,
+      selected: false,
+    },
+    {
+      side: 'right' as const,
+      label: t('themeModal.preview.node4'),
+      sub: t('themeModal.preview.node4Sub'),
+      y: 38,
+      idx: 3,
+      selected: false,
+    },
+    {
+      side: 'right' as const,
+      label: t('themeModal.preview.node5'),
+      sub: t('themeModal.preview.node5Sub'),
+      y: 112,
+      idx: 4,
+      selected: false,
+    },
+    {
+      side: 'right' as const,
+      label: t('themeModal.preview.node6'),
+      sub: t('themeModal.preview.node6Sub'),
+      y: 186,
+      idx: 5,
+      selected: false,
+    },
   ];
 
   const getBranchColor = (idx: number) =>
@@ -562,10 +637,8 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               <Palette className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold leading-tight">自訂色票主題產生器</h2>
-              <p className="text-[11px] opacity-65">
-                貼上一組色票或 Coolors 連結，自動推導淺／深色完整主題與 WCAG 對比保護
-              </p>
+              <h2 className="text-base font-bold leading-tight">{t('themeModal.title')}</h2>
+              <p className="text-[11px] opacity-65">{t('themeModal.subtitle')}</p>
             </div>
           </div>
 
@@ -577,7 +650,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${subtleBtnCls}`}
             >
               <Upload className="h-3.5 w-3.5" />
-              <span>匯入色票 JSON</span>
+              <span>{t('themeModal.importBtn')}</span>
             </button>
             <input
               ref={importInputRef}
@@ -593,7 +666,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                 className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${subtleBtnCls}`}
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>匯出全部 ({customThemes.length})</span>
+                <span>{t('themeModal.exportAllBtn', { count: customThemes.length })}</span>
               </button>
             )}
             <button
@@ -605,7 +678,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               className={`rounded-lg p-1.5 transition ${
                 isDarkUi ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
               }`}
-              title="關閉 (Esc)"
+              title={t('themeModal.closeTooltip')}
             >
               <X className="h-4 w-4" />
             </button>
@@ -617,7 +690,9 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
           <button
             type="button"
             data-custom-theme-new-btn
-            onClick={() => startNewTheme(DEFAULT_PALETTE, '新自訂主題', false)}
+            onClick={() =>
+              startNewTheme(DEFAULT_PALETTE, t('themeModal.newThemeDefaultName'), false)
+            }
             className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold transition ${
               editingId === null
                 ? 'border-indigo-500 bg-indigo-500/15 text-indigo-500'
@@ -625,13 +700,13 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
             }`}
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>建立新主題</span>
+            <span>{t('themeModal.newThemeBtn')}</span>
           </button>
 
           {customThemes.length > 0 ? (
             <div className="flex flex-1 flex-wrap items-center gap-1.5">
               <span className="ml-1 text-[11px] font-medium opacity-55">
-                已儲存 ({customThemes.length})：
+                {t('themeModal.savedLabel', { count: customThemes.length })}
               </span>
               {customThemes.map((ct) => {
                 const isEditingThis = editingId === ct.id;
@@ -650,7 +725,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                       type="button"
                       onClick={() => loadExistingTheme(ct)}
                       className="flex items-center gap-1.5 font-medium"
-                      title="載入編輯此自訂主題"
+                      title={t('themeModal.loadThemeTooltip')}
                     >
                       <span className="flex -space-x-1">
                         {[ct.rootBg, ...ct.branchColors.slice(0, 3)].map((hex, i) => (
@@ -664,14 +739,14 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                       <span className="max-w-[120px] truncate">{ct.name}</span>
                       {isAppliedOnSheet && (
                         <span className="rounded bg-emerald-500/20 px-1 text-[9px] font-bold text-emerald-500">
-                          使用中
+                          {t('themeModal.activeBadge')}
                         </span>
                       )}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDuplicateSaved(ct)}
-                      title="複製此主題"
+                      title={t('themeModal.duplicateTooltip')}
                       className="rounded p-0.5 opacity-50 transition hover:bg-slate-500/20 hover:opacity-100"
                     >
                       <Copy className="h-3 w-3" />
@@ -680,7 +755,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                       type="button"
                       data-delete-custom-theme={ct.id}
                       onClick={() => handleDeleteSaved(ct)}
-                      title="刪除此自訂主題"
+                      title={t('themeModal.deleteTooltip')}
                       className="rounded p-0.5 text-rose-500 opacity-55 transition hover:bg-rose-500/15 hover:opacity-100"
                     >
                       <Trash2 className="h-3 w-3" />
@@ -690,9 +765,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               })}
             </div>
           ) : (
-            <span className="text-[11px] opacity-55">
-              尚未儲存自訂主題 — 在下方貼入色票或挑選靈感色票即可開始！
-            </span>
+            <span className="text-[11px] opacity-55">{t('themeModal.emptySavedHint')}</span>
           )}
         </div>
 
@@ -704,7 +777,9 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
             <section className={`rounded-xl border p-3.5 ${cardCls}`}>
               <div className="grid gap-3 sm:grid-cols-12">
                 <div className="sm:col-span-7">
-                  <label className="mb-1 block text-xs font-bold">主題名稱</label>
+                  <label className="mb-1 block text-xs font-bold">
+                    {t('themeModal.nameLabel')}
+                  </label>
                   <input
                     type="text"
                     data-custom-theme-name-input
@@ -714,12 +789,14 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                       setThemeName(val);
                       setDraftTheme((prev) => ({ ...prev, name: val }));
                     }}
-                    placeholder="例如：地中海暖陶、京都抹茶"
+                    placeholder={t('themeModal.namePlaceholder')}
                     className={`w-full rounded-lg border px-3 py-1.5 text-xs font-medium outline-none ${inputCls}`}
                   />
                 </div>
                 <div className="sm:col-span-5">
-                  <label className="mb-1 block text-xs font-bold">基底明暗模式</label>
+                  <label className="mb-1 block text-xs font-bold">
+                    {t('themeModal.baseModeLabel')}
+                  </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
@@ -732,7 +809,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                       }`}
                     >
                       <Sun className="h-3.5 w-3.5" />
-                      <span>淺色基底</span>
+                      <span>{t('themeModal.baseLight')}</span>
                     </button>
                     <button
                       type="button"
@@ -745,7 +822,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                       }`}
                     >
                       <Moon className="h-3.5 w-3.5" />
-                      <span>深色基底</span>
+                      <span>{t('themeModal.baseDark')}</span>
                     </button>
                   </div>
                 </div>
@@ -757,7 +834,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-bold">
                   <Wand2 className="h-3.5 w-3.5 text-indigo-500" />
-                  <span>貼入色票（Hex 色碼 / Coolors 連結 / ColorHunt 連結）</span>
+                  <span>{t('themeModal.pasteHeading')}</span>
                 </div>
                 <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium">
                   <input
@@ -770,7 +847,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                     }}
                     className="h-3.5 w-3.5 accent-indigo-600"
                   />
-                  <span>WCAG 自動護眼對比</span>
+                  <span>{t('themeModal.wcagAuto')}</span>
                 </label>
               </div>
 
@@ -795,14 +872,14 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                       handleParsePaletteText(pasted);
                     }
                   }}
-                  placeholder="#264653, #2A9D8F, #E9C46A, #F4A261, #E76F51 或 https://coolors.co/..."
+                  placeholder={t('themeModal.palettePlaceholder')}
                   className={`flex-1 rounded-lg border px-3 py-1.5 font-mono text-xs outline-none ${inputCls}`}
                 />
                 <button
                   type="button"
                   data-custom-theme-parse-btn
                   onClick={() => handleParsePaletteText()}
-                  title="解析輸入框色碼；若色碼未變，再點一次會自動切換下一組配色變化"
+                  title={t('themeModal.parseBtnTooltip')}
                   className={`flex shrink-0 items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition ${
                     actionPulse
                       ? 'bg-emerald-600 scale-[0.98]'
@@ -810,7 +887,9 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                   }`}
                 >
                   {actionPulse ? <Check className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
-                  <span>{actionPulse ? '已更新配色' : '解析／換色'}</span>
+                  <span>
+                    {actionPulse ? t('themeModal.parseBtnUpdated') : t('themeModal.parseBtnLabel')}
+                  </span>
                 </button>
               </div>
 
@@ -828,33 +907,33 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               <div>
                 <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold opacity-70">
-                    色票盤（目前風格：
+                    {t('themeModal.swatchBarPrefix')}
                     <span className="font-bold text-indigo-500">
-                      {activeVariantPreset.label} {variantIndex + 1}/{THEME_VARIANT_PRESETS.length}
+                      {activeVariantPreset.label} {variantIndex + 1}/{variantPresets.length}
                     </span>
-                    ）
+                    {t('themeModal.swatchBarSuffix')}
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       data-custom-theme-shuffle-variant
                       onClick={handleCycleVariant}
-                      title="在同一組色票內切換不同配色演算法（經典平衡 / 活力鮮明 / 柔霧莫蘭迪 / 高對比撞色 / 反序換韻）"
+                      title={t('themeModal.cycleVariantTooltip')}
                       className="flex items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-500 transition hover:bg-indigo-500/20"
                     >
                       <Dices className="h-3 w-3" />
-                      <span>換一組變化</span>
+                      <span>{t('themeModal.cycleVariantBtn')}</span>
                     </button>
                     <button
                       type="button"
                       data-custom-theme-rotate-btn
                       onClick={handleRotateAnchor}
                       disabled={paletteColors.length <= 1}
-                      title="輪換以不同色票作為中心主題與畫布氛圍主色"
+                      title={t('themeModal.rotateAnchorTooltip')}
                       className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition disabled:opacity-40 ${subtleBtnCls}`}
                     >
                       <Shuffle className="h-3 w-3" />
-                      <span>輪換主色</span>
+                      <span>{t('themeModal.rotateAnchorBtn')}</span>
                     </button>
                     {hasManualTokenEdits && (
                       <button
@@ -869,14 +948,14 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                             protectContrast,
                             activeVariantPreset.id
                           );
-                          setParseFeedback('已還原手動細調為自動配色');
+                          setParseFeedback(t('themeModal.feedback.manualReset'));
                           triggerPulse();
                         }}
-                        title="放棄下方細部微調，還原回自動推導配色"
+                        title={t('themeModal.resetManualTooltip')}
                         className="flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 transition hover:bg-amber-500/20"
                       >
                         <RotateCcw className="h-3 w-3" />
-                        <span>還原細調</span>
+                        <span>{t('themeModal.resetManualBtn')}</span>
                       </button>
                     )}
                   </div>
@@ -903,7 +982,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleRemoveSwatch(idx)}
-                          title="移除此色票"
+                          title={t('themeModal.removeSwatchTooltip')}
                           className="rounded p-0.5 opacity-50 hover:bg-rose-500/15 hover:text-rose-500 hover:opacity-100"
                         >
                           <X className="h-3 w-3" />
@@ -918,7 +997,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                       className={`flex h-8 items-center gap-1 rounded-lg border border-dashed px-2.5 text-[11px] font-semibold opacity-75 transition hover:opacity-100 ${subtleBtnCls}`}
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      <span>加色</span>
+                      <span>{t('themeModal.addSwatchBtn')}</span>
                     </button>
                   )}
                 </div>
@@ -927,26 +1006,29 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               {/* Curated Starter Palettes */}
               <div className="border-t border-slate-400/15 pt-2.5">
                 <div className="mb-1.5 text-[11px] font-semibold opacity-65">
-                  快速靈感色票（點擊一鍵試套）
+                  {t('themeModal.curatedHeading')}
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                  {CURATED_PALETTES.map((preset) => (
+                  {curatedPalettes.map((preset) => (
                     <button
                       key={preset.id}
                       type="button"
                       data-preset-palette={preset.id}
+                      title={preset.description}
                       onClick={() => {
                         const nextDark = preset.recommendedDark ?? isDarkBase;
-                        setThemeName(preset.name);
+                        setThemeName(preset.label);
                         setIsDarkBase(nextDark);
                         setPaletteColors(preset.colors);
                         setPaletteInput(preset.colors.join(', '));
                         setAnchorIndex(undefined);
-                        setParseFeedback(`已套用「${preset.name}」靈感色票`);
+                        setParseFeedback(
+                          t('themeModal.feedback.presetApplied', { name: preset.label })
+                        );
                         recomputeFromPalette(
                           preset.colors,
                           nextDark,
-                          preset.name,
+                          preset.label,
                           undefined,
                           protectContrast
                         );
@@ -954,7 +1036,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                       className={`flex flex-col gap-1 rounded-lg border px-2.5 py-1.5 text-left transition ${subtleBtnCls}`}
                     >
                       <div className="flex items-center justify-between text-[11px] font-semibold">
-                        <span className="truncate">{preset.name}</span>
+                        <span className="truncate">{preset.label}</span>
                         {preset.recommendedDark && (
                           <span className="text-[9px] opacity-60">🌙</span>
                         )}
@@ -982,9 +1064,9 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                 onClick={() => setShowAdvanced((v) => !v)}
                 className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-bold"
               >
-                  <span className="flex items-center gap-1.5">
+                <span className="flex items-center gap-1.5">
                   <Sliders className="h-3.5 w-3.5 text-indigo-500" />
-                  <span>細部微調個別配色（畫布 / 節點 / 6 色分支 / 整體 UI 介面）</span>
+                  <span>{t('themeModal.advancedToggle')}</span>
                 </span>
                 {showAdvanced ? (
                   <ChevronUp className="h-4 w-4 opacity-60" />
@@ -998,18 +1080,18 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                     {(
                       [
-                        { key: 'canvasBg', label: '畫布底色' },
-                        { key: 'rootBg', label: '中心主題底色' },
-                        { key: 'rootText', label: '中心主題字色' },
-                        { key: 'rootBorder', label: '中心主題邊框' },
-                        { key: 'nodeBg', label: '節點卡片底色' },
-                        { key: 'nodeText', label: '節點正文色' },
-                        { key: 'nodeSubText', label: '節點次要字色' },
-                        { key: 'nodeBorder', label: '節點卡片邊框' },
-                        { key: 'selectionRing', label: '選取聚焦框色' },
-                        { key: 'uiAccent', label: '介面主按鈕強調色' },
-                        { key: 'uiSurface', label: '介面工具列面板底色' },
-                        { key: 'uiSurfaceTint', label: '介面灰階與邊框色溫' },
+                        { key: 'canvasBg', label: t('themeModal.token.canvasBg') },
+                        { key: 'rootBg', label: t('themeModal.token.rootBg') },
+                        { key: 'rootText', label: t('themeModal.token.rootText') },
+                        { key: 'rootBorder', label: t('themeModal.token.rootBorder') },
+                        { key: 'nodeBg', label: t('themeModal.token.nodeBg') },
+                        { key: 'nodeText', label: t('themeModal.token.nodeText') },
+                        { key: 'nodeSubText', label: t('themeModal.token.nodeSubText') },
+                        { key: 'nodeBorder', label: t('themeModal.token.nodeBorder') },
+                        { key: 'selectionRing', label: t('themeModal.token.selectionRing') },
+                        { key: 'uiAccent', label: t('themeModal.token.uiAccent') },
+                        { key: 'uiSurface', label: t('themeModal.token.uiSurface') },
+                        { key: 'uiSurfaceTint', label: t('themeModal.token.uiSurfaceTint') },
                       ] as const
                     ).map((field) => {
                       const rawVal = draftTheme[field.key];
@@ -1058,7 +1140,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                   <div className="border-t border-slate-400/15 pt-2.5">
                     <div className="mb-1.5 flex items-center justify-between">
                       <span className="text-[11px] font-bold">
-                        分支循環色盤（第 1 層主分支依序輪流取色）
+                        {t('themeModal.branchPaletteHeading')}
                       </span>
                       {draftTheme.branchColors.length < 10 && (
                         <button
@@ -1066,7 +1148,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                           onClick={handleAddBranchColor}
                           className="text-[11px] font-semibold text-indigo-500 hover:underline"
                         >
-                          + 新增分支色
+                          {t('themeModal.addBranchColor')}
                         </button>
                       )}
                     </div>
@@ -1113,7 +1195,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
             {/* Live Preview Header */}
             <section className={`overflow-hidden rounded-xl border ${cardCls}`}>
               <div className="flex items-center justify-between border-b border-slate-400/15 px-3.5 py-2">
-                <span className="text-xs font-bold">即時畫布預覽</span>
+                <span className="text-xs font-bold">{t('themeModal.livePreviewTitle')}</span>
                 <button
                   type="button"
                   data-custom-theme-live-preview-toggle
@@ -1129,7 +1211,11 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                   ) : (
                     <EyeOff className="h-3 w-3" />
                   )}
-                  <span>{liveCanvasPreview ? '同步預覽背景畫布' : '僅小窗預覽'}</span>
+                  <span>
+                    {liveCanvasPreview
+                      ? t('themeModal.livePreviewBgOn')
+                      : t('themeModal.livePreviewMiniOnly')}
+                  </span>
                 </button>
               </div>
 
@@ -1159,7 +1245,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                     const ctrlX2 = b.side === 'left' ? 124 : 256;
                     return (
                       <path
-                        key={b.label}
+                        key={b.idx}
                         d={`M ${startX} ${startY} C ${ctrlX1} ${startY}, ${ctrlX2} ${endY}, ${endX} ${endY}`}
                         fill="none"
                         stroke={color}
@@ -1181,10 +1267,12 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                   }}
                 >
                   <div className="max-w-[102px] truncate text-xs font-bold leading-tight">
-                    {themeName.trim() || '中心主題'}
+                    {themeName.trim() || t('themeModal.preview.rootFallback')}
                   </div>
                   <div className="mt-0.5 text-[9px] opacity-75">
-                    {isDarkBase ? '深色主題' : '淺色主題'}
+                    {isDarkBase
+                      ? t('themeModal.preview.darkTheme')
+                      : t('themeModal.preview.lightTheme')}
                   </div>
                 </div>
 
@@ -1193,7 +1281,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                   const branchColor = getBranchColor(b.idx);
                   return (
                     <div
-                      key={b.label}
+                      key={b.idx}
                       className={`absolute z-10 rounded-lg border px-2 py-1 text-left ${
                         b.side === 'left' ? 'left-3' : 'right-3'
                       }`}
@@ -1250,13 +1338,13 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               {/* Branch Color Bar */}
               <div className="flex items-center justify-between gap-2 border-t border-slate-400/15 px-3.5 py-2">
                 <span className="text-[11px] font-medium opacity-70">
-                  分支循環色（{draftTheme.branchColors.length} 色）
+                  {t('themeModal.branchBarLabel', { count: draftTheme.branchColors.length })}
                 </span>
                 <div className="flex items-center gap-1">
                   {draftTheme.branchColors.map((c, idx) => (
                     <span
                       key={`bar-${idx}-${c}`}
-                      title={`分支 #${idx + 1}: ${c}`}
+                      title={t('themeModal.branchBarTooltip', { index: idx + 1, color: c })}
                       className="h-4 w-4 rounded-full border border-white/60 shadow-2xs"
                       style={{ backgroundColor: c }}
                     />
@@ -1274,11 +1362,11 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                   ) : (
                     <ShieldAlert className="h-4 w-4 text-amber-500" />
                   )}
-                  <span>WCAG 2.1 對比度保護檢測</span>
+                  <span>{t('themeModal.wcagTitle')}</span>
                 </div>
                 {contrastReport.overallPass ? (
                   <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-500">
-                    全數通過 AA ✓
+                    {t('themeModal.wcagPass')}
                   </span>
                 ) : (
                   <button
@@ -1286,11 +1374,11 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                     data-wcag-repair-btn
                     onClick={() => {
                       setDraftTheme((prev) => repairThemeContrast(prev));
-                      showToast('已自動修正低對比度色彩以符合 WCAG 標準');
+                      showToast(t('themeModal.toast.contrastRepaired'));
                     }}
                     className="rounded-full bg-amber-500 px-2.5 py-0.5 text-[10px] font-bold text-white transition hover:bg-amber-600"
                   >
-                    🛡️ 一鍵修復對比
+                    {t('themeModal.wcagRepairBtn')}
                   </button>
                 )}
               </div>
@@ -1315,7 +1403,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                               : 'bg-amber-500/20 text-amber-600'
                         }`}
                       >
-                        {item.grade === 'LOW' ? '偏低' : item.grade}
+                        {item.grade === 'LOW' ? t('themeModal.wcagLow') : item.grade}
                       </span>
                     </div>
                   </div>
@@ -1328,7 +1416,11 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               <HardDrive className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
               <div className="min-w-0 flex-1">
                 <div className="font-semibold">
-                  永久保存於本機設定檔（{diskSynced ? '已同步磁碟' : '瀏覽器快取'}）
+                  {t('themeModal.storageTitle', {
+                    status: diskSynced
+                      ? t('themeModal.storageDisk')
+                      : t('themeModal.storageCache'),
+                  })}
                 </div>
                 <div className="truncate font-mono text-[10px] opacity-65">
                   {configFilePath || '~/.jotbrink/settings.json'}
@@ -1348,7 +1440,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${subtleBtnCls}`}
             >
               <Download className="h-3.5 w-3.5" />
-              <span>匯出此主題 JSON</span>
+              <span>{t('themeModal.exportSingleBtn')}</span>
             </button>
             <button
               type="button"
@@ -1356,7 +1448,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${subtleBtnCls}`}
             >
               <Copy className="h-3.5 w-3.5" />
-              <span>複製 JSON</span>
+              <span>{t('themeModal.copyJsonBtn')}</span>
             </button>
           </div>
 
@@ -1369,7 +1461,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               }}
               className={`rounded-xl border px-4 py-1.5 text-xs font-semibold transition ${subtleBtnCls}`}
             >
-              取消
+              {t('common.cancel')}
             </button>
             <button
               type="button"
@@ -1377,7 +1469,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               onClick={() => handleSaveTheme(false)}
               className={`rounded-xl border px-4 py-1.5 text-xs font-semibold transition ${subtleBtnCls}`}
             >
-              僅儲存
+              {t('themeModal.saveOnlyBtn')}
             </button>
             <button
               type="button"
@@ -1386,7 +1478,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
               className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-500"
             >
               <Check className="h-3.5 w-3.5" />
-              <span>儲存並套用</span>
+              <span>{t('themeModal.saveApplyBtn')}</span>
             </button>
           </div>
         </div>

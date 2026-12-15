@@ -5,16 +5,19 @@ import {
   detectMacPlatform,
   eventToCanonicalCombo,
   findShortcutConflicts,
-  FIXED_SHORTCUT_REFERENCE,
   formatShortcutDisplay,
   getEffectiveShortcutCombo,
+  getFixedShortcutReference,
+  getShortcutCategoryLabel,
+  getShortcutDescription,
+  getShortcutLabel,
   isShortcutCustomized,
-  SHORTCUT_CATEGORY_LABELS,
   SHORTCUT_DEFINITIONS,
   type ShortcutActionId,
   type ShortcutCategory,
   type ShortcutDefinition,
 } from '../../core/shortcuts';
+import { useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
@@ -29,6 +32,7 @@ interface PendingConflict {
 }
 
 export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark }) => {
+  const { t, locale } = useI18n();
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
   const showToast = useWorkbookStore((s) => s.showToast);
@@ -82,7 +86,12 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
     setRecordingId(null);
     setReservedWarning(null);
     setPendingConflict(null);
-    showToast(`已更新「${def.label}」快捷鍵為 ${formatShortcutDisplay(combo, isMac)}`);
+    showToast(
+      t('shortcutsTab.toast.updated', {
+        label: getShortcutLabel(def.id, locale),
+        combo: formatShortcutDisplay(combo, isMac),
+      })
+    );
   };
 
   useEffect(() => {
@@ -103,10 +112,13 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
       const combo = eventToCanonicalCombo(e);
       if (!combo) return; // Modifier-only press (Ctrl / Shift / Alt / Meta alone)
 
-      const reservedReason = checkReservedBrowserCombo(combo);
+      const reservedReason = checkReservedBrowserCombo(combo, locale);
       if (reservedReason) {
         setReservedWarning(
-          `${formatShortcutDisplay(combo, isMac)} 無法指定：${reservedReason}，請改按其他組合鍵`
+          t('shortcutsTab.warning.reserved', {
+            combo: formatShortcutDisplay(combo, isMac),
+            reason: reservedReason,
+          })
         );
         setPendingConflict(null);
         return;
@@ -128,7 +140,7 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
 
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [recordingId, customKeybindings, isMac]);
+  }, [recordingId, customKeybindings, isMac, locale, t]);
 
   const handleResetOne = (actionId: ShortcutActionId) => {
     const def = SHORTCUT_DEFINITIONS.find((d) => d.id === actionId);
@@ -141,7 +153,12 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
       setReservedWarning(null);
       setPendingConflict(null);
     }
-    showToast(`已將「${def.label}」還原預設（${formatShortcutDisplay(def.defaultCombo, isMac)}）`);
+    showToast(
+      t('shortcutsTab.toast.resetOne', {
+        label: getShortcutLabel(def.id, locale),
+        combo: formatShortcutDisplay(def.defaultCombo, isMac),
+      })
+    );
   };
 
   const handleResetAll = () => {
@@ -149,7 +166,7 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
     setRecordingId(null);
     setReservedWarning(null);
     setPendingConflict(null);
-    showToast('已將全部快捷鍵還原為預設值');
+    showToast(t('shortcutsTab.toast.resetAll'));
   };
 
   const filteredDefs = useMemo(() => {
@@ -159,37 +176,52 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
       if (!q) return true;
       const effective = getEffectiveShortcutCombo(def.id, customKeybindings);
       const disp = formatShortcutDisplay(effective, isMac).toLowerCase();
+      const labelCurrent = getShortcutLabel(def.id, locale).toLowerCase();
+      const descCurrent = getShortcutDescription(def.id, locale).toLowerCase();
+      const labelEn = getShortcutLabel(def.id, 'en').toLowerCase();
+      const labelZhTW = getShortcutLabel(def.id, 'zh-TW').toLowerCase();
+      const labelZhCN = getShortcutLabel(def.id, 'zh-CN').toLowerCase();
+      const descEn = getShortcutDescription(def.id, 'en').toLowerCase();
+      const descZhTW = getShortcutDescription(def.id, 'zh-TW').toLowerCase();
+      const descZhCN = getShortcutDescription(def.id, 'zh-CN').toLowerCase();
       return (
-        def.label.toLowerCase().includes(q) ||
-        def.description.toLowerCase().includes(q) ||
+        labelCurrent.includes(q) ||
+        descCurrent.includes(q) ||
+        labelEn.includes(q) ||
+        labelZhTW.includes(q) ||
+        labelZhCN.includes(q) ||
+        descEn.includes(q) ||
+        descZhTW.includes(q) ||
+        descZhCN.includes(q) ||
         effective.toLowerCase().includes(q) ||
         disp.includes(q)
       );
     });
-  }, [query, categoryFilter, customKeybindings, isMac]);
+  }, [query, categoryFilter, customKeybindings, isMac, locale]);
 
   const groupedDefs = useMemo(() => {
     const categories: ShortcutCategory[] = ['editing', 'navigation', 'ink'];
     return categories
       .map((cat) => ({
         category: cat,
-        title: SHORTCUT_CATEGORY_LABELS[cat],
+        title: getShortcutCategoryLabel(cat, locale),
         items: filteredDefs.filter((d) => d.category === cat),
       }))
       .filter((g) => g.items.length > 0);
-  }, [filteredDefs]);
+  }, [filteredDefs, locale]);
 
   const filteredFixed = useMemo(() => {
     if (categoryFilter !== 'all') return [];
+    const fixedItems = getFixedShortcutReference(locale);
     const q = query.trim().toLowerCase();
-    if (!q) return FIXED_SHORTCUT_REFERENCE;
-    return FIXED_SHORTCUT_REFERENCE.filter(
+    if (!q) return fixedItems;
+    return fixedItems.filter(
       (item) =>
         item.label.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
         item.combo.toLowerCase().includes(q)
     );
-  }, [query, categoryFilter]);
+  }, [query, categoryFilter, locale]);
 
   const cardCls = isDark
     ? 'border-slate-800 bg-slate-950/60'
@@ -202,15 +234,13 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Keyboard className="h-4 w-4 text-indigo-500" />
-            <span className="text-xs font-bold">
-              全部快捷鍵總表（點擊右側按鍵膠囊即可錄製新鍵位）
-            </span>
+            <span className="text-xs font-bold">{t('shortcutsTab.title')}</span>
             {customizedCount > 0 && (
               <span
                 data-shortcuts-customized-count
                 className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-500"
               >
-                已自訂 {customizedCount} 項
+                {t('shortcutsTab.customizedCount', { count: customizedCount })}
               </span>
             )}
           </div>
@@ -222,7 +252,7 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
               className="inline-flex items-center gap-1 rounded-lg border border-slate-500/25 px-2.5 py-1 text-[11px] font-semibold transition hover:bg-slate-500/15"
             >
               <RotateCcw className="h-3 w-3" />
-              <span>全部還原預設</span>
+              <span>{t('shortcutsTab.resetAll')}</span>
             </button>
           )}
         </div>
@@ -235,7 +265,7 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
               data-shortcuts-search-input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜尋功能名稱或按鍵（例如：塗鴉、Alt+O、翻轉、F5）"
+              placeholder={t('shortcutsTab.searchPlaceholder')}
               className={`w-full rounded-lg border py-1.5 pl-8 pr-7 text-xs outline-none transition ${
                 isDark
                   ? 'border-slate-700 bg-slate-900 text-slate-100 focus:border-indigo-400'
@@ -256,10 +286,13 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
           <div className="flex flex-wrap gap-1">
             {(
               [
-                { id: 'all', label: `全部 (${SHORTCUT_DEFINITIONS.length})` },
-                { id: 'editing', label: '節點編輯' },
-                { id: 'navigation', label: '視圖面板' },
-                { id: 'ink', label: '塗鴉模式' },
+                {
+                  id: 'all',
+                  label: t('shortcutsTab.filter.all', { count: SHORTCUT_DEFINITIONS.length }),
+                },
+                { id: 'editing', label: t('shortcutsTab.filter.editing') },
+                { id: 'navigation', label: t('shortcutsTab.filter.navigation') },
+                { id: 'ink', label: t('shortcutsTab.filter.ink') },
               ] as const
             ).map((tab) => (
               <button
@@ -281,7 +314,10 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
         </div>
 
         <div className="text-[11px] opacity-65">
-          • 支援實體鍵位跨平台比對（Windows <code>Ctrl</code> 自動對應 Mac <code>⌘</code>，並修復 Mac <code>⌥ Option</code> 組合鍵），設定會永久保存於 <code>~/.jotbrink/settings.json</code>。
+          {t('shortcutsTab.platformHint1')} <code>Ctrl</code> {t('shortcutsTab.platformHint2')}{' '}
+          <code>⌘</code>
+          {t('shortcutsTab.platformHint3')} <code>⌥ Option</code> {t('shortcutsTab.platformHint4')}{' '}
+          <code>~/.jotbrink/settings.json</code>.
         </div>
 
         {reservedWarning && (
@@ -311,8 +347,13 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
             <div className="flex items-center gap-2 text-rose-600 dark:text-rose-300">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
-                快捷鍵 <strong>{formatShortcutDisplay(pendingConflict.combo, isMac)}</strong> 與「
-                {pendingConflict.conflicts.map((c) => c.label).join('、')}」衝突，是否覆蓋？
+                {t('shortcutsTab.conflict.prefix')}{' '}
+                <strong>{formatShortcutDisplay(pendingConflict.combo, isMac)}</strong>{' '}
+                {t('shortcutsTab.conflict.suffix', {
+                  targets: pendingConflict.conflicts
+                    .map((c) => getShortcutLabel(c.id, locale))
+                    .join(t('shortcutsTab.conflict.separator')),
+                })}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -328,7 +369,7 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
                 }
                 className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-500"
               >
-                確認覆蓋
+                {t('shortcutsTab.conflict.confirm')}
               </button>
               <button
                 type="button"
@@ -338,7 +379,7 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
                 }}
                 className="rounded-md border border-slate-500/30 px-2 py-1 text-[11px] font-semibold hover:bg-slate-500/15"
               >
-                取消
+                {t('common.cancel')}
               </button>
             </div>
           </div>
@@ -350,7 +391,9 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
         <section key={group.category} className={`overflow-hidden rounded-xl border ${cardCls}`}>
           <div className="flex items-center justify-between border-b border-slate-500/15 px-3.5 py-2 text-xs font-bold">
             <span>{group.title}</span>
-            <span className="text-[10px] font-medium opacity-60">{group.items.length} 項</span>
+            <span className="text-[10px] font-medium opacity-60">
+              {t('shortcutsTab.groupCount', { count: group.items.length })}
+            </span>
           </div>
 
           <div className="divide-y divide-slate-500/10">
@@ -369,14 +412,18 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-semibold">{def.label}</span>
+                      <span className="text-xs font-semibold">
+                        {getShortcutLabel(def.id, locale)}
+                      </span>
                       {customized && (
                         <span className="rounded bg-indigo-500/15 px-1.5 py-0.2 text-[9.5px] font-bold text-indigo-500">
-                          已自訂
+                          {t('shortcutsTab.customizedBadge')}
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] opacity-60">{def.description}</div>
+                    <div className="text-[11px] opacity-60">
+                      {getShortcutDescription(def.id, locale)}
+                    </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -388,7 +435,7 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
                         setPendingConflict(null);
                         setRecordingId((cur) => (cur === def.id ? null : def.id));
                       }}
-                      title="點擊後直接按下想設定的新快捷鍵（按 Esc 取消）"
+                      title={t('shortcutsTab.recordTooltip')}
                       className={`min-w-[96px] rounded-lg border px-2.5 py-1 text-center font-mono text-[11px] font-bold transition ${
                         isRecording
                           ? 'animate-pulse border-indigo-500 bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-500/35'
@@ -400,7 +447,7 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
                       }`}
                     >
                       {isRecording
-                        ? '請按新按鍵…'
+                        ? t('shortcutsTab.recordingPrompt')
                         : formatShortcutDisplay(effectiveCombo, isMac)}
                     </button>
 
@@ -409,7 +456,9 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
                         type="button"
                         data-shortcut-reset-btn={def.id}
                         onClick={() => handleResetOne(def.id)}
-                        title={`還原預設 (${formatShortcutDisplay(def.defaultCombo, isMac)})`}
+                        title={t('shortcutsTab.resetOneTooltip', {
+                          combo: formatShortcutDisplay(def.defaultCombo, isMac),
+                        })}
                         className="rounded-lg p-1.5 opacity-65 transition hover:bg-slate-500/15 hover:opacity-100"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
@@ -425,7 +474,7 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
 
       {groupedDefs.length === 0 && filteredFixed.length === 0 && (
         <div className="py-8 text-center text-xs opacity-60">
-          找不到符合「{query}」的快捷鍵項目
+          {t('shortcutsTab.noResults', { query })}
         </div>
       )}
 
@@ -435,7 +484,7 @@ export const ShortcutSettingsTab: React.FC<ShortcutSettingsTabProps> = ({ isDark
           <div className="flex items-center justify-between border-b border-slate-500/15 px-3.5 py-2 text-xs font-bold">
             <span className="flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5 opacity-65" />
-              <span>系統手勢與固定保留鍵（僅供查詢）</span>
+              <span>{t('shortcutsTab.fixedTitle')}</span>
             </span>
           </div>
           <div className="divide-y divide-slate-500/10">

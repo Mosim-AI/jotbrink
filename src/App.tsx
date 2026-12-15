@@ -31,6 +31,7 @@ import { usePwaStore } from './core/pwaSupport';
 import { matchesShortcutEvent } from './core/shortcuts';
 import { getActiveSheet } from './core/treeOps';
 import { useViewportMode } from './core/useViewportMode';
+import { t as translateGlobal, useI18n } from './i18n';
 import { useMcpBridgeSync } from './store/useMcpBridgeSync';
 import { useRealtimeCollab } from './store/useRealtimeCollab';
 import { useSettingsStore } from './store/useSettingsStore';
@@ -38,6 +39,7 @@ import { useResolvedTheme, useSyncDocumentUiChrome, useUiChromeTheme } from './s
 import { useWorkbookStore } from './store/useWorkbookStore';
 
 export const App: React.FC = () => {
+  const { t, locale } = useI18n();
   const activeCanvasRef = useRef<MindMapCanvasHandle | null>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
 
@@ -108,8 +110,8 @@ export const App: React.FC = () => {
   // Phase 14: Sync native standalone App window titlebar & Alt+Tab title with active workbook name
   useEffect(() => {
     const wbName = workbook?.name?.trim();
-    document.title = wbName ? `${wbName} — Jotbrink` : 'Jotbrink — 智慧心智圖';
-  }, [workbook?.name]);
+    document.title = wbName ? `${wbName} — Jotbrink` : t('app.title');
+  }, [workbook?.name, locale, t]);
 
   // Phase 12: Allow canvas ink toolbar / left Layers panel to launch AI Agent directly into a specific workflow
   useEffect(() => {
@@ -199,7 +201,9 @@ export const App: React.FC = () => {
     const timer = setInterval(() => {
       const st = useWorkbookStore.getState();
       if (!st.initialized) return;
-      void st.createSafetySnapshot('auto-interval', '定時自動安全備份', { silent: true });
+      void st.createSafetySnapshot('auto-interval', translateGlobal('appUi.autoBackupLabel'), {
+        silent: true,
+      });
     }, 5 * 60 * 1000);
     return () => clearInterval(timer);
   }, []);
@@ -300,7 +304,7 @@ export const App: React.FC = () => {
         } else if (st.selectedTopicId && st.selectedTopicId !== activeSheet.rootTopicId) {
           st.drillDownTopic(st.selectedTopicId);
         } else {
-          st.showToast('請先點選一個分支節點，再聚焦該分支');
+          st.showToast(t('appUi.drillDownHint'));
         }
         return;
       }
@@ -364,7 +368,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setCommandPaletteOpen, toggleZenMode, setZenMode, toggleOutlineSidebar]);
+  }, [setCommandPaletteOpen, toggleZenMode, setZenMode, toggleOutlineSidebar, t]);
 
   const sheet = getActiveSheet(workbook);
   const canvasTheme = useResolvedTheme(sheet.themeId);
@@ -439,7 +443,7 @@ export const App: React.FC = () => {
           data-offline-banner
           className="flex shrink-0 items-center justify-center gap-2 bg-amber-500/15 px-3 py-1 text-[11px] font-semibold text-amber-600 dark:text-amber-300"
         >
-          <span>📡 目前處於離線模式 — 所有編輯會暫存於本機 PWA 快取，恢復連線後自動同步</span>
+          <span>{t('appUi.offlineBanner')}</span>
         </div>
       )}
 
@@ -507,7 +511,7 @@ export const App: React.FC = () => {
                   data-split-divider
                   onMouseDown={handleDividerMouseDown}
                   onDoubleClick={() => setSplitRatio(0.5)}
-                  title="左右拖曳調整並排比例（雙擊重設為 50/50）"
+                  title={t('appUi.splitDividerTitle')}
                   className={`group relative z-20 flex w-1.5 shrink-0 cursor-col-resize items-center justify-center transition ${
                     draggingDivider
                       ? 'bg-indigo-500'

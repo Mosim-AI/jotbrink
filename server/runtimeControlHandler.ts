@@ -124,7 +124,7 @@ export function createRuntimeControlHandler(options: RuntimeControlOptions) {
         res.end(
           JSON.stringify({
             ok: false,
-            error: '只允許本機端（127.0.0.1 / ::1）呼叫關閉背景服務',
+            error: 'Shutdown is only allowed from localhost (127.0.0.1 / ::1)',
           })
         );
         return true;
@@ -135,7 +135,7 @@ export function createRuntimeControlHandler(options: RuntimeControlOptions) {
         res.end(
           JSON.stringify({
             ok: false,
-            error: '目前為開發模式（Vite），請於終端機手動關閉服務',
+            error: 'Running in dev mode (Vite); please stop the server manually in the terminal',
           })
         );
         return true;

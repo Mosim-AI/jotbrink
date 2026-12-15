@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import type { MindMapTheme } from '../../core/themes';
 import type { LayoutResult } from '../../core/types';
+import { useI18n } from '../../i18n';
 
 interface MinimapProps {
   layout: LayoutResult;
@@ -21,6 +22,7 @@ export const Minimap: React.FC<MinimapProps> = ({
   viewportSize,
   onJumpToWorld,
 }) => {
+  const { t } = useI18n();
   const draggingRef = useRef(false);
   const svgRef = useRef<SVGSVGElement>(null);
 
@@ -70,6 +72,7 @@ export const Minimap: React.FC<MinimapProps> = ({
     >
       <svg
         ref={svgRef}
+        aria-label={t('canvas.minimap.ariaLabel')}
         width={MAP_W}
         height={MAP_H}
         onMouseDown={(e) => {

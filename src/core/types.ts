@@ -1,3 +1,5 @@
+import type { JotbrinkLanguagePack } from '../i18n/packSchema';
+
 export type StructureType =
   | 'mind-map'
   | 'logic-right'
@@ -237,6 +239,10 @@ export interface MindMapTheme {
 
 export interface GlobalSettings {
   schemaVersion?: number;
+  /** v1.2.1: UI language preference ('auto' detects browser locale: zh-TW/HK/Hant -> zh-TW, zh-CN/Hans -> zh-CN, custom pack match, else en) */
+  locale?: 'auto' | 'en' | 'zh-TW' | 'zh-CN' | (string & {});
+  /** v1.2.1: User-imported custom JSON Language Packs (persisted in ~/.jotbrink/settings.json) */
+  customLanguagePacks?: JotbrinkLanguagePack[];
   uiMode: 'light' | 'dark';
   autoFetchLinkOnPaste: boolean;
   /** 全局統一顯示模式（當 separateMediaLinkRules 為 false 時生效） */

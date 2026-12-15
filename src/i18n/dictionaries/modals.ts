@@ -1,0 +1,1754 @@
+import type { BilingualEntry } from '../core';
+
+export const modalsMessages = {
+  // ── SettingsModal ──
+  'settings.title': {
+    en: 'Preferences, Appearance & Shortcuts',
+    'zh-TW': '全局偏好、外觀與快捷鍵設定',
+  },
+  'settings.subtitle': {
+    en: 'Manage interface language, smart links, UI theme sync, canvas feel, and keyboard shortcuts',
+    'zh-TW': '管理介面語言、智慧連結、整體 UI 配色連動、畫布互動手感與完整快捷鍵總表',
+  },
+  'settings.tab.general': {
+    en: 'General & Appearance',
+    'zh-TW': '一般與外觀設定',
+  },
+  'settings.tab.shortcuts': {
+    en: 'Keyboard Shortcuts',
+    'zh-TW': '快捷鍵總表',
+  },
+
+  'settings.language.title': {
+    en: 'Interface Language',
+    'zh-TW': '介面語言',
+  },
+  'settings.language.desc': {
+    en: 'Instant live switching across menus, templates, shortcuts & modals — extensible via JSON Language Packs',
+    'zh-TW': '即時切換介面語言（含範本庫與快捷鍵說明），並支援匯入標準 JSON 語言包擴充更多語系',
+  },
+  'settings.language.autoLabel': {
+    en: 'Auto (Browser)',
+    'zh-TW': '自動偵測（瀏覽器）',
+  },
+  'settings.language.detected': {
+    en: 'Currently: {language}',
+    'zh-TW': '目前偵測：{language}',
+  },
+  'settings.language.enHint': {
+    en: 'English workspace & templates',
+    'zh-TW': '英文操作介面與範本',
+  },
+  'settings.language.zhTWHint': {
+    en: 'Traditional Chinese interface',
+    'zh-TW': '繁體中文操作介面與範本',
+  },
+  'settings.language.zhCNHint': {
+    en: 'Simplified Chinese interface',
+    'zh-TW': '簡體中文操作介面與範本',
+  },
+  'settings.language.customPackHint': {
+    en: 'Custom pack · {coverage}% translated',
+    'zh-TW': '自訂語言包 · 覆蓋率 {coverage}%',
+  },
+  'settings.language.importPackBtn': {
+    en: 'Import Language Pack (.json)',
+    'zh-TW': '匯入語言包 (.json)',
+  },
+  'settings.language.exportTemplateBtn': {
+    en: 'Export Base Template (en.json)',
+    'zh-TW': '匯出標準範本 (en.json)',
+  },
+  'settings.language.packToolsHint': {
+    en: 'Want another language (e.g. ko, de, fr, es)? Export the English JSON template, translate values, and import it directly — missing keys safely fall back to English.',
+    'zh-TW': '想擴充韓文、德文、法文等其他語系？點此匯出英文標準 JSON 範本翻譯後直接匯入即可生效；缺漏詞條將自動回退英文不崩潰。',
+  },
+  'settings.language.removeCustomPack': {
+    en: 'Remove custom language pack',
+    'zh-TW': '移除此自訂語言包',
+  },
+  'settings.language.toast.packImported': {
+    en: 'Loaded language pack "{name}" ({code}) — {coverage}% coverage',
+    'zh-TW': '已匯入並套用語言包「{name}」（{code}，覆蓋率 {coverage}%）',
+  },
+  'settings.language.toast.packImportFailed': {
+    en: 'Language pack validation failed: {reason}',
+    'zh-TW': '語言包校驗未通過：{reason}',
+  },
+  'settings.language.toast.packRemoved': {
+    en: 'Removed custom language pack "{name}"',
+    'zh-TW': '已移除自訂語言包「{name}」',
+  },
+  'settings.language.toast.templateExported': {
+    en: 'Exported base Language Pack template ({count} keys)',
+    'zh-TW': '已匯出英文基準語言包範本（共 {count} 組詞條）',
+  },
+
+  'settings.config.title': {
+    en: 'Standalone Local Config (Preserved Across Updates)',
+    'zh-TW': '獨立本機設定檔（更新程式不遺失）',
+  },
+  'settings.config.diskSynced': {
+    en: 'Synced to Disk',
+    'zh-TW': '已同步至磁碟',
+  },
+  'settings.config.browserCache': {
+    en: 'Browser Cache',
+    'zh-TW': '瀏覽器快取',
+  },
+  'settings.config.exportBtn': {
+    en: 'Export Settings',
+    'zh-TW': '匯出設定',
+  },
+  'settings.config.exportToast': {
+    en: 'Exported settings file jotbrink-settings.json',
+    'zh-TW': '已匯出獨立設定檔 jotbrink-settings.json',
+  },
+  'settings.config.importBtn': {
+    en: 'Import Settings',
+    'zh-TW': '匯入設定',
+  },
+  'settings.config.importToast': {
+    en: 'Imported and synced global settings!',
+    'zh-TW': '已匯入並同步全局設定檔！',
+  },
+  'settings.config.importError': {
+    en: 'Invalid settings JSON format',
+    'zh-TW': '設定檔 JSON 格式無效',
+  },
+  'settings.config.fileLocation': {
+    en: 'File path: {path}',
+    'zh-TW': '檔案位置：{path}',
+  },
+
+  'settings.customTheme.title': {
+    en: 'Custom Palette Themes',
+    'zh-TW': '自訂色票主題',
+  },
+  'settings.customTheme.savedCount': {
+    en: '{count} saved',
+    'zh-TW': '已存 {count} 套',
+  },
+  'settings.customTheme.openStudio': {
+    en: 'Open Theme Studio',
+    'zh-TW': '開啟色票主題產生器',
+  },
+
+  'settings.uiChrome.title': {
+    en: 'Sync App Chrome with Canvas Theme',
+    'zh-TW': '整體 UI 介面配色連動',
+  },
+  'settings.uiChrome.desc': {
+    en: 'Automatically harmonize toolbars, sidebars, inspector, accents, and modals with the active canvas theme',
+    'zh-TW': '開啟後，工具列、側邊欄、檢查器、按鈕強調色與彈窗會自動跟隨目前畫布主題一體換色',
+  },
+  'settings.uiChrome.syncDefault': {
+    en: 'Follow Canvas (Default)',
+    'zh-TW': '隨畫布連動（預設）',
+  },
+  'settings.uiChrome.lockUi': {
+    en: 'Lock Fixed UI',
+    'zh-TW': '鎖定固定介面',
+  },
+  'settings.uiChrome.lockedLabel': {
+    en: 'Locked outer UI theme (stays consistent across sheets):',
+    'zh-TW': '鎖定的外圍介面主題（開不同畫布時外殼維持此配色）：',
+  },
+  'settings.uiChrome.themeDarkSuffix': {
+    en: ' (Dark)',
+    'zh-TW': '（深色）',
+  },
+  'settings.uiChrome.themeLightSuffix': {
+    en: ' (Light)',
+    'zh-TW': '（淺色）',
+  },
+
+  'settings.links.sectionTitle': {
+    en: 'Global Link Settings (Applied to all "Follow Global" workbooks)',
+    'zh-TW': '全局連結設定（套用於所有「跟隨全局」的檔案）',
+  },
+  'settings.links.resetBtn': {
+    en: 'Reset Defaults',
+    'zh-TW': '恢復預設',
+  },
+  'settings.links.autoFetchTitle': {
+    en: 'Auto-fetch title & thumbnail when pasting URLs',
+    'zh-TW': '貼上連結時自動擷取網頁標題與縮圖',
+  },
+  'settings.links.autoFetchDesc': {
+    en: 'Uses the local parser service to fetch YouTube, Bilibili, and webpage metadata without CORS blocks',
+    'zh-TW': '透過本機解析服務自動抓取 YouTube / Bilibili / 一般網頁資訊，免 CORS 封鎖',
+  },
+  'settings.links.separateRulesTitle': {
+    en: 'Use separate display rules for Video links vs. Webpages',
+    'zh-TW': '區分「影片連結」與「一般網頁」的顯示規則',
+  },
+  'settings.links.separateRulesDesc': {
+    en: 'Show Thumbnail + Title for videos while keeping webpages compact as Title Only (Recommended)',
+    'zh-TW': '開啟後可設定影片顯示縮圖＋標題、一般網頁僅顯示標題（推薦）',
+  },
+  'settings.links.videoDefault': {
+    en: 'Global Default for Video Links',
+    'zh-TW': '影片連結全局預設',
+  },
+  'settings.links.webpageDefault': {
+    en: 'Global Default for Webpages',
+    'zh-TW': '一般網頁全局預設',
+  },
+  'settings.links.unifiedMode': {
+    en: 'Unified Display Mode (Applies to both videos & webpages)',
+    'zh-TW': '全局統一顯示模式（影片與網頁皆套用）',
+  },
+  'settings.links.thumbSizeTitle': {
+    en: 'Global Default Thumbnail Size',
+    'zh-TW': '全局預設縮圖尺寸',
+  },
+
+  'settings.thumbSize.xs': {
+    en: 'XS (Row 64px)',
+    'zh-TW': '極小（橫排 64px）',
+  },
+  'settings.thumbSize.sm': {
+    en: 'Small (164px)',
+    'zh-TW': '小（精巧 164px）',
+  },
+  'settings.thumbSize.md': {
+    en: 'Medium (224px)',
+    'zh-TW': '中（標準 224px）',
+  },
+  'settings.thumbSize.lg': {
+    en: 'Large (288px)',
+    'zh-TW': '大（劇院 288px）',
+  },
+  'settings.thumbSizeShort.xs': {
+    en: 'XS 64px',
+    'zh-TW': '極小 64px',
+  },
+  'settings.thumbSizeShort.sm': {
+    en: 'S',
+    'zh-TW': '小',
+  },
+  'settings.thumbSizeShort.md': {
+    en: 'M',
+    'zh-TW': '中',
+  },
+  'settings.thumbSizeShort.lg': {
+    en: 'L',
+    'zh-TW': '大',
+  },
+
+  'settings.workbookOverride.title': {
+    en: 'Current Workbook Override: "{name}"',
+    'zh-TW': '目前檔案專屬設定：「{name}」',
+  },
+  'settings.workbookOverride.priorityBadge': {
+    en: 'Overrides Global',
+    'zh-TW': '優先於全局',
+  },
+  'settings.workbookOverride.inherit': {
+    en: 'Follow Global',
+    'zh-TW': '跟隨全局',
+  },
+  'settings.workbookOverride.thumbSizeLabel': {
+    en: 'Workbook thumbnail size override:',
+    'zh-TW': '本檔縮圖尺寸覆寫：',
+  },
+
+  'settings.canvas.sectionTitle': {
+    en: 'Canvas Interaction, Image Paste & Grid Snap',
+    'zh-TW': '畫布互動、貼圖與網格吸附偏好',
+  },
+  'settings.canvas.imagePasteTitle': {
+    en: 'Default behavior for Ctrl+V image paste',
+    'zh-TW': 'Ctrl+V 貼上圖片預設行為',
+  },
+  'settings.canvas.imagePasteDesc': {
+    en: 'Use Ctrl+Shift+V or drag an image onto a topic at any time to attach directly',
+    'zh-TW': '隨時可按 Ctrl+Shift+V 或將圖片拖曳至節點上直接附掛',
+  },
+  'settings.canvas.imagePasteChild': {
+    en: 'Add as Subtopic (Recommended)',
+    'zh-TW': '新增為子節點（建議）',
+  },
+  'settings.canvas.imagePasteAttach': {
+    en: 'Attach to Selected Topic',
+    'zh-TW': '附掛於選中節點',
+  },
+  'settings.canvas.leftDragTitle': {
+    en: 'Empty Canvas Left-Drag Gesture',
+    'zh-TW': '空白畫布「左鍵直接拖曳」手勢',
+  },
+  'settings.canvas.leftDragDesc': {
+    en: 'Right-drag, middle-drag, or Space + left-drag always pans the canvas',
+    'zh-TW': '右鍵／中鍵／按住 Space+左鍵 隨時都可平移畫布',
+  },
+  'settings.canvas.leftDragSelect': {
+    en: 'Marquee Select (Recommended)',
+    'zh-TW': '框選多選（建議）',
+  },
+  'settings.canvas.leftDragPan': {
+    en: 'Pan Canvas',
+    'zh-TW': '平移畫布',
+  },
+  'settings.canvas.snapTitle': {
+    en: 'Snap to Grid when dragging topics freely',
+    'zh-TW': '自由移動節點時自動吸附背景網格',
+  },
+  'settings.canvas.snapDesc': {
+    en: 'Aligns floating topics and level-1 branch offsets to the dot grid for tidy layouts',
+    'zh-TW': '拖曳自由主題與第一層主分支偏移時對齊網格，維持畫面整潔',
+  },
+  'settings.canvas.snapOn': {
+    en: '🧲 On',
+    'zh-TW': '🧲 已開啟',
+  },
+  'settings.canvas.snapOff': {
+    en: 'Off',
+    'zh-TW': '已關閉',
+  },
+  'settings.canvas.floatingSearchTitle': {
+    en: 'Enable Top Floating Ctrl+F Search Bar',
+    'zh-TW': '啟用頂端 Ctrl+F 浮動搜尋條',
+  },
+  'settings.canvas.floatingSearchDesc': {
+    en: 'Off by default (left Outline sidebar handles live filtering & cross-sheet search). Turn on to show a floating top bar on Ctrl+F.',
+    'zh-TW': '預設關閉（由左側綱要側邊欄承擔即時過濾與跨畫布搜尋）；開啟後按 Ctrl+F 改顯示畫布頂端浮動搜尋列',
+  },
+  'settings.canvas.toggleOn': {
+    en: 'Enabled',
+    'zh-TW': '已開啟',
+  },
+  'settings.canvas.toggleOffDefault': {
+    en: 'Off (Default)',
+    'zh-TW': '已關閉（預設）',
+  },
+
+  'settings.preview.sectionTitle': {
+    en: 'Live Preview for Current Workbook (Computed from 3-tier rules above)',
+    'zh-TW': '目前檔案即時效果預覽（依上方三層規則計算）',
+  },
+  'settings.preview.videoSampleTitle': {
+    en: 'Visual Thinking in 10 Minutes: Master Structured Mind Maps',
+    'zh-TW': '高效心智圖思考法：10 分鐘掌握結構化整理',
+  },
+  'settings.preview.webSampleTitle': {
+    en: 'TypeScript 5.7 Official Documentation — Handbook',
+    'zh-TW': 'TypeScript 5.7 官方文件 — Handbook',
+  },
+  'settings.preview.videoSampleSite': {
+    en: 'YouTube · Knowledge Channel',
+    'zh-TW': 'YouTube · 知識頻道',
+  },
+  'settings.preview.videoLabel': {
+    en: 'Video Link Preview',
+    'zh-TW': '影片連結預覽',
+  },
+  'settings.preview.webLabel': {
+    en: 'Webpage Link Preview',
+    'zh-TW': '一般網頁預覽',
+  },
+  'settings.preview.xsRowHint': {
+    en: '{site} · 64×36 compact row',
+    'zh-TW': '{site} · 64×36 精巧橫排',
+  },
+  'settings.preview.webCoverFallback': {
+    en: 'Webpage Cover Preview',
+    'zh-TW': '網頁封面預覽圖',
+  },
+
+  'settings.runtime.sectionTitle': {
+    en: 'Desktop Standalone Window & Background Service',
+    'zh-TW': '桌面獨立視窗與背景服務',
+  },
+  'settings.runtime.standaloneBadge': {
+    en: 'Standalone App Window',
+    'zh-TW': '獨立 App 視窗模式',
+  },
+  'settings.runtime.browserTabBadge': {
+    en: 'Browser Tab',
+    'zh-TW': '一般瀏覽器分頁',
+  },
+  'settings.runtime.lanShare': {
+    en: 'LAN Shared 0.0.0.0',
+    'zh-TW': '區網共享 0.0.0.0',
+  },
+  'settings.runtime.localOnly': {
+    en: 'Local 127.0.0.1',
+    'zh-TW': '本機 127.0.0.1',
+  },
+  'settings.runtime.standaloneService': {
+    en: 'Silent Background Service',
+    'zh-TW': '無黑框背景正式服務',
+  },
+  'settings.runtime.devService': {
+    en: 'Vite Dev Server',
+    'zh-TW': 'Vite 開發模式服務',
+  },
+  'settings.runtime.uptimeLabel': {
+    en: 'Uptime {uptime}',
+    'zh-TW': '已運行 {uptime}',
+  },
+  'settings.runtime.uptimeSec': {
+    en: '{sec}s',
+    'zh-TW': '{sec} 秒',
+  },
+  'settings.runtime.uptimeMinSec': {
+    en: '{min}m {sec}s',
+    'zh-TW': '{min} 分 {sec} 秒',
+  },
+  'settings.runtime.uptimeHrMin': {
+    en: '{hr}h {min}m',
+    'zh-TW': '{hr} 小時 {min} 分',
+  },
+  'settings.runtime.stopping': {
+    en: 'Stopping…',
+    'zh-TW': '關閉中…',
+  },
+  'settings.runtime.confirmStop': {
+    en: 'Click Again to Confirm Stop',
+    'zh-TW': '再點一次確認關閉服務',
+  },
+  'settings.runtime.stopBtn': {
+    en: 'Stop Service',
+    'zh-TW': '關閉背景服務',
+  },
+  'settings.runtime.stoppingToast': {
+    en: 'Jotbrink background service is shutting down safely. You can close this window.',
+    'zh-TW': 'Jotbrink 背景服務正在安全關閉，可隨時關閉此視窗',
+  },
+  'settings.runtime.stopFailed': {
+    en: 'Unable to stop background service',
+    'zh-TW': '無法關閉背景服務',
+  },
+  'settings.runtime.stopSent': {
+    en: 'Shutdown signal sent (double-click the desktop Jotbrink icon to start again)',
+    'zh-TW': '已送出關閉指令（若需再次啟動請雙擊桌面 Jotbrink 圖示）',
+  },
+  'settings.runtime.offlineHint': {
+    en: 'No local background service detected (offline or cached dev mode).',
+    'zh-TW': '未偵測到本機背景服務執行狀態（離線或開發快取模式）。',
+  },
+  'settings.runtime.scriptSilent': {
+    en: 'Silent desktop window:',
+    'zh-TW': '靜默獨立視窗：',
+  },
+  'settings.runtime.scriptLan': {
+    en: 'Mobile LAN silent mode:',
+    'zh-TW': '手機區網靜默版：',
+  },
+  'settings.runtime.scriptShortcut': {
+    en: 'Create desktop shortcut:',
+    'zh-TW': '建立桌面捷徑：',
+  },
+  'settings.runtime.scriptStop': {
+    en: 'One-click stop service:',
+    'zh-TW': '一鍵停止服務：',
+  },
+
+  // ── ShortcutSettingsTab ──
+  'shortcutsTab.title': {
+    en: 'All Keyboard Shortcuts (Click any key pill on the right to record)',
+    'zh-TW': '全部快捷鍵總表（點擊右側按鍵膠囊即可錄製新鍵位）',
+  },
+  'shortcutsTab.customizedCount': {
+    en: '{count} customized',
+    'zh-TW': '已自訂 {count} 項',
+  },
+  'shortcutsTab.resetAll': {
+    en: 'Reset All Defaults',
+    'zh-TW': '全部還原預設',
+  },
+  'shortcutsTab.searchPlaceholder': {
+    en: 'Search action or key (e.g. Ink, Alt+O, Flip, F5)',
+    'zh-TW': '搜尋功能名稱或按鍵（例如：塗鴉、Alt+O、翻轉、F5）',
+  },
+  'shortcutsTab.filter.all': {
+    en: 'All ({count})',
+    'zh-TW': '全部 ({count})',
+  },
+  'shortcutsTab.filter.editing': {
+    en: 'Topic Editing',
+    'zh-TW': '節點編輯',
+  },
+  'shortcutsTab.filter.navigation': {
+    en: 'Views & Panels',
+    'zh-TW': '視圖面板',
+  },
+  'shortcutsTab.filter.ink': {
+    en: 'Ink Mode',
+    'zh-TW': '塗鴉模式',
+  },
+  'shortcutsTab.platformHint1': {
+    en: '• Cross-platform physical key matching (Windows',
+    'zh-TW': '• 支援實體鍵位跨平台比對（Windows',
+  },
+  'shortcutsTab.platformHint2': {
+    en: 'maps automatically to Mac',
+    'zh-TW': '自動對應 Mac',
+  },
+  'shortcutsTab.platformHint3': {
+    en: ', fixing Mac',
+    'zh-TW': '，並修復 Mac',
+  },
+  'shortcutsTab.platformHint4': {
+    en: 'combos). Saved permanently in',
+    'zh-TW': '組合鍵），設定會永久保存於',
+  },
+  'shortcutsTab.toast.updated': {
+    en: 'Updated "{label}" shortcut to {combo}',
+    'zh-TW': '已更新「{label}」快捷鍵為 {combo}',
+  },
+  'shortcutsTab.toast.resetOne': {
+    en: 'Reset "{label}" to default ({combo})',
+    'zh-TW': '已將「{label}」還原預設（{combo}）',
+  },
+  'shortcutsTab.toast.resetAll': {
+    en: 'All keyboard shortcuts reset to defaults',
+    'zh-TW': '已將全部快捷鍵還原為預設值',
+  },
+  'shortcutsTab.warning.reserved': {
+    en: '{combo} cannot be assigned: {reason}. Please press another key combination.',
+    'zh-TW': '{combo} 無法指定：{reason}，請改按其他組合鍵',
+  },
+  'shortcutsTab.conflict.prefix': {
+    en: 'Shortcut',
+    'zh-TW': '快捷鍵',
+  },
+  'shortcutsTab.conflict.suffix': {
+    en: 'conflicts with "{targets}". Override it?',
+    'zh-TW': '與「{targets}」衝突，是否覆蓋？',
+  },
+  'shortcutsTab.conflict.separator': {
+    en: ', ',
+    'zh-TW': '、',
+  },
+  'shortcutsTab.conflict.confirm': {
+    en: 'Override',
+    'zh-TW': '確認覆蓋',
+  },
+  'shortcutsTab.groupCount': {
+    en: '{count} items',
+    'zh-TW': '{count} 項',
+  },
+  'shortcutsTab.customizedBadge': {
+    en: 'Custom',
+    'zh-TW': '已自訂',
+  },
+  'shortcutsTab.recordTooltip': {
+    en: 'Click and press a new key combination (Esc to cancel)',
+    'zh-TW': '點擊後直接按下想設定的新快捷鍵（按 Esc 取消）',
+  },
+  'shortcutsTab.recordingPrompt': {
+    en: 'Press keys…',
+    'zh-TW': '請按新按鍵…',
+  },
+  'shortcutsTab.resetOneTooltip': {
+    en: 'Reset to default ({combo})',
+    'zh-TW': '還原預設 ({combo})',
+  },
+  'shortcutsTab.noResults': {
+    en: 'No shortcuts matching "{query}"',
+    'zh-TW': '找不到符合「{query}」的快捷鍵項目',
+  },
+  'shortcutsTab.fixedTitle': {
+    en: 'System Gestures & Reserved Keys (Reference Only)',
+    'zh-TW': '系統手勢與固定保留鍵（僅供查詢）',
+  },
+
+  // ── CustomThemeModal ──
+  'themeModal.title': {
+    en: 'Custom Palette Theme Studio',
+    'zh-TW': '自訂色票主題產生器',
+  },
+  'themeModal.subtitle': {
+    en: 'Paste any color palette or Coolors URL to derive a full Light/Dark theme with WCAG contrast protection',
+    'zh-TW': '貼上一組色票或 Coolors 連結，自動推導淺／深色完整主題與 WCAG 對比保護',
+  },
+  'themeModal.newThemeDefaultName': {
+    en: 'New Custom Theme',
+    'zh-TW': '新自訂主題',
+  },
+  'themeModal.customPaletteDefaultName': {
+    en: 'Custom Palette Theme',
+    'zh-TW': '自訂色票主題',
+  },
+  'themeModal.copyName': {
+    en: '{name} (Copy)',
+    'zh-TW': '{name}（副本）',
+  },
+  'themeModal.importBtn': {
+    en: 'Import Palette JSON',
+    'zh-TW': '匯入色票 JSON',
+  },
+  'themeModal.exportAllBtn': {
+    en: 'Export All ({count})',
+    'zh-TW': '匯出全部 ({count})',
+  },
+  'themeModal.closeTooltip': {
+    en: 'Close (Esc)',
+    'zh-TW': '關閉 (Esc)',
+  },
+  'themeModal.newThemeBtn': {
+    en: 'New Theme',
+    'zh-TW': '建立新主題',
+  },
+  'themeModal.savedLabel': {
+    en: 'Saved ({count}):',
+    'zh-TW': '已儲存 ({count})：',
+  },
+  'themeModal.loadThemeTooltip': {
+    en: 'Load this custom theme for editing',
+    'zh-TW': '載入編輯此自訂主題',
+  },
+  'themeModal.activeBadge': {
+    en: 'Active',
+    'zh-TW': '使用中',
+  },
+  'themeModal.duplicateTooltip': {
+    en: 'Duplicate theme',
+    'zh-TW': '複製此主題',
+  },
+  'themeModal.deleteTooltip': {
+    en: 'Delete theme',
+    'zh-TW': '刪除此自訂主題',
+  },
+  'themeModal.emptySavedHint': {
+    en: 'No saved custom themes yet — paste colors below or pick a curated palette to start!',
+    'zh-TW': '尚未儲存自訂主題 — 在下方貼入色票或挑選靈感色票即可開始！',
+  },
+  'themeModal.nameLabel': {
+    en: 'Theme Name',
+    'zh-TW': '主題名稱',
+  },
+  'themeModal.namePlaceholder': {
+    en: 'e.g. Mediterranean Terracotta, Kyoto Matcha',
+    'zh-TW': '例如：地中海暖陶、京都抹茶',
+  },
+  'themeModal.baseModeLabel': {
+    en: 'Base Appearance',
+    'zh-TW': '基底明暗模式',
+  },
+  'themeModal.baseLight': {
+    en: 'Light Base',
+    'zh-TW': '淺色基底',
+  },
+  'themeModal.baseDark': {
+    en: 'Dark Base',
+    'zh-TW': '深色基底',
+  },
+  'themeModal.pasteHeading': {
+    en: 'Paste Palette (Hex / Coolors URL / ColorHunt URL)',
+    'zh-TW': '貼入色票（Hex 色碼 / Coolors 連結 / ColorHunt 連結）',
+  },
+  'themeModal.wcagAuto': {
+    en: 'WCAG Contrast Guard',
+    'zh-TW': 'WCAG 自動護眼對比',
+  },
+  'themeModal.palettePlaceholder': {
+    en: '#264653, #2A9D8F, #E9C46A, #F4A261, #E76F51 or https://coolors.co/...',
+    'zh-TW': '#264653, #2A9D8F, #E9C46A, #F4A261, #E76F51 或 https://coolors.co/...',
+  },
+  'themeModal.parseBtnTooltip': {
+    en: 'Parse input colors; click again with unchanged colors to cycle visual variants',
+    'zh-TW': '解析輸入框色碼；若色碼未變，再點一次會自動切換下一組配色變化',
+  },
+  'themeModal.parseBtnUpdated': {
+    en: 'Updated',
+    'zh-TW': '已更新配色',
+  },
+  'themeModal.parseBtnLabel': {
+    en: 'Parse / Shuffle',
+    'zh-TW': '解析／換色',
+  },
+  'themeModal.swatchBarPrefix': {
+    en: 'Palette Swatches (Style: ',
+    'zh-TW': '色票盤（目前風格：',
+  },
+  'themeModal.swatchBarSuffix': {
+    en: ')',
+    'zh-TW': '）',
+  },
+  'themeModal.cycleVariantTooltip': {
+    en: 'Cycle palette algorithms (Balanced / Vibrant / Soft Morandi / High Contrast / Reversed)',
+    'zh-TW': '在同一組色票內切換不同配色演算法（經典平衡 / 活力鮮明 / 柔霧莫蘭迪 / 高對比撞色 / 反序換韻）',
+  },
+  'themeModal.cycleVariantBtn': {
+    en: 'Next Variant',
+    'zh-TW': '換一組變化',
+  },
+  'themeModal.rotateAnchorTooltip': {
+    en: 'Rotate which swatch anchors the central topic and canvas tint',
+    'zh-TW': '輪換以不同色票作為中心主題與畫布氛圍主色',
+  },
+  'themeModal.rotateAnchorBtn': {
+    en: 'Rotate Anchor',
+    'zh-TW': '輪換主色',
+  },
+  'themeModal.resetManualTooltip': {
+    en: 'Discard manual token edits below and restore auto-derived colors',
+    'zh-TW': '放棄下方細部微調，還原回自動推導配色',
+  },
+  'themeModal.resetManualBtn': {
+    en: 'Reset Tweaks',
+    'zh-TW': '還原細調',
+  },
+  'themeModal.removeSwatchTooltip': {
+    en: 'Remove swatch',
+    'zh-TW': '移除此色票',
+  },
+  'themeModal.addSwatchBtn': {
+    en: 'Add',
+    'zh-TW': '加色',
+  },
+  'themeModal.curatedHeading': {
+    en: 'Curated Starter Palettes (Click to apply)',
+    'zh-TW': '快速靈感色票（點擊一鍵試套）',
+  },
+  'themeModal.advancedToggle': {
+    en: 'Fine-Tune Individual Tokens (Canvas / Topics / Branches / UI Chrome)',
+    'zh-TW': '細部微調個別配色（畫布 / 節點 / 6 色分支 / 整體 UI 介面）',
+  },
+  'themeModal.token.canvasBg': { en: 'Canvas Background', 'zh-TW': '畫布底色' },
+  'themeModal.token.rootBg': { en: 'Central Topic Fill', 'zh-TW': '中心主題底色' },
+  'themeModal.token.rootText': { en: 'Central Topic Text', 'zh-TW': '中心主題字色' },
+  'themeModal.token.rootBorder': { en: 'Central Topic Border', 'zh-TW': '中心主題邊框' },
+  'themeModal.token.nodeBg': { en: 'Topic Card Fill', 'zh-TW': '節點卡片底色' },
+  'themeModal.token.nodeText': { en: 'Topic Body Text', 'zh-TW': '節點正文色' },
+  'themeModal.token.nodeSubText': { en: 'Topic Secondary Text', 'zh-TW': '節點次要字色' },
+  'themeModal.token.nodeBorder': { en: 'Topic Card Border', 'zh-TW': '節點卡片邊框' },
+  'themeModal.token.selectionRing': { en: 'Selection Ring', 'zh-TW': '選取聚焦框色' },
+  'themeModal.token.uiAccent': { en: 'UI Accent Color', 'zh-TW': '介面主按鈕強調色' },
+  'themeModal.token.uiSurface': { en: 'UI Toolbar Surface', 'zh-TW': '介面工具列面板底色' },
+  'themeModal.token.uiSurfaceTint': { en: 'UI Chrome Tint', 'zh-TW': '介面灰階與邊框色溫' },
+  'themeModal.branchPaletteHeading': {
+    en: 'Branch Color Cycle (Assigned sequentially to level-1 branches)',
+    'zh-TW': '分支循環色盤（第 1 層主分支依序輪流取色）',
+  },
+  'themeModal.addBranchColor': {
+    en: '+ Add Branch Color',
+    'zh-TW': '+ 新增分支色',
+  },
+
+  'themeModal.livePreviewTitle': {
+    en: 'Live Canvas Preview',
+    'zh-TW': '即時畫布預覽',
+  },
+  'themeModal.livePreviewBgOn': {
+    en: 'Live Background Preview',
+    'zh-TW': '同步預覽背景畫布',
+  },
+  'themeModal.livePreviewMiniOnly': {
+    en: 'Mini Preview Only',
+    'zh-TW': '僅小窗預覽',
+  },
+  'themeModal.preview.node1': { en: 'Core Concept', 'zh-TW': '核心概念' },
+  'themeModal.preview.node1Sub': { en: 'Branch 1', 'zh-TW': '主幹一' },
+  'themeModal.preview.node2': { en: 'Ideas', 'zh-TW': '靈感發想' },
+  'themeModal.preview.node2Sub': { en: 'Selected', 'zh-TW': '已選中聚焦' },
+  'themeModal.preview.node3': { en: 'Next Steps', 'zh-TW': '執行步驟' },
+  'themeModal.preview.node3Sub': { en: '3 subtopics', 'zh-TW': '子節點 ×3' },
+  'themeModal.preview.node4': { en: 'Highlights', 'zh-TW': '視覺重點' },
+  'themeModal.preview.node4Sub': { en: 'Branch 4', 'zh-TW': '主幹四' },
+  'themeModal.preview.node5': { en: 'References', 'zh-TW': '參考資料' },
+  'themeModal.preview.node5Sub': { en: 'Link cards', 'zh-TW': '含縮圖卡片' },
+  'themeModal.preview.node6': { en: 'Action List', 'zh-TW': '行動清單' },
+  'themeModal.preview.node6Sub': { en: '2/3 done', 'zh-TW': '2/3 完成' },
+  'themeModal.preview.rootFallback': { en: 'Central Topic', 'zh-TW': '中心主題' },
+  'themeModal.preview.darkTheme': { en: 'Dark Theme', 'zh-TW': '深色主題' },
+  'themeModal.preview.lightTheme': { en: 'Light Theme', 'zh-TW': '淺色主題' },
+
+  'themeModal.branchBarLabel': {
+    en: 'Branch Cycle ({count} colors)',
+    'zh-TW': '分支循環色（{count} 色）',
+  },
+  'themeModal.branchBarTooltip': {
+    en: 'Branch #{index}: {color}',
+    'zh-TW': '分支 #{index}: {color}',
+  },
+  'themeModal.wcagTitle': {
+    en: 'WCAG 2.1 Contrast Check',
+    'zh-TW': 'WCAG 2.1 對比度保護檢測',
+  },
+  'themeModal.wcagPass': {
+    en: 'All Pass AA ✓',
+    'zh-TW': '全數通過 AA ✓',
+  },
+  'themeModal.wcagRepairBtn': {
+    en: '🛡️ Auto-Fix Contrast',
+    'zh-TW': '🛡️ 一鍵修復對比',
+  },
+  'themeModal.wcagLow': {
+    en: 'Low',
+    'zh-TW': '偏低',
+  },
+  'themeModal.storageTitle': {
+    en: 'Saved permanently in local config ({status})',
+    'zh-TW': '永久保存於本機設定檔（{status}）',
+  },
+  'themeModal.storageDisk': {
+    en: 'Synced to Disk',
+    'zh-TW': '已同步磁碟',
+  },
+  'themeModal.storageCache': {
+    en: 'Browser Cache',
+    'zh-TW': '瀏覽器快取',
+  },
+  'themeModal.exportSingleBtn': {
+    en: 'Export Theme JSON',
+    'zh-TW': '匯出此主題 JSON',
+  },
+  'themeModal.copyJsonBtn': {
+    en: 'Copy JSON',
+    'zh-TW': '複製 JSON',
+  },
+  'themeModal.saveOnlyBtn': {
+    en: 'Save Only',
+    'zh-TW': '僅儲存',
+  },
+  'themeModal.saveApplyBtn': {
+    en: 'Save & Apply',
+    'zh-TW': '儲存並套用',
+  },
+
+  'themeModal.feedback.variantSwitched': {
+    en: 'Switched to "{label}" ({current}/{total}) — {desc}',
+    'zh-TW': '已切換配色變化「{label}」({current}/{total}) — {desc}',
+  },
+  'themeModal.feedback.parseError': {
+    en: 'No valid colors found. Try "#264653, #2A9D8F" or paste a Coolors URL.',
+    'zh-TW': '找不到合法色碼，請輸入如 #264653, #2A9D8F 或貼上 Coolors 連結',
+  },
+  'themeModal.feedback.reappliedReset': {
+    en: 'Re-applied "{label}" using {count} colors and cleared manual tweaks',
+    'zh-TW': '已依目前 {count} 色重新套用「{label}」並清除手動細調',
+  },
+  'themeModal.feedback.parsedColors': {
+    en: 'Parsed {count} colors and generated "{label}" palette',
+    'zh-TW': '已解析 {count} 個色票並套用「{label}」自動配色',
+  },
+  'themeModal.feedback.rotatedAnchor': {
+    en: 'Rotated primary root color to swatch #{index} ({color})',
+    'zh-TW': '已輪換中心主色至色票 #{index}（{color}）',
+  },
+  'themeModal.feedback.manualReset': {
+    en: 'Reset manual tweaks back to auto-derived palette',
+    'zh-TW': '已還原手動細調為自動配色',
+  },
+  'themeModal.feedback.presetApplied': {
+    en: 'Applied curated palette "{name}"',
+    'zh-TW': '已套用「{name}」靈感色票',
+  },
+  'themeModal.toast.savedAndApplied': {
+    en: 'Saved and applied custom theme "{name}"',
+    'zh-TW': '已儲存並套用自訂主題「{name}」',
+  },
+  'themeModal.toast.savedToDisk': {
+    en: 'Saved custom theme "{name}" to local settings',
+    'zh-TW': '已儲存自訂主題「{name}」至本機設定檔',
+  },
+  'themeModal.toast.deleted': {
+    en: 'Deleted custom theme "{name}"',
+    'zh-TW': '已刪除自訂主題「{name}」',
+  },
+  'themeModal.toast.duplicated': {
+    en: 'Created theme copy "{name}"',
+    'zh-TW': '已建立副本「{name}」',
+  },
+  'themeModal.toast.exportedSingle': {
+    en: 'Exported theme file {filename}',
+    'zh-TW': '已匯出主題色票檔 {filename}',
+  },
+  'themeModal.toast.exportedAll': {
+    en: 'Exported all {count} custom themes',
+    'zh-TW': '已匯出全部 {count} 套自訂主題',
+  },
+  'themeModal.toast.copiedJson': {
+    en: 'Copied theme JSON to clipboard',
+    'zh-TW': '已複製主題色票 JSON 至剪貼簿',
+  },
+  'themeModal.toast.copyJsonFailed': {
+    en: 'Unable to write to clipboard. Please use the Export JSON button instead.',
+    'zh-TW': '無法寫入剪貼簿，請改用匯出 JSON 按鈕',
+  },
+  'themeModal.toast.importInvalid': {
+    en: 'Invalid theme palette JSON',
+    'zh-TW': '匯入的色票 JSON 無效',
+  },
+  'themeModal.toast.importedOne': {
+    en: 'Imported custom theme "{name}"',
+    'zh-TW': '已匯入自訂主題「{name}」',
+  },
+  'themeModal.toast.importedMany': {
+    en: 'Imported {count} custom themes',
+    'zh-TW': '已成功匯入 {count} 套自訂主題',
+  },
+  'themeModal.toast.importReadFailed': {
+    en: 'Failed to read theme file',
+    'zh-TW': '讀取主題檔案失敗',
+  },
+  'themeModal.toast.contrastRepaired': {
+    en: 'Automatically adjusted low-contrast colors to meet WCAG AA',
+    'zh-TW': '已自動修正低對比度色彩以符合 WCAG 標準',
+  },
+
+  // ── CommandPalette ──
+  'palette.placeholder': {
+    en: 'Type a command (e.g. Boundary, Summary, ZEN, Minimap, Templates, Language)…',
+    'zh-TW': '輸入指令（如：外框、概要、關聯線、ZEN、小地圖、範本、語言）…',
+  },
+  'palette.noResults': {
+    en: 'No matching commands found',
+    'zh-TW': '找不到符合的指令',
+  },
+  'palette.calloutDefault': {
+    en: 'Key Note',
+    'zh-TW': '重點備註',
+  },
+  'palette.milestoneTitle': {
+    en: 'Manual Milestone {time}',
+    'zh-TW': '手動里程碑 {time}',
+  },
+  'palette.toast.langSwitched': {
+    en: 'Interface language switched to {language}',
+    'zh-TW': '介面語言已切換為 {language}',
+  },
+
+  'palette.group.visual': { en: 'Visual Elements', 'zh-TW': 'XMind 視覺元素' },
+  'palette.group.linksAndTools': { en: 'Links & Tools', 'zh-TW': '連結與工具' },
+  'palette.group.structure': { en: 'Structure & Views', 'zh-TW': '結構與視圖' },
+  'palette.group.focusPitch': { en: 'Focus & Presentation', 'zh-TW': '專注與演說' },
+  'palette.group.split': { en: 'Multi-Workbook & Split View', 'zh-TW': '多檔案與並排視窗' },
+  'palette.group.history': { en: 'Version History & Backups', 'zh-TW': '版本歷史與備份' },
+  'palette.group.focusNav': { en: 'Focus & Navigation', 'zh-TW': '專注與導覽' },
+  'palette.group.linksAndFiles': { en: 'Smart Links & Files', 'zh-TW': '智慧連結與檔案' },
+  'palette.group.language': { en: 'Language', 'zh-TW': '介面語言' },
+  'palette.group.themes': { en: 'Color Themes', 'zh-TW': '色彩主題' },
+
+  'palette.cmd.boundary': {
+    en: 'Add / Toggle Boundary Group',
+    'zh-TW': '新增／切換外框分組（Boundary）',
+  },
+  'palette.kw.boundary': {
+    en: 'boundary group box frame 外框 分組 框選',
+    'zh-TW': 'boundary group box frame 外框 分組 框選',
+  },
+  'palette.cmd.summary': {
+    en: 'Add Brace Summary',
+    'zh-TW': '新增花括號概要（Summary）',
+  },
+  'palette.kw.summary': {
+    en: 'summary brace bracket 概要 總結 括號',
+    'zh-TW': 'summary brace bracket 概要 總結 括號',
+  },
+  'palette.cmd.relationship': {
+    en: 'Create Cross-Branch Relationship Line (MindNode Style)',
+    'zh-TW': '建立跨分支關聯線（MindNode 風格即時拉線）',
+  },
+  'palette.kw.relationship': {
+    en: 'relationship mindnode link arrow ctrl+l 關聯 連線 箭頭',
+    'zh-TW': 'relationship mindnode link arrow ctrl+l 關聯 連線 箭頭',
+  },
+  'palette.cmd.callout': {
+    en: 'Add / Update Callout Bubble',
+    'zh-TW': '新增／更新標註氣泡（Callout）',
+  },
+  'palette.kw.callout': {
+    en: 'callout bubble annotation 氣泡 標註 提醒',
+    'zh-TW': 'callout bubble annotation 氣泡 標註 提醒',
+  },
+  'palette.cmd.handDrawnOff': {
+    en: 'Disable Hand-Drawn Sketch Style (Standard Lines)',
+    'zh-TW': '關閉手繪草圖風格（回標準線條）',
+  },
+  'palette.cmd.handDrawnOn': {
+    en: 'Enable Hand-Drawn Sketch Style',
+    'zh-TW': '開啟手繪草圖風格（Hand-Drawn Sketch）',
+  },
+  'palette.kw.handDrawn': {
+    en: 'sketch hand drawn rough stroke 手繪 草圖 筆觸',
+    'zh-TW': 'sketch hand drawn rough stroke 手繪 草圖 筆觸',
+  },
+  'palette.cmd.batchRefreshLinks': {
+    en: 'Batch Refresh All Link Titles & Thumbnails on Sheet',
+    'zh-TW': '批次刷新本畫布所有連結標題與縮圖',
+  },
+  'palette.kw.batchRefreshLinks': {
+    en: 'refresh links thumbnail metadata 批次 刷新 縮圖 連結',
+    'zh-TW': 'refresh links thumbnail metadata 批次 刷新 縮圖 連結',
+  },
+  'palette.cmd.detachFloating': {
+    en: 'Detach Topic as Floating Topic',
+    'zh-TW': '將目前節點脫離為自由主題（Floating Topic）',
+  },
+  'palette.kw.detachFloating': {
+    en: 'detach floating free move 脫離 自由 移動',
+    'zh-TW': 'detach floating free move 脫離 自由 移動',
+  },
+  'palette.cmd.resetBranchOffsets': {
+    en: 'Reset Level-1 Branch Offsets & Auto-Align',
+    'zh-TW': '重置第一層主分支自由位置並自動對齊',
+  },
+  'palette.kw.resetBranchOffsets': {
+    en: 'reset align offset branch 重置 對齊 主分支',
+    'zh-TW': 'reset align offset branch 重置 對齊 主分支',
+  },
+  'palette.cmd.selectSubtree': {
+    en: 'Multi-Select: Select Entire Subtree',
+    'zh-TW': '多選：選取目前節點的整棵子樹',
+  },
+  'palette.kw.selectSubtree': {
+    en: 'select subtree multi batch 多選 子樹 批次',
+    'zh-TW': 'select subtree multi batch 多選 子樹 批次',
+  },
+  'palette.cmd.selectSiblings': {
+    en: 'Multi-Select: Select All Sibling Topics',
+    'zh-TW': '多選：選取與目前節點同層的所有節點',
+  },
+  'palette.kw.selectSiblings': {
+    en: 'select siblings multi 多選 同層 兄弟',
+    'zh-TW': 'select siblings multi 多選 同層 兄弟',
+  },
+
+  'palette.cmd.structMindmap': {
+    en: 'Switch Structure: Mind Map',
+    'zh-TW': '切換為：心智圖（Mind Map）',
+  },
+  'palette.kw.structMindmap': {
+    en: 'mindmap mind map structure 心智圖 結構',
+    'zh-TW': 'mindmap mind map structure 心智圖 結構',
+  },
+  'palette.cmd.structLogicRight': {
+    en: 'Switch Structure: Logic Chart (Right →)',
+    'zh-TW': '切換為：向右邏輯圖（Logic Chart →）',
+  },
+  'palette.kw.structLogicRight': {
+    en: 'logic right chart structure 邏輯圖 向右 結構',
+    'zh-TW': 'logic right chart structure 邏輯圖 向右 結構',
+  },
+  'palette.cmd.structLogicLeft': {
+    en: 'Switch Structure: Logic Chart (← Left)',
+    'zh-TW': '切換為：向左邏輯圖（← Logic Chart）',
+  },
+  'palette.kw.structLogicLeft': {
+    en: 'logic left chart structure 邏輯圖 向左 結構',
+    'zh-TW': 'logic left chart structure 邏輯圖 向左 結構',
+  },
+  'palette.cmd.flipLogicBranch': {
+    en: 'Logic Chart: Flip Selected Branch Side (Left ⇄ Right)',
+    'zh-TW': '邏輯圖：僅翻轉目前選中分支方向（左 ⇄ 右）',
+  },
+  'palette.kw.flipLogicBranch': {
+    en: 'logic branch flip single side 邏輯圖 翻轉 分支 單獨 左 右',
+    'zh-TW': 'logic branch flip single side 邏輯圖 翻轉 分支 單獨 左 右',
+  },
+  'palette.cmd.toggleLogicDir': {
+    en: 'Logic Chart: Flip Entire Chart Direction (Right ⇄ Left)',
+    'zh-TW': '邏輯圖：全圖一鍵統一翻轉方向（全右 ⇄ 全左）',
+  },
+  'palette.kw.toggleLogicDir': {
+    en: 'logic flip direction all chart 邏輯圖 翻轉 全圖 左 右 切換',
+    'zh-TW': 'logic flip direction all chart 邏輯圖 翻轉 全圖 左 右 切換',
+  },
+  'palette.cmd.toggleLogicLine': {
+    en: 'Toggle Logic Chart Line Style (Rounded Elbow ⇄ Smooth Curve)',
+    'zh-TW': '切換邏輯圖連線風格（經典圓角折線 ⇄ 柔順曲線）',
+  },
+  'palette.kw.toggleLogicLine': {
+    en: 'logic line elbow curve connector 邏輯圖 折線 曲線 連線',
+    'zh-TW': 'logic line elbow curve connector 邏輯圖 折線 曲線 連線',
+  },
+  'palette.cmd.structTreechart': {
+    en: 'Switch Structure: Tree Chart',
+    'zh-TW': '切換為：樹狀圖（Tree Chart）',
+  },
+  'palette.kw.structTreechart': {
+    en: 'treechart tree chart structure 樹狀圖 結構',
+    'zh-TW': 'treechart tree chart structure 樹狀圖 結構',
+  },
+  'palette.cmd.structTreetable': {
+    en: 'Switch Structure: Tree Table',
+    'zh-TW': '切換為：樹狀表格（Tree Table）',
+  },
+  'palette.kw.structTreetable': {
+    en: 'treetable tree table structure 樹狀表格 表格 結構',
+    'zh-TW': 'treetable tree table structure 樹狀表格 表格 結構',
+  },
+  'palette.cmd.viewOutliner': {
+    en: 'Switch View: Outliner',
+    'zh-TW': '切換為：大綱視圖（Outliner）',
+  },
+  'palette.kw.viewOutliner': {
+    en: 'outliner list view 大綱 清單',
+    'zh-TW': 'outliner list view 大綱 清單',
+  },
+
+  'palette.cmd.pitchMode': {
+    en: 'Start Presentation Pitch Mode',
+    'zh-TW': '啟動演說簡報模式（Pitch Mode）',
+  },
+  'palette.kw.pitchMode': {
+    en: 'pitch presentation slides f5 演說 簡報 投影片',
+    'zh-TW': 'pitch presentation slides f5 演說 簡報 投影片',
+  },
+  'palette.cmd.aiAgent': {
+    en: 'Open AI Agent Assistant (DSH / Codex / OpenCode / Doubao / WorkBuddy / MCP)',
+    'zh-TW': '開啟 AI Agent 思維助手（DSH / Codex / OpenCode / 豆包 / WorkBuddy / MCP）',
+  },
+  'palette.kw.aiAgent': {
+    en: 'ai agent mcp dsh codex opencode doubao workbuddy antigravity assistant 助手 豆包',
+    'zh-TW': 'ai agent mcp dsh codex opencode doubao workbuddy antigravity assistant 助手 豆包',
+  },
+  'palette.cmd.splitNote': {
+    en: 'Open Markdown Note in Right Split Pane',
+    'zh-TW': '在右側 Split 分頁獨立開啟 Markdown 備註',
+  },
+  'palette.kw.splitNote': {
+    en: 'note markdown split pane md 備註 筆記 分頁 並排',
+    'zh-TW': 'note markdown split pane md 備註 筆記 分頁 並排',
+  },
+  'palette.cmd.splitWorkbook': {
+    en: 'Dual-Workbook Split View (Compare Two Files Side by Side)',
+    'zh-TW': '左右並排檢視兩份檔案（Dual-Workbook Split View）',
+  },
+  'palette.kw.splitWorkbook': {
+    en: 'split dual workbook compare 並排 雙檔 分割',
+    'zh-TW': 'split dual workbook compare 並排 雙檔 分割',
+  },
+  'palette.cmd.splitView': {
+    en: 'Same-File Dual View Split (e.g. Mind Map + Tree Table)',
+    'zh-TW': '同檔案左右雙視角並排（例如心智圖＋樹狀表格）',
+  },
+  'palette.kw.splitView': {
+    en: 'split view dual live sync 雙視角 並排 即時連動',
+    'zh-TW': 'split view dual live sync 雙視角 並排 即時連動',
+  },
+  'palette.cmd.versionHistory': {
+    en: 'Open Version History & Auto-Backup Snapshots',
+    'zh-TW': '開啟版本歷史與自動備份還原點',
+  },
+  'palette.kw.versionHistory': {
+    en: 'history version snapshot backup restore 版本 歷史 備份 還原 時光機',
+    'zh-TW': 'history version snapshot backup restore 版本 歷史 備份 還原 時光機',
+  },
+  'palette.cmd.createMilestone': {
+    en: 'Create Pinned Manual Milestone Snapshot Now',
+    'zh-TW': '立即建立手動里程碑還原點（永久保留）',
+  },
+  'palette.kw.createMilestone': {
+    en: 'milestone checkpoint snapshot save 里程碑 還原點 快照 備份',
+    'zh-TW': 'milestone checkpoint snapshot save 里程碑 還原點 快照 備份',
+  },
+  'palette.cmd.zen': {
+    en: 'Toggle Zen Focus Mode (with Pomodoro Timer)',
+    'zh-TW': '切換 ZEN 專注模式（含番茄鐘計時器）',
+  },
+  'palette.kw.zen': {
+    en: 'zen focus fullscreen pomodoro 專注 全螢幕 番茄鐘',
+    'zh-TW': 'zen focus fullscreen pomodoro 專注 全螢幕 番茄鐘',
+  },
+  'palette.cmd.expandAll': {
+    en: 'Expand All Branches',
+    'zh-TW': '一鍵展開全部分支（Expand All）',
+  },
+  'palette.kw.expandAll': {
+    en: 'expand all unfold branches 全部展開 展開 分支',
+    'zh-TW': 'expand all unfold branches 全部展開 展開 分支',
+  },
+  'palette.cmd.collapseAll': {
+    en: 'Collapse All Branches',
+    'zh-TW': '一鍵收合全部分支（Collapse All）',
+  },
+  'palette.kw.collapseAll': {
+    en: 'collapse all fold branches 全部收合 收合 折疊 分支',
+    'zh-TW': 'collapse all fold branches 全部收合 收合 折疊 分支',
+  },
+  'palette.cmd.expandDepth1': {
+    en: 'Expand to Level 1 Main Branches Only',
+    'zh-TW': '僅展開至第 1 層主分支',
+  },
+  'palette.kw.expandDepth1': {
+    en: 'level 1 depth expand 層級 展開',
+    'zh-TW': 'level 1 depth expand 層級 展開',
+  },
+  'palette.cmd.expandDepth2': {
+    en: 'Expand to Level 2 Branches',
+    'zh-TW': '展開至第 2 層分支',
+  },
+  'palette.kw.expandDepth2': {
+    en: 'level 2 depth expand 層級 展開',
+    'zh-TW': 'level 2 depth expand 層級 展開',
+  },
+  'palette.cmd.drillDownExit': {
+    en: 'Exit Branch Focus (Return to Full Mind Map)',
+    'zh-TW': '退出聚焦分支（返回完整心智圖）',
+  },
+  'palette.cmd.drillDownEnter': {
+    en: 'Focus Selected Branch (Drill Down)',
+    'zh-TW': '聚焦目前選取分支（Drill Down）',
+  },
+  'palette.kw.drillDown': {
+    en: 'drill down focus branch 聚焦 分支',
+    'zh-TW': 'drill down focus branch 聚焦 分支',
+  },
+  'palette.cmd.minimap': {
+    en: 'Show / Hide Bottom-Right Minimap',
+    'zh-TW': '顯示／隱藏右下角小地圖（Minimap）',
+  },
+  'palette.kw.minimap': {
+    en: 'minimap overview navigator 小地圖 導覽 縮圖',
+    'zh-TW': 'minimap overview navigator 小地圖 導覽 縮圖',
+  },
+  'palette.cmd.inspector': {
+    en: 'Toggle Right Format & Property Inspector',
+    'zh-TW': '開啟／關閉右側格式與屬性檢查器',
+  },
+  'palette.kw.inspector': {
+    en: 'inspector style marker note 檢查器 樣式 標記 備註',
+    'zh-TW': 'inspector style marker note 檢查器 樣式 標記 備註',
+  },
+  'palette.cmd.search': {
+    en: 'Cross-Sheet Search & Filter',
+    'zh-TW': '跨畫布搜尋與篩選',
+  },
+  'palette.kw.search': {
+    en: 'search filter find 搜尋 篩選',
+    'zh-TW': 'search filter find 搜尋 篩選',
+  },
+  'palette.cmd.insertLink': {
+    en: 'Insert Webpage or Video Links (Supports Batch Multi-Line)',
+    'zh-TW': '插入網頁或影片連結（支援多行批次）',
+  },
+  'palette.kw.insertLink': {
+    en: 'link url youtube bilibili video 連結 影片',
+    'zh-TW': 'link url youtube bilibili video 連結 影片',
+  },
+  'palette.cmd.linkBoth': {
+    en: 'Workbook Link Display: Thumbnail + Title',
+    'zh-TW': '本檔連結顯示：縮圖＋標題',
+  },
+  'palette.kw.linkBoth': {
+    en: 'link both thumbnail title 縮圖 標題',
+    'zh-TW': 'link both thumbnail title 縮圖 標題',
+  },
+  'palette.cmd.linkTitle': {
+    en: 'Workbook Link Display: Title Only',
+    'zh-TW': '本檔連結顯示：僅顯示標題',
+  },
+  'palette.kw.linkTitle': {
+    en: 'link title only 僅標題',
+    'zh-TW': 'link title only 僅標題',
+  },
+  'palette.cmd.linkThumb': {
+    en: 'Workbook Link Display: Thumbnail Only',
+    'zh-TW': '本檔連結顯示：僅顯示縮圖',
+  },
+  'palette.kw.linkThumb': {
+    en: 'link thumbnail only 僅縮圖',
+    'zh-TW': 'link thumbnail only 僅縮圖',
+  },
+  'palette.cmd.templates': {
+    en: 'Open Template Library',
+    'zh-TW': '開啟開箱範本庫（Templates）',
+  },
+  'palette.kw.templates': {
+    en: 'template library swot meeting book rfc 範本 模板 會議 讀書',
+    'zh-TW': 'template library swot meeting book rfc 範本 模板 會議 讀書',
+  },
+  'palette.cmd.export': {
+    en: 'Export Workbook (.xmind / PNG / SVG / PDF / Markdown / OPML / JSON)',
+    'zh-TW': '匯出檔案（.xmind / PNG / SVG / PDF / Markdown / OPML / JSON）',
+  },
+  'palette.kw.export': {
+    en: 'export xmind pdf png svg markdown opml json 匯出',
+    'zh-TW': 'export xmind pdf png svg markdown opml json 匯出',
+  },
+  'palette.cmd.toggleOutlineSidebar': {
+    en: 'Toggle Left Outline Navigation Sidebar',
+    'zh-TW': '展開／收合左側綱要導覽面板（XMind 風格）',
+  },
+  'palette.kw.toggleOutlineSidebar': {
+    en: 'outline sidebar nav left 綱要 大綱 左側 側邊欄',
+    'zh-TW': 'outline sidebar nav left 綱要 大綱 左側 側邊欄',
+  },
+  'palette.cmd.settings': {
+    en: 'Open Global Preferences & Appearance Settings',
+    'zh-TW': '開啟全局連結與偏好設定',
+  },
+  'palette.kw.settings': {
+    en: 'settings preferences global config 設定 全局 偏好',
+    'zh-TW': 'settings preferences global config 設定 全局 偏好',
+  },
+  'palette.cmd.openCollab': {
+    en: 'Open Real-Time Collaboration & Sharing Guide (Cursors / Tailscale / Tunnel)',
+    'zh-TW': '開啟多人即時協作身份與線上分享指南（浮動游標／Tailscale／Tunnel）',
+  },
+  'palette.kw.openCollab': {
+    en: 'collab presence cursor share tailscale tunnel nickname 協作 游標 分享 暱稱',
+    'zh-TW': 'collab presence cursor share tailscale tunnel nickname 協作 游標 分享 暱稱',
+  },
+
+  // Language quick commands
+  'palette.cmd.langEn': {
+    en: 'Language: English',
+    'zh-TW': '介面語言：English',
+  },
+  'palette.kw.langEn': {
+    en: 'language english en i18n locale switch 語言 英文 切換 介面語言',
+    'zh-TW': 'language english en i18n locale switch 語言 英文 切換 介面語言',
+  },
+  'palette.cmd.langZhTW': {
+    en: 'Language: 繁體中文 (Traditional Chinese)',
+    'zh-TW': '介面語言：繁體中文 (Traditional Chinese)',
+  },
+  'palette.kw.langZhTW': {
+    en: 'language chinese traditional zh-tw i18n locale 中文 繁體中文 語言 切換 介面語言',
+    'zh-TW': 'language chinese traditional zh-tw i18n locale 中文 繁體中文 語言 切換 介面語言',
+  },
+  'palette.cmd.langZhCN': {
+    en: 'Language: 简体中文 (Simplified Chinese)',
+    'zh-TW': '介面語言：简体中文 (Simplified Chinese)',
+  },
+  'palette.kw.langZhCN': {
+    en: 'language chinese simplified zh-cn i18n locale 中文 简体中文 簡體中文 语言 切换 界面语言',
+    'zh-TW': 'language chinese simplified zh-cn i18n locale 中文 简体中文 簡體中文 语言 切换 界面语言',
+  },
+  'palette.cmd.langCustom': {
+    en: 'Language: {name} ({code})',
+    'zh-TW': '介面語言：{name}（{code}）',
+  },
+  'palette.kw.langCustom': {
+    en: 'language pack custom locale i18n switch {code} {name} {englishName} 語言 語系 语言',
+    'zh-TW': 'language pack custom locale i18n switch {code} {name} {englishName} 語言 語系 语言',
+  },
+  'palette.cmd.langAuto': {
+    en: 'Language: Auto (Follow Browser)',
+    'zh-TW': '介面語言：自動偵測（依瀏覽器）',
+  },
+  'palette.kw.langAuto': {
+    en: 'language auto browser detect i18n locale system 語言 自動 瀏覽器 中文 english',
+    'zh-TW': 'language auto browser detect i18n locale system 語言 自動 瀏覽器 中文 english',
+  },
+
+  'palette.cmd.openCustomTheme': {
+    en: 'Open Custom Palette Theme Studio (Paste Hex / Coolors URL)',
+    'zh-TW': '開啟自訂色票主題產生器（貼上色票 / Coolors 自動配色）',
+  },
+  'palette.kw.openCustomTheme': {
+    en: 'custom theme palette color coolors studio 自訂 色票 主題 產生器 配色',
+    'zh-TW': 'custom theme palette color coolors studio 自訂 色票 主題 產生器 配色',
+  },
+  'palette.cmd.applyTheme': {
+    en: 'Apply Theme: {name}',
+    'zh-TW': '套用主題：{name}',
+  },
+  'palette.cmd.applyThemeCustom': {
+    en: 'Apply Theme: {name} (Custom)',
+    'zh-TW': '套用主題：{name}（自訂）',
+  },
+  'palette.kw.themeBase': {
+    en: 'theme color palette 主題 配色',
+    'zh-TW': 'theme color palette 主題 配色',
+  },
+  'palette.kw.themeCustom': {
+    en: 'custom 自訂',
+    'zh-TW': 'custom 自訂',
+  },
+
+  // ── CollabModal ──
+  'collab.title': {
+    en: 'Real-Time Collaboration & Online Sharing',
+    'zh-TW': '多人即時協作與線上分享',
+  },
+  'collab.subtitle': {
+    en: 'Figma-style live cursors, topic editing locks, live ink sync, and zero-cost tunnel sharing',
+    'zh-TW': 'Figma 風格浮動箭頭指標、節點編輯鎖、腦暴畫筆即時同步與免月費穿透分享',
+  },
+  'collab.toast.copied': {
+    en: 'Copied {label}',
+    'zh-TW': '已複製 {label}',
+  },
+  'collab.toast.copyFailed': {
+    en: 'Unable to copy to clipboard — please select and copy manually',
+    'zh-TW': '無法寫入剪貼簿，請手動反白複製',
+  },
+  'collab.toast.nameUpdated': {
+    en: 'Updated display name to "{name}"',
+    'zh-TW': '已更新協作暱稱：「{name}」',
+  },
+  'collab.toast.pwaInstalling': {
+    en: '✅ Installing Jotbrink to your home screen!',
+    'zh-TW': '✅ 正在將 Jotbrink 安裝至主畫面！',
+  },
+
+  'collab.identity.title': {
+    en: 'Your Display Name & Cursor Color (Saved in settings.json)',
+    'zh-TW': '個人協作暱稱與代表色（永久存於 settings.json）',
+  },
+  'collab.identity.previewLabel': {
+    en: 'Others see:',
+    'zh-TW': '他人畫面預覽：',
+  },
+  'collab.identity.namePlaceholder': {
+    en: 'Enter your nickname (e.g. Alex, Lead Designer)',
+    'zh-TW': '輸入您的暱稱（例如：小王、設計主筆）',
+  },
+  'collab.identity.colorTooltip': {
+    en: 'Switch cursor color to {color}',
+    'zh-TW': '切換代表色 {color}',
+  },
+
+  'collab.peers.title': {
+    en: 'Active Collaborators in "{name}"',
+    'zh-TW': '目前同檔在線成員：「{name}」',
+  },
+  'collab.peers.wsConnected': {
+    en: 'WebSocket Live Sync · Rev #{rev}',
+    'zh-TW': 'WebSocket 雙向即時已連線 · Rev #{rev}',
+  },
+  'collab.peers.sseFallback': {
+    en: 'HTTP/SSE + Same-Device Multi-Tab Sync',
+    'zh-TW': 'HTTP/SSE + 同機多分頁同步中',
+  },
+  'collab.peers.offline': {
+    en: 'Offline Local Mode',
+    'zh-TW': '離線本機模式',
+  },
+  'collab.peers.youBadge': {
+    en: 'You',
+    'zh-TW': '您本人',
+  },
+  'collab.peers.viewing': {
+    en: 'Viewing',
+    'zh-TW': '檢視中',
+  },
+  'collab.peers.drawing': {
+    en: 'Drawing with ink…',
+    'zh-TW': '畫筆塗鴉中…',
+  },
+  'collab.peers.editing': {
+    en: 'Editing topic text…',
+    'zh-TW': '編輯節點文字中…',
+  },
+  'collab.peers.browsing': {
+    en: 'Viewing canvas',
+    'zh-TW': '同步瀏覽畫布',
+  },
+  'collab.peers.empty': {
+    en: 'Only your window is viewing this workbook right now. Open a second browser tab or share a link below to see live colored cursors and real-time ink!',
+    'zh-TW': '目前僅有您一個視窗開啟此檔案；開第二個瀏覽器分頁或透過下方連結邀請夥伴進入，立刻就能看到彼此的彩色箭頭游標與即時畫筆！',
+  },
+  'collab.peers.agentPresenceHint': {
+    en: 'When an external AI Agent (Antigravity / Codex / DSH / WorkBuddy) writes via MCP, a live "🤖 Agent editing…" badge automatically appears on the affected topic.',
+    'zh-TW': '當外部 AI Agent（Antigravity / Codex / DSH / WorkBuddy）透過 MCP 寫入節點時，畫布節點右上角也會自動浮現「🤖 Agent 寫入中…」即時存在感提示。',
+  },
+
+  'collab.share.title': {
+    en: 'LAN / Tailscale / Quick Tunnel Sharing Guide (Option A · Free)',
+    'zh-TW': '內網／Tailscale／臨時外網線上協作分享指南（方案 A・零月費）',
+  },
+  'collab.share.tailscaleTitle': {
+    en: 'Local Tailscale Private Encrypted URL Detected (Best for regular teammates & mobile)',
+    'zh-TW': '已偵測到本機 Tailscale 私人加密網址（固定夥伴／手機外出推薦）',
+  },
+  'collab.share.tailscaleCopyLabel': {
+    en: 'Tailscale URL',
+    'zh-TW': 'Tailscale 網址',
+  },
+  'collab.share.lanTitle': {
+    en: 'Same Wi-Fi / LAN Co-Editing (requires listening on 0.0.0.0)',
+    'zh-TW': '同 Wi-Fi／區域網路共編（需啟動時監聽 0.0.0.0）',
+  },
+  'collab.share.lanCopyLabel': {
+    en: 'LAN URL',
+    'zh-TW': '區域網路網址',
+  },
+  'collab.share.lanNotDetected': {
+    en: 'No local LAN IPv4 address detected. Use Cloudflare Quick Tunnel below to generate an encrypted collaboration link.',
+    'zh-TW': '未偵測到區域網路 IPv4，可使用下方 Cloudflare Quick Tunnel 產生加密協作連結。',
+  },
+  'collab.share.lanCmdPrefix': {
+    en: 'Start with LAN access:',
+    'zh-TW': '開放內網存取啟動指令：',
+  },
+  'collab.share.tunnelTitle': {
+    en: 'Ad-Hoc External Brainstorming (Cloudflare Quick Tunnel — no client install, closes when done)',
+    'zh-TW': '臨時找外部夥伴開會腦暴（Cloudflare Quick Tunnel，免裝客戶端、散會即關）',
+  },
+  'collab.share.tunnelCopyLabel': {
+    en: 'Cloudflare Tunnel command',
+    'zh-TW': 'Cloudflare Tunnel 指令',
+  },
+  'collab.share.copyCmdBtn': {
+    en: 'Copy Command',
+    'zh-TW': '複製指令',
+  },
+  'collab.share.tunnelHint1': {
+    en: 'Run in your terminal to generate a temporary encrypted',
+    'zh-TW': '在終端執行後會產生臨時加密',
+  },
+  'collab.share.tunnelHint2': {
+    en: 'URL (supports WebSocket live cursors & ink sync). Press',
+    'zh-TW': '連結（自動支援 WebSocket 游標與畫筆同步），散會按',
+  },
+  'collab.share.tunnelHint3': {
+    en: 'when finished to expire the link immediately.',
+    'zh-TW': '連結立刻失效。',
+  },
+
+  'collab.pwa.title': {
+    en: 'Mobile & Foldable PWA App + Remote Access',
+    'zh-TW': '行動裝置／摺疊屏 PWA 獨立 App 與外出連線',
+  },
+  'collab.pwa.installedBadge': {
+    en: 'Running as PWA App',
+    'zh-TW': '已以 PWA App 模式執行',
+  },
+  'collab.pwa.installBtn': {
+    en: 'Install as Standalone App (PWA)',
+    'zh-TW': '安裝為獨立 App (PWA)',
+  },
+  'collab.pwa.tip1Lead': {
+    en: 'Install to Home Screen',
+    'zh-TW': '安裝至手機桌面',
+  },
+  'collab.pwa.tip1Body1': {
+    en: ': Open a Tailscale / LAN / Cloudflare URL in Android Chrome → menu → "',
+    'zh-TW': '：在 Android Chrome 開啟上方 Tailscale／區網／Cloudflare 網址 → 右上角選單點「',
+  },
+  'collab.pwa.tip1Action1': {
+    en: 'Install app',
+    'zh-TW': '安裝應用程式',
+  },
+  'collab.pwa.tip1Mid': {
+    en: '" or "',
+    'zh-TW': '」或「',
+  },
+  'collab.pwa.tip1Action2': {
+    en: 'Add to Home screen',
+    'zh-TW': '新增至主畫面',
+  },
+  'collab.pwa.tip1Body2': {
+    en: '" for full-screen standalone mode, offline caching, one-finger pan, and pinch zoom.',
+    'zh-TW': '」，即可享全螢幕無網址列、離線快取、單指平移與雙指縮放體驗。',
+  },
+  'collab.pwa.tip2Lead': {
+    en: 'Adaptive Layout',
+    'zh-TW': '裝置自適應',
+  },
+  'collab.pwa.tip2Body1': {
+    en: ': Narrow screens (< 768px) open in "',
+    'zh-TW': '：直屏窄螢幕（< 768px）預設進入「',
+  },
+  'collab.pwa.tip2Mode1': {
+    en: 'One-Hand Mobile Outliner + Bottom Thumb Bar (with direct camera photo paste)',
+    'zh-TW': '單手行動大綱＋底部大拇指快捷列（含直接拍照貼圖）',
+  },
+  'collab.pwa.tip2Mid': {
+    en: '"; unfolded foldables & tablets (≥ 768px) switch seamlessly to "',
+    'zh-TW': '」；展開大摺疊屏或平板（≥ 768px）自動無縫切換為「',
+  },
+  'collab.pwa.tip2Mode2': {
+    en: 'Full Touch / Stylus Canvas with Overlay Drawers',
+    'zh-TW': '完整觸控／手寫筆畫布與覆蓋式抽屜',
+  },
+  'collab.pwa.tip2Body2': {
+    en: '".',
+    'zh-TW': '」。',
+  },
+  'collab.pwa.tip3Lead': {
+    en: '24/7 Private Cloud (Option B)',
+    'zh-TW': '24H 私人雲端（方案 B）',
+  },
+  'collab.pwa.tip3Body1': {
+    en: ': Includes ',
+    'zh-TW': '：專案內已附 ',
+  },
+  'collab.pwa.tip3Mid': {
+    en: ' and guide ',
+    'zh-TW': ' 與完整指南 ',
+  },
+  'collab.pwa.tip3Body2': {
+    en: ' for easy deployment to NAS / VPS / Zeabur.',
+    'zh-TW': '，可直接部署至 NAS / VPS / Zeabur。',
+  },
+
+  // ── ExportModal ──
+  'exportModal.title': {
+    en: 'Export Mind Map',
+    'zh-TW': '匯出心智圖',
+  },
+  'exportModal.transparentBg': {
+    en: 'Transparent background (for PNG / SVG)',
+    'zh-TW': '透明背景（適用於 PNG / SVG）',
+  },
+  'exportModal.pngScale': {
+    en: 'PNG Resolution',
+    'zh-TW': 'PNG 解析倍率',
+  },
+  'exportModal.pngScaleOption': {
+    en: '{scale}x HD',
+    'zh-TW': '{scale}x 高畫質',
+  },
+  'exportModal.xmind.title': {
+    en: 'Export Native .xmind File',
+    'zh-TW': '匯出原廠相容 .xmind 檔案',
+  },
+  'exportModal.xmind.desc': {
+    en: 'Packages multi-sheets, boundaries, summaries, relationships & thumbnails — opens directly in XMind',
+    'zh-TW': '完整封裝多畫布、外框、概要、關聯線與縮圖，可直接以 XMind 開啟',
+  },
+  'exportModal.png.title': {
+    en: 'Export PNG Image ({scale}x)',
+    'zh-TW': '匯出 PNG 圖片 ({scale}x)',
+  },
+  'exportModal.png.desc': {
+    en: 'Embeds cached link thumbnails for crisp slides with zero broken images',
+    'zh-TW': '內嵌本地快取縮圖，分享簡報清晰零破圖',
+  },
+  'exportModal.svg.title': {
+    en: 'Export Vector SVG',
+    'zh-TW': '匯出 SVG 向量圖',
+  },
+  'exportModal.svg.desc': {
+    en: 'Lossless infinite zoom with boundaries, summaries, and relationships',
+    'zh-TW': '無限放大不失真，含外框、概要與關聯線',
+  },
+  'exportModal.pdf.title': {
+    en: 'Export / Print Vector PDF',
+    'zh-TW': '匯出／列印向量 PDF',
+  },
+  'exportModal.pdf.desc': {
+    en: 'Landscape vector output with crisp selectable text',
+    'zh-TW': '橫向全幅向量輸出，文字可選取不失真',
+  },
+  'exportModal.md.title': {
+    en: 'Export Markdown Outline (.md)',
+    'zh-TW': '匯出 Markdown 大綱 (.md)',
+  },
+  'exportModal.md.desc': {
+    en: 'Preserves link titles, task checkboxes, #labels, and notes',
+    'zh-TW': '保留超連結標題、任務核取方塊、#標籤與備註',
+  },
+  'exportModal.opml.title': {
+    en: 'Export OPML 2.0 Outline (.opml)',
+    'zh-TW': '匯出 OPML 2.0 大綱 (.opml)',
+  },
+  'exportModal.opml.desc': {
+    en: 'Standard outline interchange compatible with OmniOutliner, WorkFlowy & XMind',
+    'zh-TW': '標準大綱交換格式，相容 OmniOutliner / WorkFlowy / XMind',
+  },
+  'exportModal.json.title': {
+    en: 'Export JSON Backup (.jotbrink.json)',
+    'zh-TW': '匯出 JSON 專案備份 (.jotbrink.json)',
+  },
+  'exportModal.json.desc': {
+    en: 'Saves complete tree data, workbook link settings, and cached thumbnails',
+    'zh-TW': '完整保存樹狀資料、單檔連結設定與已快取縮圖',
+  },
+  'exportModal.toast.svg': {
+    en: 'Exported vector SVG file',
+    'zh-TW': '已匯出向量 SVG 檔案',
+  },
+  'exportModal.toast.png': {
+    en: 'Exported {scale}x high-res PNG image',
+    'zh-TW': '已匯出 {scale}x 高解析 PNG 圖片',
+  },
+  'exportModal.toast.pngFailed': {
+    en: 'Failed to export PNG',
+    'zh-TW': '匯出 PNG 失敗',
+  },
+  'exportModal.toast.markdown': {
+    en: 'Exported Markdown outline (with links, tasks & notes)',
+    'zh-TW': '已匯出 Markdown 大綱檔（保留超連結、任務與備註）',
+  },
+  'exportModal.toast.xmind': {
+    en: 'Exported native .xmind file (sheets, boundaries, summaries, relationships & thumbnails)',
+    'zh-TW': '已匯出原生 .xmind 檔案（含多畫布、外框、概要、關聯線與縮圖）',
+  },
+  'exportModal.toast.xmindFailed': {
+    en: 'Failed to export .xmind',
+    'zh-TW': '匯出 .xmind 失敗',
+  },
+  'exportModal.toast.opml': {
+    en: 'Exported OPML 2.0 outline file',
+    'zh-TW': '已匯出 OPML 2.0 大綱檔案',
+  },
+  'exportModal.toast.pdf': {
+    en: 'Opened vector PDF print preview — choose "Save as PDF"',
+    'zh-TW': '已開啟向量 PDF 列印預覽，請選擇「另存為 PDF」',
+  },
+  'exportModal.toast.pdfFailed': {
+    en: 'Failed to open PDF print preview',
+    'zh-TW': '開啟 PDF 列印失敗',
+  },
+  'exportModal.toast.json': {
+    en: 'Exported full JSON backup (with cached thumbnails & workbook settings)',
+    'zh-TW': '已匯出完整 JSON 備份（含縮圖快取與本檔設定）',
+  },
+
+  // ── TemplatesModal ──
+  'templatesModal.title': {
+    en: 'Template Library',
+    'zh-TW': '開箱範本庫（Templates）',
+  },
+  'templatesModal.subtitle': {
+    en: 'Choose a starter template to create a new mind map workbook immediately',
+    'zh-TW': '挑選適合場景的範本立即建立新心智圖檔案',
+  },
+  'templatesModal.useTemplate': {
+    en: 'Use this template →',
+    'zh-TW': '使用此範本建立檔案 →',
+  },
+
+  // ── InsertLinkModal ──
+  'insertLink.title': {
+    en: 'Paste Webpage or Video Links',
+    'zh-TW': '貼上網頁或影片連結',
+  },
+  'insertLink.description': {
+    en: 'Supports a single URL or multi-line batch URLs (one per line). Titles and thumbnails from YouTube, Bilibili, X/Twitter, and webpages are fetched automatically.',
+    'zh-TW': '支援貼上單一連結或多行批次連結（每行一個網址），系統將自動背景抓取 YouTube、Bilibili、X/Twitter 與一般網頁的標題與縮圖並套用您的顯示設定。',
+  },
+  'insertLink.error.empty': {
+    en: 'Please enter at least one http:// or https:// URL',
+    'zh-TW': '請至少輸入一個 http:// 或 https:// 網址',
+  },
+  'insertLink.error.invalid': {
+    en: 'No valid URLs found. Make sure links start with http:// or https://',
+    'zh-TW': '找不到有效的網址，請確認開頭包含 http:// 或 https://',
+  },
+  'insertLink.tip': {
+    en: 'Tip: Select any topic and press Ctrl+V directly for even faster pasting!',
+    'zh-TW': '小技巧：平時直接選節點按 Ctrl+V 更快！',
+  },
+  'insertLink.submit': {
+    en: 'Add & Auto-Fetch',
+    'zh-TW': '加入並自動擷取',
+  },
+
+  // ── ImageLightboxModal ──
+  'lightbox.defaultTitle': {
+    en: 'Topic Image Preview',
+    'zh-TW': '節點圖片預覽',
+  },
+  'lightbox.zoomOut': {
+    en: 'Zoom Out (-)',
+    'zh-TW': '縮小 (-)',
+  },
+  'lightbox.zoomIn': {
+    en: 'Zoom In (+)',
+    'zh-TW': '放大 (+)',
+  },
+  'lightbox.resetZoom': {
+    en: 'Reset 100% (0)',
+    'zh-TW': '重設 100% (0)',
+  },
+  'lightbox.downloadTitle': {
+    en: 'Download Original Image',
+    'zh-TW': '下載原圖',
+  },
+  'lightbox.closeTitle': {
+    en: 'Close Preview (Esc)',
+    'zh-TW': '關閉預覽 (Esc)',
+  },
+} as const satisfies Record<string, BilingualEntry>;

@@ -16,6 +16,7 @@ import {
 import { compressImageFileToAttachment } from '../../core/imageUtils';
 import type { MindMapTheme } from '../../core/themes';
 import { getActiveSheet } from '../../core/treeOps';
+import { useI18n } from '../../i18n';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
 interface MobileTopicSheetProps {
@@ -41,6 +42,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
   onOpenInsertLink,
   onOpenInspector,
 }) => {
+  const { t } = useI18n();
   const workbook = useWorkbookStore((s) => s.workbook);
   const addChild = useWorkbookStore((s) => s.addChild);
   const addSibling = useWorkbookStore((s) => s.addSibling);
@@ -74,7 +76,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
       pasteImageAttachment(att, topic.id);
       onClose();
     } catch {
-      showToast('圖片處理失敗，請重新選擇');
+      showToast(t('mobile.sheet.imageFailedToast'));
     }
   };
 
@@ -104,9 +106,9 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="text-[10.5px] font-semibold uppercase tracking-wider text-indigo-500">
-              節點快捷操作
+              {t('mobile.sheet.headerLabel')}
             </div>
-            <div className="truncate text-sm font-bold">{topic.title || '空白主題'}</div>
+            <div className="truncate text-sm font-bold">{topic.title || t('topic.blank')}</div>
           </div>
           <button
             type="button"
@@ -140,7 +142,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 ${btnCls}`}
           >
             <Pencil className="h-4 w-4 text-indigo-500" />
-            <span>編輯文字</span>
+            <span>{t('mobile.sheet.editText')}</span>
           </button>
 
           <button
@@ -154,7 +156,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 ${btnCls}`}
           >
             <Plus className="h-4 w-4 text-emerald-500" />
-            <span>新增子主題</span>
+            <span>{t('mobile.sheet.addChild')}</span>
           </button>
 
           <button
@@ -169,7 +171,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 disabled:opacity-40 ${btnCls}`}
           >
             <GitBranchPlus className="h-4 w-4 text-sky-500" />
-            <span>新增同層</span>
+            <span>{t('mobile.sheet.addSibling')}</span>
           </button>
 
           <button
@@ -179,7 +181,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 ${btnCls}`}
           >
             <Camera className="h-4 w-4 text-violet-500" />
-            <span>拍照／選圖</span>
+            <span>{t('mobile.sheet.photo')}</span>
           </button>
 
           <button
@@ -192,7 +194,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 ${btnCls}`}
           >
             <Link2 className="h-4 w-4 text-blue-500" />
-            <span>貼上連結</span>
+            <span>{t('mobile.sheet.pasteLink')}</span>
           </button>
 
           <button
@@ -204,7 +206,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 ${btnCls}`}
           >
             <CheckSquare className="h-4 w-4 text-amber-500" />
-            <span>切換任務</span>
+            <span>{t('mobile.sheet.toggleTask')}</span>
           </button>
 
           <button
@@ -217,7 +219,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 ${btnCls}`}
           >
             <SlidersHorizontal className="h-4 w-4 text-indigo-500" />
-            <span>樣式屬性</span>
+            <span>{t('mobile.sheet.styleProps')}</span>
           </button>
 
           <button
@@ -230,7 +232,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 ${btnCls}`}
           >
             <StickyNote className="h-4 w-4 text-amber-500" />
-            <span>撰寫備註</span>
+            <span>{t('mobile.sheet.writeNote')}</span>
           </button>
 
           <button
@@ -243,7 +245,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 ${btnCls}`}
           >
             <Undo2 className="h-4 w-4 opacity-80" />
-            <span>復原</span>
+            <span>{t('common.undo')}</span>
           </button>
         </div>
 
@@ -254,7 +256,9 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             if (tagDraft.trim()) {
               addTopicLabel(topic.id, tagDraft);
               setTagDraft('');
-              showToast(`已加上標籤 #${tagDraft.trim().replace(/^#/, '')}`);
+              showToast(
+                t('mobile.sheet.tagAddedToast', { tag: tagDraft.trim().replace(/^#/, '') })
+              );
             }
           }}
           className="mt-3 flex items-center gap-2"
@@ -268,7 +272,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             <input
               value={tagDraft}
               onChange={(e) => setTagDraft(e.target.value)}
-              placeholder="快速加上 #標籤…"
+              placeholder={t('mobile.sheet.tagPlaceholder')}
               className="min-w-0 flex-1 bg-transparent outline-none"
             />
           </div>
@@ -276,7 +280,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             type="submit"
             className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white active:bg-indigo-500"
           >
-            加入
+            {t('mobile.sheet.addTagBtn')}
           </button>
         </form>
 
@@ -292,7 +296,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-2xl border border-rose-500/30 bg-rose-500/10 py-2.5 text-xs font-semibold text-rose-500 active:bg-rose-500/20"
           >
             <Trash2 className="h-4 w-4" />
-            <span>刪除此節點與子分支</span>
+            <span>{t('mobile.sheet.deleteBranch')}</span>
           </button>
         )}
       </div>

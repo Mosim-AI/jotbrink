@@ -1,6 +1,7 @@
 import { detectPreliminaryMediaType } from '../core/linkDisplay';
 import { createSheetId, createTopicId, createWorkbookId } from '../core/treeOps';
 import type { Sheet, TopicNode, Workbook } from '../core/types';
+import { t } from '../i18n/messages';
 import { downloadTextFile } from './exportSvg';
 
 function escapeXmlAttr(value: string): string {
@@ -43,7 +44,7 @@ export function exportSheetToOpml(workbookName: string, sheet: Sheet): string {
     const node = sheet.topics[topicId];
     if (!node) return;
     const indent = '  '.repeat(indentLevel);
-    const attrs: string[] = [`text="${escapeXmlAttr(node.title || '空白主題')}"`];
+    const attrs: string[] = [`text="${escapeXmlAttr(node.title || t('topic.blank'))}"`];
     if (node.link?.url) {
       attrs.push(`type="link"`, `url="${escapeXmlAttr(node.link.url)}"`);
     }
@@ -85,13 +86,14 @@ function getXmlAttr(attrString: string, name: string): string | undefined {
 /**
  * 匯入 OPML 2.0 檔案為 Jotbrink Workbook（純解析器，瀏覽器與 Node 測試皆相容）。
  */
-export function importOpmlToWorkbook(xml: string, fallbackName = '匯入的 OPML'): Workbook {
+export function importOpmlToWorkbook(xml: string, fallbackName?: string): Workbook {
+  const resolvedFallback = fallbackName ?? t('workbook.importedOpml');
   const now = Date.now();
   const sheetId = createSheetId();
   const topics: Record<string, TopicNode> = {};
 
   const headTitleMatch = xml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const docTitle = headTitleMatch ? decodeXmlAttr(headTitleMatch[1].trim()) : fallbackName;
+  const docTitle = headTitleMatch ? decodeXmlAttr(headTitleMatch[1].trim()) : resolvedFallback;
 
   const bodyMatch = xml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
   const scope = bodyMatch ? bodyMatch[1] : xml;
@@ -109,7 +111,7 @@ export function importOpmlToWorkbook(xml: string, fallbackName = '匯入的 OPML
     }
     const isSelfClosing = attrs.trim().endsWith('/');
     const id = createTopicId();
-    const text = getXmlAttr(attrs, 'text') ?? getXmlAttr(attrs, 'title') ?? '未命名項目';
+    const text = getXmlAttr(attrs, 'text') ?? getXmlAttr(attrs, 'title') ?? t('io.opmlUntitledItem');
     const url = getXmlAttr(attrs, 'url') ?? getXmlAttr(attrs, 'htmlUrl');
     const note = getXmlAttr(attrs, '_note');
     const parentId = stack.length > 0 ? stack[stack.length - 1] : null;
@@ -151,7 +153,7 @@ export function importOpmlToWorkbook(xml: string, fallbackName = '匯入的 OPML
     rootTopicId = createTopicId();
     topics[rootTopicId] = {
       id: rootTopicId,
-      title: docTitle || fallbackName,
+      title: docTitle || resolvedFallback,
       parentId: null,
       childrenIds: topLevelIds,
     };
@@ -169,7 +171,7 @@ export function importOpmlToWorkbook(xml: string, fallbackName = '匯入的 OPML
 
   return {
     id: createWorkbookId(),
-    name: topics[rootTopicId].title || docTitle || fallbackName,
+    name: topics[rootTopicId].title || docTitle || resolvedFallback,
     schemaVersion: 1,
     createdAt: now,
     updatedAt: now,
@@ -178,7 +180,7 @@ export function importOpmlToWorkbook(xml: string, fallbackName = '匯入的 OPML
     sheets: [
       {
         id: sheetId,
-        title: 'OPML 畫布',
+        title: t('sheet.opmlCanvas'),
         rootTopicId,
         topics,
         floatingTopics: [],

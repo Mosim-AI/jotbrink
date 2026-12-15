@@ -1,3 +1,4 @@
+import { t } from '../../i18n/messages';
 import type { MindMapTheme } from '../themes';
 import type { ControlPointOffset, LayoutNode, LayoutResult, Sheet } from '../types';
 
@@ -350,7 +351,7 @@ export function computeSummariesLayout(
     results.push({
       id: item.id,
       parentTopicId: item.parentTopicId,
-      title: item.title || '概要',
+      title: item.title || t('annotation.summary'),
       side,
       bracePath: path,
       labelX: side === 'right' ? tipX + 10 : tipX - 10,

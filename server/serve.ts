@@ -45,7 +45,7 @@ function readAppVersion(rootDir: string): string {
   } catch {
     // Fallback to latest known release version
   }
-  return '1.2.0';
+  return '1.2.1';
 }
 
 const startedAt = Date.now();

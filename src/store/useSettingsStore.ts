@@ -2,6 +2,13 @@ import { create } from 'zustand';
 import { DEFAULT_GLOBAL_SETTINGS, mergeGlobalSettings } from '../core/linkDisplay';
 import { sanitizeCustomTheme, sanitizeCustomThemes } from '../core/themes';
 import type { AgentProfile, GlobalSettings, MindMapTheme } from '../core/types';
+import {
+  normalizeLocalePreference,
+  readCachedLocalePreference,
+  setActiveLocalePreference,
+} from '../i18n/core';
+import { registerCustomLanguagePacks } from '../i18n/messages';
+import type { JotbrinkLanguagePack } from '../i18n/packSchema';
 import { loadGlobalSettings, saveGlobalSettings } from './storage';
 
 interface SettingsState {
@@ -20,6 +27,8 @@ interface SettingsState {
   upsertCustomTheme: (theme: MindMapTheme) => MindMapTheme;
   deleteCustomTheme: (themeId: string) => void;
   importCustomThemes: (themes: MindMapTheme[]) => MindMapTheme[];
+  upsertCustomLanguagePack: (pack: JotbrinkLanguagePack, activate?: boolean) => void;
+  deleteCustomLanguagePack: (code: string) => void;
   importSettingsObject: (raw: Partial<GlobalSettings>) => void;
   resetSettings: () => void;
 }
@@ -44,7 +53,16 @@ async function persistSettingsToDisk(next: GlobalSettings): Promise<{
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => {
+  const initialLocalePref = readCachedLocalePreference();
+  setActiveLocalePreference(initialLocalePref);
+
+  const syncLocale = (next: GlobalSettings) => {
+    registerCustomLanguagePacks(next.customLanguagePacks ?? []);
+    setActiveLocalePreference(normalizeLocalePreference(next.locale));
+  };
+
   const persistBoth = (next: GlobalSettings) => {
+    syncLocale(next);
     void saveGlobalSettings(next);
     void persistSettingsToDisk(next).then((res) => {
       if (res.ok) {
@@ -54,7 +72,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
   };
 
   return {
-    settings: mergeGlobalSettings(DEFAULT_GLOBAL_SETTINGS),
+    settings: mergeGlobalSettings({ ...DEFAULT_GLOBAL_SETTINGS, locale: initialLocalePref }),
     hydrated: false,
     configFilePath: null,
     diskSynced: false,
@@ -76,6 +94,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
             };
             if (data.settings) {
               const merged = mergeGlobalSettings(data.settings);
+              syncLocale(merged);
               set({
                 settings: merged,
                 hydrated: true,
@@ -92,7 +111,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
       }
 
       const loaded = await loadGlobalSettings();
-      set({ settings: mergeGlobalSettings(loaded), hydrated: true });
+      const merged = mergeGlobalSettings(loaded);
+      syncLocale(merged);
+      set({ settings: merged, hydrated: true });
     },
 
     updateSettings: (patch) => {
@@ -210,6 +231,34 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
       set({ settings: next });
       persistBoth(next);
       return imported;
+    },
+
+    upsertCustomLanguagePack: (pack, activate = true) => {
+      const current = get().settings.customLanguagePacks ?? [];
+      const exists = current.some((p) => p.code === pack.code);
+      const nextPacks = exists
+        ? current.map((p) => (p.code === pack.code ? pack : p))
+        : [...current, pack];
+      const next = mergeGlobalSettings({
+        ...get().settings,
+        customLanguagePacks: nextPacks,
+        ...(activate ? { locale: pack.code } : {}),
+      });
+      set({ settings: next });
+      persistBoth(next);
+    },
+
+    deleteCustomLanguagePack: (code) => {
+      const current = get().settings.customLanguagePacks ?? [];
+      const nextPacks = current.filter((p) => p.code !== code);
+      const nextLocale = get().settings.locale === code ? 'auto' : get().settings.locale;
+      const next = mergeGlobalSettings({
+        ...get().settings,
+        customLanguagePacks: nextPacks,
+        locale: nextLocale,
+      });
+      set({ settings: next });
+      persistBoth(next);
     },
 
     importSettingsObject: (raw) => {

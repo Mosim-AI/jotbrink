@@ -1,3 +1,5 @@
+import { getActiveLocale, type ResolvedLocale } from '../i18n/core';
+import { t } from '../i18n/messages';
 import { computeDescendantTaskRollup, type TaskRollup } from './markers';
 import type { LinkAttachment, Sheet, TaskStatus, TopicImageAttachment } from './types';
 
@@ -34,10 +36,15 @@ export interface PitchSlide {
 /**
  * 依階層自動將心智圖／樹狀圖／樹狀表格轉為流暢的演說簡報投影片（Pitch Mode）。
  */
-export function buildPitchSlides(sheet: Sheet): PitchSlide[] {
+export function buildPitchSlides(
+  sheet: Sheet,
+  locale: ResolvedLocale = getActiveLocale()
+): PitchSlide[] {
   const root = sheet.topics[sheet.rootTopicId];
   if (!root) return [];
 
+  const blankTopicTitle = t('topic.blank', undefined, locale);
+  const topicFallback = t('pitch.topicFallback', undefined, locale);
   const slides: PitchSlide[] = [];
   const mainIds = root.childrenIds.filter((id) => Boolean(sheet.topics[id]));
   const rootRollup = computeDescendantTaskRollup(sheet, root.id);
@@ -47,8 +54,14 @@ export function buildPitchSlides(sheet: Sheet): PitchSlide[] {
     id: `slide-cover-${root.id}`,
     kind: 'cover',
     topicId: root.id,
-    title: root.title || '未命名簡報',
-    subtitle: root.note?.trim() || `共 ${Object.keys(sheet.topics).length} 個主題 · ${mainIds.length} 個核心分支`,
+    title: root.title || t('pitch.untitledDeck', undefined, locale),
+    subtitle:
+      root.note?.trim() ||
+      t(
+        'pitch.coverStats',
+        { topics: Object.keys(sheet.topics).length, branches: mainIds.length },
+        locale
+      ),
     breadcrumbs: [],
     branchColorIndex: -1,
     markers: root.markers,
@@ -60,7 +73,7 @@ export function buildPitchSlides(sheet: Sheet): PitchSlide[] {
       const node = sheet.topics[id];
       return {
         id: node.id,
-        title: node.title || '空白主題',
+        title: node.title || blankTopicTitle,
         note: node.note,
         markers: node.markers,
         labels: node.labels,
@@ -70,7 +83,7 @@ export function buildPitchSlides(sheet: Sheet): PitchSlide[] {
         childCount: node.childrenIds.length,
         subItems: node.childrenIds
           .map((cid) => sheet.topics[cid]?.title)
-          .filter((t): t is string => Boolean(t))
+          .filter((item): item is string => Boolean(item))
           .slice(0, 3),
       };
     }),
@@ -82,16 +95,16 @@ export function buildPitchSlides(sheet: Sheet): PitchSlide[] {
       id: `slide-overview-${root.id}`,
       kind: 'overview',
       topicId: root.id,
-      title: '核心議程總覽',
+      title: t('pitch.overviewTitle', undefined, locale),
       subtitle: root.title,
-      breadcrumbs: [root.title || '主題'],
+      breadcrumbs: [root.title || topicFallback],
       branchColorIndex: -1,
       taskRollup: rootRollup,
       items: mainIds.map((id) => {
         const node = sheet.topics[id];
         return {
           id: node.id,
-          title: node.title || '空白主題',
+          title: node.title || blankTopicTitle,
           note: node.note,
           markers: node.markers,
           labels: node.labels,
@@ -101,7 +114,7 @@ export function buildPitchSlides(sheet: Sheet): PitchSlide[] {
           childCount: node.childrenIds.length,
           subItems: node.childrenIds
             .map((cid) => sheet.topics[cid]?.title)
-            .filter((t): t is string => Boolean(t))
+            .filter((item): item is string => Boolean(item))
             .slice(0, 4),
         };
       }),
@@ -125,7 +138,7 @@ export function buildPitchSlides(sheet: Sheet): PitchSlide[] {
         id: `slide-branch-${node.id}`,
         kind: 'branch',
         topicId: node.id,
-        title: node.title || '空白主題',
+        title: node.title || blankTopicTitle,
         breadcrumbs,
         branchColorIndex,
         note: node.note,
@@ -138,7 +151,7 @@ export function buildPitchSlides(sheet: Sheet): PitchSlide[] {
           const child = sheet.topics[cid];
           return {
             id: child.id,
-            title: child.title || '空白主題',
+            title: child.title || blankTopicTitle,
             note: child.note,
             markers: child.markers,
             labels: child.labels,
@@ -148,14 +161,14 @@ export function buildPitchSlides(sheet: Sheet): PitchSlide[] {
             childCount: child.childrenIds.length,
             subItems: child.childrenIds
               .map((gcid) => sheet.topics[gcid]?.title)
-              .filter((t): t is string => Boolean(t))
+              .filter((item): item is string => Boolean(item))
               .slice(0, 4),
           };
         }),
       });
     }
 
-    const nextCrumbs = [...breadcrumbs, node.title || '空白主題'];
+    const nextCrumbs = [...breadcrumbs, node.title || blankTopicTitle];
     for (const cid of validChildren) {
       const child = sheet.topics[cid];
       if (child && child.childrenIds.length > 0) {
@@ -165,7 +178,7 @@ export function buildPitchSlides(sheet: Sheet): PitchSlide[] {
   };
 
   mainIds.forEach((id, idx) => {
-    visitBranch(id, [root.title || '主題'], idx, 1);
+    visitBranch(id, [root.title || topicFallback], idx, 1);
   });
 
   return slides;

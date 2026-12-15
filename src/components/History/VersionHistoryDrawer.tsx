@@ -19,13 +19,14 @@ import {
 } from 'lucide-react';
 import type { MindMapTheme } from '../../core/themes';
 import {
-  SNAPSHOT_TRIGGER_META,
   computeWorkbookDiff,
-  formatRelativeTimeZh,
+  formatRelativeTime,
   formatSnapshotClock,
+  getSnapshotTriggerMeta,
   type WorkbookSnapshotMeta,
   type WorkbookSnapshotRecord,
 } from '../../core/versionHistory';
+import { useI18n } from '../../i18n';
 import {
   deleteWorkbookSnapshot,
   listWorkbookSnapshots,
@@ -54,6 +55,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
   theme,
   onClose,
 }) => {
+  const { t, locale, formatTime } = useI18n();
   const workbook = useWorkbookStore((s) => s.workbook);
   const historySeq = useWorkbookStore((s) => s.historySeq);
   const createSafetySnapshot = useWorkbookStore((s) => s.createSafetySnapshot);
@@ -149,7 +151,9 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
     try {
       const label =
         milestoneLabel.trim() ||
-        `手動里程碑 ${new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`;
+        t('history.action.defaultMilestoneLabel', {
+          time: formatTime(Date.now(), { hour: '2-digit', minute: '2-digit' }),
+        });
       const meta = await createSafetySnapshot('manual', label, { pinned: true });
       if (meta) {
         setMilestoneLabel('');
@@ -168,7 +172,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
       if (selectedRecord?.meta.id === snap.id) {
         setSelectedRecord({ ...selectedRecord, meta: res.meta });
       }
-      showToast(res.meta.pinned ? '已釘選為永久保留里程碑' : '已取消釘選');
+      showToast(res.meta.pinned ? t('history.toast.pinned') : t('history.toast.unpinned'));
     }
   };
 
@@ -178,7 +182,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
     if (selectedId === snap.id) {
       setSelectedId(res.snapshots[0]?.id ?? null);
     }
-    showToast(`已刪除快照「${snap.label}」`);
+    showToast(t('history.toast.deleted', { label: snap.label }));
   };
 
   const handleRestore = async () => {
@@ -241,6 +245,8 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
       s.trigger === 'pre-restore'
   ).length;
 
+  const listSep = t('history.listSeparator');
+
   return (
     <aside
       data-history-drawer="open"
@@ -251,7 +257,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
         <div className="min-w-0 flex items-center gap-2">
           <History className="h-4.5 w-4.5 shrink-0 text-indigo-500" />
           <div className="min-w-0">
-            <div className="text-sm font-bold leading-tight">版本歷史與自動備份</div>
+            <div className="text-sm font-bold leading-tight">{t('history.drawer.title')}</div>
             <div className="truncate text-[11px] opacity-65">{workbook.name}</div>
           </div>
         </div>
@@ -259,7 +265,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
           <button
             type="button"
             onClick={() => void refreshList()}
-            title="重新整理版本清單"
+            title={t('history.drawer.refreshTitle')}
             className="rounded-lg p-1.5 opacity-70 transition hover:bg-slate-500/15 hover:opacity-100"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? 'animate-spin' : ''}`} />
@@ -267,7 +273,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            title="關閉版本歷史"
+            title={t('history.drawer.closeTitle')}
             className="rounded-lg p-1.5 opacity-70 transition hover:bg-slate-500/15 hover:opacity-100"
           >
             <X className="h-4 w-4" />
@@ -281,14 +287,16 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
           <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
             <span className="flex items-center gap-1.5">
               <HardDrive className="h-3.5 w-3.5 text-emerald-500" />
-              <span>{diskBacked ? '本機磁碟版本庫運作中' : '瀏覽器版本快取'}</span>
+              <span>
+                {diskBacked ? t('history.drawer.diskBacked') : t('history.drawer.browserCache')}
+              </span>
             </span>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                 isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-100 text-emerald-800'
               }`}
             >
-              共 {snapshots.length} 筆快照
+              {t('history.drawer.snapshotCount', { count: snapshots.length })}
             </span>
           </div>
           <div className="mt-1 truncate font-mono text-[10px] opacity-65">
@@ -296,7 +304,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
           </div>
           <div className="mt-1 flex items-center gap-1 text-[10px] opacity-65">
             <ShieldCheck className="h-3 w-3 shrink-0 text-indigo-500" />
-            <span>AI / MCP 寫入前、批次刪除前自動備份；手動里程碑永久保留。</span>
+            <span>{t('history.drawer.safetyNote')}</span>
           </div>
         </div>
 
@@ -306,7 +314,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
             type="text"
             value={milestoneLabel}
             onChange={(e) => setMilestoneLabel(e.target.value)}
-            placeholder="輸入里程碑名稱（如：大綱定稿、簡報前）…"
+            placeholder={t('history.action.milestonePlaceholder')}
             className={`min-w-0 flex-1 rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 ${inputCls}`}
           />
           <button
@@ -320,7 +328,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
             ) : (
               <Plus className="h-3.5 w-3.5" />
             )}
-            <span>建立里程碑</span>
+            <span>{t('history.action.createMilestone')}</span>
           </button>
         </form>
 
@@ -328,10 +336,10 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
         <div className="flex flex-wrap gap-1">
           {(
             [
-              { id: 'all', label: `全部 (${snapshots.length})` },
-              { id: 'pinned', label: `⭐ 里程碑 (${pinnedCount})` },
-              { id: 'agent', label: `🤖 Agent/MCP (${agentCount})` },
-              { id: 'auto', label: `🛡️ 安全/自動 (${autoCount})` },
+              { id: 'all', label: t('history.filter.all', { count: snapshots.length }) },
+              { id: 'pinned', label: t('history.filter.pinned', { count: pinnedCount }) },
+              { id: 'agent', label: t('history.filter.agent', { count: agentCount }) },
+              { id: 'auto', label: t('history.filter.auto', { count: autoCount }) },
             ] as const
           ).map((f) => (
             <button
@@ -357,14 +365,12 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
         {filteredSnapshots.length === 0 ? (
           <div className={`rounded-xl border border-dashed p-6 text-center ${cardCls}`}>
             <Clock className="mx-auto mb-2 h-6 w-6 opacity-40" />
-            <div className="font-semibold opacity-80">尚無符合條件的版本快照</div>
-            <p className="mt-1 text-[11px] opacity-60">
-              可在上方建立「手動里程碑」；之後每當 AI Agent／MCP 寫入、批次刪除分支或定時 5 分鐘有變動時，系統都會自動為您保存還原點。
-            </p>
+            <div className="font-semibold opacity-80">{t('history.empty.title')}</div>
+            <p className="mt-1 text-[11px] opacity-60">{t('history.empty.desc')}</p>
           </div>
         ) : (
           filteredSnapshots.map((snap) => {
-            const metaInfo = SNAPSHOT_TRIGGER_META[snap.trigger] ?? SNAPSHOT_TRIGGER_META['auto-interval'];
+            const metaInfo = getSnapshotTriggerMeta(snap.trigger, locale);
             const isSelected = snap.id === selectedId;
             return (
               <div
@@ -402,16 +408,18 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                             isDark ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-100 text-amber-800'
                           }`}
                         >
-                          永久保留
+                          {t('history.item.pinnedBadge')}
                         </span>
                       )}
                     </div>
                     <div className="mt-1 truncate text-xs font-bold">{snap.label}</div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] opacity-65">
-                      <span>{formatRelativeTimeZh(snap.createdAt)}</span>
+                      <span>{formatRelativeTime(snap.createdAt, undefined, locale)}</span>
                       <span className="font-mono">{formatSnapshotClock(snap.createdAt)}</span>
-                      <span>· {snap.topicCount} 節點</span>
-                      {snap.sheetCount > 1 && <span>· {snap.sheetCount} 畫布</span>}
+                      <span>{t('history.item.topicCount', { count: snap.topicCount })}</span>
+                      {snap.sheetCount > 1 && (
+                        <span>{t('history.item.sheetCount', { count: snap.sheetCount })}</span>
+                      )}
                       <span>· {formatBytes(snap.sizeBytes)}</span>
                     </div>
                   </div>
@@ -423,7 +431,9 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                         e.stopPropagation();
                         void handleTogglePin(snap);
                       }}
-                      title={snap.pinned ? '取消釘選' : '釘選為永久保留（不被 30 筆自動清理）'}
+                      title={
+                        snap.pinned ? t('history.item.unpinTitle') : t('history.item.pinTitle')
+                      }
                       className={`rounded-md p-1 transition ${
                         snap.pinned
                           ? 'text-amber-500 hover:bg-amber-500/15'
@@ -438,7 +448,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                         e.stopPropagation();
                         void handleDelete(snap);
                       }}
-                      title="刪除此快照"
+                      title={t('history.item.deleteTitle')}
                       className="rounded-md p-1 text-rose-500 opacity-60 transition hover:bg-rose-500/15 hover:opacity-100"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -457,15 +467,20 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
           {loadingDetail ? (
             <div className="flex items-center justify-center gap-2 py-4 opacity-70">
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>計算與目前畫布的差異中…</span>
+              <span>{t('history.diff.computing')}</span>
             </div>
           ) : selectedRecord && diff ? (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="truncate font-bold">差異比對：{selectedRecord.meta.label}</div>
+                  <div className="truncate font-bold">
+                    {t('history.diff.heading', { label: selectedRecord.meta.label })}
+                  </div>
                   <div className="text-[10px] opacity-65">
-                    此快照 {diff.snapshotTopicCount} 節點 → 目前畫布 {diff.currentTopicCount} 節點
+                    {t('history.diff.topicComparison', {
+                      snapCount: diff.snapshotTopicCount,
+                      currCount: diff.currentTopicCount,
+                    })}
                     {diff.topicDelta !== 0 && (
                       <span
                         className={`ml-1 font-bold ${
@@ -488,7 +503,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                   }`}
                 >
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  <span>此快照與目前畫布內容完全一致</span>
+                  <span>{t('history.diff.identical')}</span>
                 </div>
               ) : (
                 <div className="max-h-36 space-y-1.5 overflow-y-auto pr-0.5 text-[11px]">
@@ -503,11 +518,12 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                       <div
                         className={`font-bold ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}
                       >
-                        ＋ 還原後將救回的節點（{diff.removedTitles.length}）
+                        {t('history.diff.restoredHeading', { count: diff.removedTitles.length })}
                       </div>
                       <div className="mt-0.5 opacity-85">
-                        {diff.removedTitles.slice(0, 6).join('、')}
-                        {diff.removedTitles.length > 6 && ` …等 ${diff.removedTitles.length} 項`}
+                        {diff.removedTitles.slice(0, 6).join(listSep)}
+                        {diff.removedTitles.length > 6 &&
+                          t('history.diff.moreItems', { count: diff.removedTitles.length })}
                       </div>
                     </div>
                   )}
@@ -521,11 +537,12 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                       }`}
                     >
                       <div className={`font-bold ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
-                        － 還原後將退回的後續新增（{diff.addedTitles.length}）
+                        {t('history.diff.revertedHeading', { count: diff.addedTitles.length })}
                       </div>
                       <div className="mt-0.5 opacity-85">
-                        {diff.addedTitles.slice(0, 6).join('、')}
-                        {diff.addedTitles.length > 6 && ` …等 ${diff.addedTitles.length} 項`}
+                        {diff.addedTitles.slice(0, 6).join(listSep)}
+                        {diff.addedTitles.length > 6 &&
+                          t('history.diff.moreItems', { count: diff.addedTitles.length })}
                       </div>
                     </div>
                   )}
@@ -539,12 +556,15 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                       }`}
                     >
                       <div className={`font-bold ${isDark ? 'text-sky-300' : 'text-sky-800'}`}>
-                        ✎ 標題變更（{diff.modifiedTitles.length}）
+                        {t('history.diff.modifiedHeading', { count: diff.modifiedTitles.length })}
                       </div>
                       <div className="mt-0.5 space-y-0.5 opacity-85">
                         {diff.modifiedTitles.slice(0, 3).map((m, idx) => (
                           <div key={idx} className="truncate">
-                            「{m.before}」→「{m.after}」
+                            {t('history.diff.modifiedItem', {
+                              before: m.before,
+                              after: m.after,
+                            })}
                           </div>
                         ))}
                       </div>
@@ -555,7 +575,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                     diff.addedTitles.length === 0 &&
                     diff.modifiedTitles.length === 0 && (
                       <div className="rounded-lg border border-slate-400/30 px-2.5 py-1.5 opacity-75">
-                        節點文字相同，差異在於樣式、收合狀態、標註、連結或設定。
+                        {t('history.diff.nonTextDiff')}
                       </div>
                     )}
                 </div>
@@ -581,8 +601,8 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                   )}
                   <span>
                     {confirmRestoreId === selectedRecord.meta.id
-                      ? '再次點擊確認還原（現狀先備份）'
-                      : '還原至此版本'}
+                      ? t('history.action.confirmRestore')
+                      : t('history.action.restore')}
                   </span>
                 </button>
 
@@ -590,7 +610,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                   type="button"
                   data-save-snapshot-copy
                   onClick={() => void handleSaveAsNew()}
-                  title="不覆蓋目前檔案，將此歷史快照另存為一份新檔案以便對照"
+                  title={t('history.action.saveAsNewTitle')}
                   className={`flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                     isDark
                       ? 'border-slate-700 bg-slate-800 hover:bg-slate-700'
@@ -598,12 +618,14 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                   }`}
                 >
                   <CopyPlus className="h-3.5 w-3.5" />
-                  <span>另存新檔</span>
+                  <span>{t('history.action.saveAsNew')}</span>
                 </button>
               </div>
             </div>
           ) : (
-            <div className="py-2 text-center text-[11px] opacity-60">無法載入此快照內容</div>
+            <div className="py-2 text-center text-[11px] opacity-60">
+              {t('history.diff.loadFailed')}
+            </div>
           )}
         </div>
       )}

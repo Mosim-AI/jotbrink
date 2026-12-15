@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import type { TopicImageAttachment } from './types';
 
 export interface ConstrainedImageDimensions {
@@ -78,7 +79,7 @@ function readBlobAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(new Error('讀取圖片檔案失敗'));
+    reader.onerror = () => reject(new Error(t('image.readFailed')));
     reader.readAsDataURL(blob);
   });
 }
@@ -87,7 +88,7 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('無法解碼圖片內容'));
+    img.onerror = () => reject(new Error(t('image.decodeFailed')));
     img.src = src;
   });
 }
@@ -110,7 +111,9 @@ export async function compressImageFileToAttachment(
   const defaultMaxCardWidth = options.defaultMaxCardWidth ?? 240;
   const rawName =
     options.name ||
-    (file instanceof File && file.name ? file.name : `截圖_${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.png`);
+    (file instanceof File && file.name
+      ? file.name
+      : `${t('image.screenshotPrefix')}${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.png`);
 
   const rawDataUrl = await readBlobAsDataUrl(file);
   const mime = file.type || 'image/png';
