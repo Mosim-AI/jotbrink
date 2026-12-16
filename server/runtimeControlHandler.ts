@@ -15,6 +15,7 @@ export interface RuntimeServerMeta {
   startedAt: number;
   projectRoot: string;
   logPath: string;
+  plugins?: string[];
 }
 
 export interface RuntimeControlOptions {

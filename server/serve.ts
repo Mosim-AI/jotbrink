@@ -8,6 +8,14 @@ import { migrateLegacyDataDirIfNeeded, resolveLogFilePath } from './dataPaths.ts
 import { handleHistoryHttp } from './historyHandler.ts';
 import { handleLinkPreviewHttp } from './linkPreviewHandler.ts';
 import { handleMcpBridgeHttp } from './mcpBridgeHandler.ts';
+import {
+  attachServerPlugins,
+  dispatchPluginHttp,
+  normalizeServerPlugins,
+  runPluginShutdownHooks,
+  type ServerPlugin,
+  type ServerPluginContext,
+} from './pluginHooks.ts';
 import { attachRealtimeCollabServer, handleCollabNetworkHttp } from './realtimeCollabHub.ts';
 import {
   createRuntimeControlHandler,
@@ -30,12 +38,9 @@ function readCliArg(flag: string): string | undefined {
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const projectRoot = path.resolve(__dirname, '..');
-const distDir = path.resolve(projectRoot, 'dist');
-const port = Number(readCliArg('--port') ?? process.env.PORT ?? 4173);
-const host = readCliArg('--host') ?? process.env.HOST ?? '127.0.0.1';
-const cliLogFile = resolveLogFilePath(readCliArg('--log-file'));
-function readAppVersion(rootDir: string): string {
+const defaultProjectRoot = path.resolve(__dirname, '..');
+
+export function readAppVersion(rootDir: string = defaultProjectRoot): string {
   try {
     const raw = fsSync.readFileSync(path.resolve(rootDir, 'package.json'), 'utf8');
     const parsed = JSON.parse(raw) as { version?: unknown };
@@ -45,11 +50,8 @@ function readAppVersion(rootDir: string): string {
   } catch {
     // Fallback to latest known release version
   }
-  return '1.2.1';
+  return '1.2.2';
 }
-
-const startedAt = Date.now();
-const appVersion = readAppVersion(projectRoot);
 
 function attachFileLogger(logFilePath: string): void {
   try {
@@ -59,7 +61,9 @@ function attachFileLogger(logFilePath: string): void {
     }
     const writeLine = (level: 'INFO' | 'ERROR', args: unknown[]) => {
       const text = args
-        .map((a) => (a instanceof Error ? a.stack || a.message : typeof a === 'string' ? a : JSON.stringify(a)))
+        .map((a) =>
+          a instanceof Error ? a.stack || a.message : typeof a === 'string' ? a : JSON.stringify(a)
+        )
         .join(' ');
       try {
         fsSync.appendFileSync(logFilePath, `[${new Date().toISOString()}] [${level}] ${text}\n`, 'utf8');
@@ -88,10 +92,6 @@ function attachFileLogger(logFilePath: string): void {
   }
 }
 
-if (cliLogFile) {
-  attachFileLogger(cliLogFile);
-}
-
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -107,120 +107,258 @@ const MIME_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-const runtimeMeta: RuntimeServerMeta = {
-  app: 'jotbrink',
-  version: appVersion,
-  mode: 'standalone',
-  pid: process.pid,
-  host,
-  port,
-  lanMode: host === '0.0.0.0' || host === '::',
-  url: `http://127.0.0.1:${port}`,
-  startedAt,
-  projectRoot,
-  logPath: cliLogFile || getDefaultLogFilePath(),
-};
-
-let shutdownPromise: Promise<void> | null = null;
-
-async function performGracefulShutdown(reason: string): Promise<void> {
-  if (shutdownPromise) return shutdownPromise;
-  shutdownPromise = (async () => {
-    console.log(`[Jotbrink] Shutting down (${reason})...`);
-    await removeRuntimePidFileIfOwned(process.pid);
-
-    await new Promise<void>((resolve) => {
-      const forceTimer = setTimeout(resolve, 600);
-      forceTimer.unref?.();
-      try {
-        server.closeAllConnections?.();
-        server.close(() => {
-          clearTimeout(forceTimer);
-          resolve();
-        });
-      } catch {
-        clearTimeout(forceTimer);
-        resolve();
-      }
-    });
-
-    process.exit(0);
-  })();
-  return shutdownPromise;
+export interface JotbrinkServerOptions {
+  host?: string;
+  port?: number;
+  projectRoot?: string;
+  distDir?: string;
+  logFile?: string;
+  appVersion?: string;
+  plugins?: readonly ServerPlugin[];
+  skipPidFile?: boolean;
+  skipLegacyMigration?: boolean;
+  registerProcessSignals?: boolean;
+  exitProcessOnShutdown?: boolean;
 }
 
-const handleRuntimeControlHttp = createRuntimeControlHandler({
-  getMeta: () => runtimeMeta,
-  onShutdown: () => performGracefulShutdown('api'),
-});
+export interface JotbrinkServerInstance {
+  server: http.Server;
+  runtimeMeta: RuntimeServerMeta;
+  plugins: readonly ServerPlugin[];
+  start: () => Promise<{ host: string; port: number; url: string }>;
+  close: (reason?: string) => Promise<void>;
+}
 
-const server = http.createServer(async (req, res) => {
-  try {
-    if (await handleRuntimeControlHttp(req, res)) return;
-    if (await handleLinkPreviewHttp(req, res)) return;
-    if (await handleSettingsHttp(req, res)) return;
-    if (await handleWorkbooksHttp(req, res)) return;
-    if (await handleHistoryHttp(req, res)) return;
-    if (await handleAgentBridgeHttp(req, res)) return;
-    if (await handleMcpBridgeHttp(req, res)) return;
-    if (await handleCollabNetworkHttp(req, res)) return;
+export function createJotbrinkServer(options: JotbrinkServerOptions = {}): JotbrinkServerInstance {
+  const projectRoot = path.resolve(options.projectRoot ?? defaultProjectRoot);
+  const distDir = path.resolve(options.distDir ?? path.join(projectRoot, 'dist'));
+  const host = options.host ?? '127.0.0.1';
+  const requestedPort = options.port ?? 4173;
+  const startedAt = Date.now();
+  const appVersion = options.appVersion ?? readAppVersion(projectRoot);
+  const plugins = normalizeServerPlugins(options.plugins);
 
-    const reqPath = new URL(req.url ?? '/', 'http://localhost').pathname;
-    const mappedPath =
-      reqPath === '/favicon.ico'
-        ? 'icons/jotbrink.ico'
-        : reqPath === '/'
-          ? 'index.html'
-          : reqPath.replace(/^\/+/, '');
-    const candidate = path.resolve(distDir, mappedPath);
-
-    if (!candidate.startsWith(distDir)) {
-      res.statusCode = 403;
-      res.end('Forbidden');
-      return;
-    }
-
-    let filePath = candidate;
-    try {
-      const stat = await fs.stat(filePath);
-      if (stat.isDirectory()) {
-        filePath = path.join(filePath, 'index.html');
-      }
-    } catch {
-      filePath = path.join(distDir, 'index.html');
-    }
-
-    const content = await fs.readFile(filePath);
-    const ext = path.extname(filePath).toLowerCase();
-    res.statusCode = 200;
-    res.setHeader('Content-Type', MIME_TYPES[ext] ?? 'application/octet-stream');
-    if (reqPath === '/sw.js') {
-      res.setHeader('Service-Worker-Allowed', '/');
-      res.setHeader('Cache-Control', 'no-cache');
-    }
-    res.end(content);
-  } catch (err) {
-    res.statusCode = 500;
-    res.end(err instanceof Error ? err.message : 'Internal Server Error');
+  if (options.logFile) {
+    attachFileLogger(options.logFile);
   }
-});
 
-attachRealtimeCollabServer(server);
+  const runtimeMeta: RuntimeServerMeta = {
+    app: 'jotbrink',
+    version: appVersion,
+    mode: 'standalone',
+    pid: process.pid,
+    host,
+    port: requestedPort,
+    lanMode: host === '0.0.0.0' || host === '::',
+    url: `http://127.0.0.1:${requestedPort}`,
+    startedAt,
+    projectRoot,
+    logPath: options.logFile || getDefaultLogFilePath(),
+    ...(plugins.length > 0 ? { plugins: plugins.map((p) => p.id) } : {}),
+  };
 
-process.on('SIGINT', () => {
-  void performGracefulShutdown('SIGINT');
-});
-process.on('SIGTERM', () => {
-  void performGracefulShutdown('SIGTERM');
-});
+  const pluginCtx: ServerPluginContext = {
+    mode: 'standalone',
+    projectRoot,
+    distDir,
+    getHost: () => runtimeMeta.host,
+    getPort: () => runtimeMeta.port,
+    getRuntimeMeta: () => runtimeMeta,
+  };
 
-void migrateLegacyDataDirIfNeeded().catch((err) => {
-  console.error('[Jotbrink] Legacy data migration check failed:', err);
-});
+  let shutdownPromise: Promise<void> | null = null;
+  let sigintHandler: (() => void) | null = null;
+  let sigtermHandler: (() => void) | null = null;
 
-server.listen(port, host, () => {
-  void writeRuntimePidFile(runtimeMeta).catch((err) => {
-    console.error('[Jotbrink] Failed to write PID metadata:', err);
+  const close = async (reason = 'api'): Promise<void> => {
+    if (shutdownPromise) return shutdownPromise;
+    shutdownPromise = (async () => {
+      console.log(`[Jotbrink] Shutting down (${reason})...`);
+      if (sigintHandler) process.off('SIGINT', sigintHandler);
+      if (sigtermHandler) process.off('SIGTERM', sigtermHandler);
+
+      await runPluginShutdownHooks(plugins, reason, pluginCtx);
+
+      if (!options.skipPidFile) {
+        await removeRuntimePidFileIfOwned(process.pid);
+      }
+
+      if (server.listening) {
+        await new Promise<void>((resolve) => {
+          const forceTimer = setTimeout(resolve, 600);
+          forceTimer.unref?.();
+          try {
+            server.closeAllConnections?.();
+            server.close(() => {
+              clearTimeout(forceTimer);
+              resolve();
+            });
+          } catch {
+            clearTimeout(forceTimer);
+            resolve();
+          }
+        });
+      }
+
+      if (options.exitProcessOnShutdown) {
+        process.exit(0);
+      }
+    })();
+    return shutdownPromise;
+  };
+
+  const handleRuntimeControlHttp = createRuntimeControlHandler({
+    getMeta: () => runtimeMeta,
+    onShutdown: () => close('api'),
   });
-  console.log(`Jotbrink local server running at http://${host}:${port} (pid=${process.pid})`);
-});
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      if (await dispatchPluginHttp(plugins, 'pre-core', req, res, pluginCtx)) return;
+      if (await handleRuntimeControlHttp(req, res)) return;
+      if (await handleLinkPreviewHttp(req, res)) return;
+      if (await handleSettingsHttp(req, res)) return;
+      if (await handleWorkbooksHttp(req, res)) return;
+      if (await handleHistoryHttp(req, res)) return;
+      if (await handleAgentBridgeHttp(req, res)) return;
+      if (await handleMcpBridgeHttp(req, res)) return;
+      if (await handleCollabNetworkHttp(req, res)) return;
+      if (await dispatchPluginHttp(plugins, 'post-core', req, res, pluginCtx)) return;
+
+      const reqPath = new URL(req.url ?? '/', 'http://localhost').pathname;
+      const mappedPath =
+        reqPath === '/favicon.ico'
+          ? 'icons/jotbrink.ico'
+          : reqPath === '/'
+            ? 'index.html'
+            : reqPath.replace(/^\/+/, '');
+      const candidate = path.resolve(distDir, mappedPath);
+
+      if (!candidate.startsWith(distDir)) {
+        res.statusCode = 403;
+        res.end('Forbidden');
+        return;
+      }
+
+      let filePath = candidate;
+      try {
+        const stat = await fs.stat(filePath);
+        if (stat.isDirectory()) {
+          filePath = path.join(filePath, 'index.html');
+        }
+      } catch {
+        filePath = path.join(distDir, 'index.html');
+      }
+
+      const content = await fs.readFile(filePath);
+      const ext = path.extname(filePath).toLowerCase();
+      res.statusCode = 200;
+      res.setHeader('Content-Type', MIME_TYPES[ext] ?? 'application/octet-stream');
+      if (reqPath === '/sw.js') {
+        res.setHeader('Service-Worker-Allowed', '/');
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+      res.end(content);
+    } catch (err) {
+      if (!res.writableEnded) {
+        res.statusCode = 500;
+        res.end(err instanceof Error ? err.message : 'Internal Server Error');
+      }
+    }
+  });
+
+  attachRealtimeCollabServer(server);
+  attachServerPlugins(server, plugins, pluginCtx);
+
+  const start = async (): Promise<{ host: string; port: number; url: string }> => {
+    if (options.registerProcessSignals) {
+      sigintHandler = () => {
+        void close('SIGINT');
+      };
+      sigtermHandler = () => {
+        void close('SIGTERM');
+      };
+      process.on('SIGINT', sigintHandler);
+      process.on('SIGTERM', sigtermHandler);
+    }
+
+    if (!options.skipLegacyMigration) {
+      void migrateLegacyDataDirIfNeeded().catch((err) => {
+        console.error('[Jotbrink] Legacy data migration check failed:', err);
+      });
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const onError = (err: Error) => {
+        server.off('listening', onListening);
+        reject(err);
+      };
+      const onListening = () => {
+        server.off('error', onError);
+        const addr = server.address();
+        if (addr && typeof addr === 'object') {
+          runtimeMeta.port = addr.port;
+          runtimeMeta.url = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(requestedPort, host);
+    });
+
+    if (!options.skipPidFile) {
+      void writeRuntimePidFile(runtimeMeta).catch((err) => {
+        console.error('[Jotbrink] Failed to write PID metadata:', err);
+      });
+    }
+
+    console.log(
+      `Jotbrink local server running at http://${runtimeMeta.host}:${runtimeMeta.port} (pid=${process.pid})`
+    );
+
+    return {
+      host: runtimeMeta.host,
+      port: runtimeMeta.port,
+      url: runtimeMeta.url,
+    };
+  };
+
+  return {
+    server,
+    runtimeMeta,
+    plugins,
+    start,
+    close,
+  };
+}
+
+function isDirectExecution(): boolean {
+  const entryArg = process.argv[1];
+  if (!entryArg) return false;
+  const selfPath = path.resolve(fileURLToPath(import.meta.url));
+  const invokedPath = path.resolve(entryArg);
+  if (process.platform === 'win32') {
+    return selfPath.toLowerCase() === invokedPath.toLowerCase();
+  }
+  return selfPath === invokedPath;
+}
+
+if (isDirectExecution()) {
+  const port = Number(readCliArg('--port') ?? process.env.PORT ?? 4173);
+  const host = readCliArg('--host') ?? process.env.HOST ?? '127.0.0.1';
+  const cliLogFile = resolveLogFilePath(readCliArg('--log-file'));
+
+  const instance = createJotbrinkServer({
+    host,
+    port,
+    logFile: cliLogFile,
+    registerProcessSignals: true,
+    exitProcessOnShutdown: true,
+  });
+
+  void instance.start().catch((err) => {
+    console.error('[Jotbrink] Failed to start server:', err);
+    process.exit(1);
+  });
+}

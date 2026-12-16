@@ -35,6 +35,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {
+  resolveLocalizedExtensionText,
+  useCommandExtensions,
+  type ExtensionUiContext,
+} from '../../core/extensions';
 import { getShortcutDisplayForAction } from '../../core/shortcuts';
 import { getThemeDisplayName, type MindMapTheme } from '../../core/themes';
 import { getActiveSheet } from '../../core/treeOps';
@@ -92,6 +97,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const showToast = useWorkbookStore((s) => s.showToast);
   const workbook = useWorkbookStore((s) => s.workbook);
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
+  const selectedTopicIds = useWorkbookStore((s) => s.selectedTopicIds);
+  const commandExtensions = useCommandExtensions();
   const focusedTopicId = useWorkbookStore((s) => s.focusedTopicId);
 
   const setStructure = useWorkbookStore((s) => s.setStructure);
@@ -615,6 +622,31 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       }),
     ];
 
+    if (commandExtensions.length > 0) {
+      const extCtx: ExtensionUiContext = {
+        workbook,
+        sheet,
+        theme,
+        locale,
+        selectedTopicId,
+        selectedTopicIds,
+      };
+      for (const ext of commandExtensions) {
+        if (ext.when && !ext.when(extCtx)) continue;
+        items.push({
+          id: `ext-${ext.id}`,
+          group: resolveLocalizedExtensionText(ext.group, locale, t('palette.group.linksAndTools')),
+          label: resolveLocalizedExtensionText(ext.label, locale, ext.id),
+          keywords: resolveLocalizedExtensionText(ext.keywords, locale, ext.id),
+          shortcut: ext.shortcut,
+          icon: ext.icon ?? <Sparkles className="h-4 w-4 text-indigo-500" />,
+          run: () => {
+            void ext.run(extCtx);
+          },
+        });
+      }
+    }
+
     return items;
   }, [
     t,
@@ -623,6 +655,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     setLocalePreference,
     formatTime,
     showToast,
+    workbook,
+    sheet,
+    theme,
+    selectedTopicId,
+    selectedTopicIds,
+    commandExtensions,
     activeId,
     customKeybindings,
     sheet.topics,

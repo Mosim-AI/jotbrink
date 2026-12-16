@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.2.2] — 2026-12-16
+
+Non-invasive frontend **Extension Registry** and backend **Server Plugin Hooks** architecture, allowing downstream extensions and integrations to compose cleanly on top of the open-source Jotbrink core with zero runtime overhead when unused.
+
+### Added
+- **Frontend Extension Registry (`src/core/extensions/`)**: Zero-dependency reactive registry built on React 19 `useSyncExternalStore` with referentially stable cached snapshots, deterministic ordering, and single-call bundle registration/disposal (`registerJotbrinkExtension`).
+- **7 Zero-Overhead UI Extension Slots**: Wired non-invasive extension slots into `App` (side panels & root overlays), `TopToolbar` (custom toolbar actions), `TopicNodeView` (custom node card renderers), `InspectorPanel` (topic & sheet tab sections), `ExportModal` (custom export formats), and `CommandPalette` (custom commands) — each renders `null` with zero extra DOM nodes when no extensions are registered.
+- **Namespaced Workbook/Sheet/Topic Extension Metadata**: Added optional JSON-serializable `extensions?: Record<string, unknown>` fields to `TopicNode`, `Sheet`, and `Workbook` in `src/core/types.ts` with full round-trip preservation in `src/io/jsonCodec.ts`.
+- **Backend Server Plugin Hooks (`server/pluginHooks.ts`, `server/serve.ts`, `server/vitePlugin.ts`)**: Refactored `server/serve.ts` to export programmatic `createJotbrinkServer(options)` (preserving standalone CLI execution) and extracted reusable `createJotbrinkLocalApiPlugin(options)` for Vite dev/preview servers, supporting `pre-core` / `post-core` HTTP handlers, custom WebSocket upgrade channels alongside `/ws/collab`, and `onServerReady` / `onShutdown` lifecycle hooks.
+- **Extension Integration Tests (`src/__tests__/extensions.test.ts`)**: Added 7 unit and live HTTP + dual-WebSocket integration tests verifying snapshot stability, overwrite-safe disposal, localized labels, JSON round-trip, and concurrent plugin/core server routes.
+
+---
+
 ## [1.2.1] — 2026-12-15
 
 Full multi-locale UI internationalization (**English + 繁體中文 + 简体中文**) and an extensible **Jotbrink Language Pack v1** pure-JSON system across the entire application, starter templates, onboarding workbook, and 15-tool MCP v1.0 server.

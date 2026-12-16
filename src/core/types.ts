@@ -375,6 +375,8 @@ export interface TopicNode {
   note?: string;
   image?: TopicImageAttachment;
   callout?: TopicCallout;
+  /** Generic namespaced metadata bag for registered extensions (JSON-serializable). */
+  extensions?: Record<string, unknown>;
 }
 
 export interface FloatingTopicRef {
@@ -402,6 +404,8 @@ export interface Sheet {
   themeId: string;
   /** 手繪草圖筆觸風格（有機微抖連線與手繪外框） */
   handDrawn?: boolean;
+  /** Generic namespaced metadata bag for registered extensions (JSON-serializable). */
+  extensions?: Record<string, unknown>;
 }
 
 export interface Workbook {
@@ -415,6 +419,8 @@ export interface Workbook {
   linkSettings: WorkbookLinkSettings;
   activeSheetId: string;
   sheets: Sheet[];
+  /** Generic namespaced metadata bag for registered extensions (JSON-serializable). */
+  extensions?: Record<string, unknown>;
 }
 
 export interface NodeSize {

@@ -15,6 +15,7 @@ import {
   Unlink,
   Video,
 } from 'lucide-react';
+import { useNodeCardRenderers } from '../../core/extensions';
 import { extractImagesFromDataTransfer } from '../../core/imageUtils';
 import {
   extractUrlsFromPaste,
@@ -139,6 +140,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
     onLongPressTopic,
   }) => {
     const { t, locale } = useI18n();
+    const nodeCardRenderers = useNodeCardRenderers();
     const containerRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const isComposingRef = useRef(false);
@@ -1208,6 +1210,22 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
           ) : (
             renderPlainTopicContent()
           )}
+          {nodeCardRenderers.length > 0 &&
+            (() => {
+              const cardCtx = {
+                topic,
+                layout,
+                theme,
+                isSelected,
+                isEditing,
+                locale,
+              };
+              const matched = nodeCardRenderers.filter((ext) => ext.match(cardCtx));
+              if (matched.length === 0) return null;
+              return matched.map((ext) => (
+                <React.Fragment key={ext.id}>{ext.render(cardCtx)}</React.Fragment>
+              ));
+            })()}
         </div>
 
         {/* Drop Indicator: After */}

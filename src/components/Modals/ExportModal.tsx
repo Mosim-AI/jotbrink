@@ -11,6 +11,11 @@ import {
   Printer,
   X,
 } from 'lucide-react';
+import {
+  resolveLocalizedExtensionText,
+  useExportFormatExtensions,
+  type ExportFormatExtension,
+} from '../../core/extensions';
 import { computeSheetLayout } from '../../core/layout/mindMapLayout';
 import type { MindMapTheme } from '../../core/themes';
 import { getActiveSheet } from '../../core/treeOps';
@@ -34,7 +39,8 @@ interface ExportModalProps {
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout, onClose }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const exportFormatExtensions = useExportFormatExtensions();
   const workbook = useWorkbookStore((s) => s.workbook);
   const showToast = useWorkbookStore((s) => s.showToast);
   const globalSettings = useSettingsStore((s) => s.settings);
@@ -309,6 +315,56 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
               <div className="text-[11px] opacity-65">{t('exportModal.json.desc')}</div>
             </div>
           </button>
+
+          {exportFormatExtensions.map((ext: ExportFormatExtension) => {
+            const label = resolveLocalizedExtensionText(ext.label, locale, ext.id);
+            const description = resolveLocalizedExtensionText(ext.description, locale);
+            const badge = resolveLocalizedExtensionText(ext.badge, locale);
+            return (
+              <button
+                key={ext.id}
+                type="button"
+                disabled={busy}
+                data-export-extension={ext.id}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await ext.export({
+                      workbook,
+                      sheet,
+                      theme,
+                      locale,
+                      getLayout: resolveLayout,
+                      closeModal: onClose,
+                      showToast,
+                    });
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : String(err));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className={`flex w-full items-center gap-3 rounded-xl border px-4 py-2.5 text-left transition disabled:opacity-50 ${
+                  isDark
+                    ? 'border-slate-700 bg-slate-800/80 hover:bg-slate-800'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                }`}
+              >
+                {ext.icon ?? <Download className="h-5 w-5 text-indigo-500" />}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-sm font-semibold">
+                    <span>{label}</span>
+                    {badge && (
+                      <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-500">
+                        {badge}
+                      </span>
+                    )}
+                  </div>
+                  {description && <div className="text-[11px] opacity-65">{description}</div>}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

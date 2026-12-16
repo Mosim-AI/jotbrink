@@ -29,6 +29,10 @@ import {
   Unlink2,
   X,
 } from 'lucide-react';
+import {
+  useInspectorSectionExtensions,
+  type InspectorSectionContext,
+} from '../../core/extensions';
 import { compressImageFileToAttachment } from '../../core/imageUtils';
 import { getLinkDisplayModeMeta } from '../../core/linkDisplay';
 import {
@@ -64,6 +68,7 @@ interface InspectorPanelProps {
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomTheme }) => {
   const { t, locale } = useI18n();
+  const inspectorSectionExtensions = useInspectorSectionExtensions();
   const inspectorOpen = useWorkbookStore((s) => s.inspectorOpen);
   const setInspectorOpen = useWorkbookStore((s) => s.setInspectorOpen);
   const workbook = useWorkbookStore((s) => s.workbook);
@@ -1200,6 +1205,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                 />
               </section>
             )}
+
+            {inspectorSectionExtensions.length > 0 &&
+              (() => {
+                const sectionCtx: InspectorSectionContext = {
+                  workbook,
+                  sheet,
+                  theme,
+                  locale,
+                  selectedTopicId,
+                  selectedTopicIds,
+                  topic,
+                  sectionCls,
+                  isDark,
+                };
+                return inspectorSectionExtensions
+                  .filter((ext) => ext.tab === 'topic' && (!ext.match || ext.match(sectionCtx)))
+                  .map((ext) => (
+                    <React.Fragment key={ext.id}>{ext.render(sectionCtx)}</React.Fragment>
+                  ));
+              })()}
           </>
         ) : (
           /* Sheet & File Settings Tab */
@@ -1397,6 +1422,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                 </button>
               )}
             </section>
+
+            {inspectorSectionExtensions.length > 0 &&
+              (() => {
+                const sectionCtx: InspectorSectionContext = {
+                  workbook,
+                  sheet,
+                  theme,
+                  locale,
+                  selectedTopicId,
+                  selectedTopicIds,
+                  topic,
+                  sectionCls,
+                  isDark,
+                };
+                return inspectorSectionExtensions
+                  .filter((ext) => ext.tab === 'sheet' && (!ext.match || ext.match(sectionCtx)))
+                  .map((ext) => (
+                    <React.Fragment key={ext.id}>{ext.render(sectionCtx)}</React.Fragment>
+                  ));
+              })()}
           </>
         )}
       </div>

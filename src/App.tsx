@@ -27,6 +27,11 @@ import { SheetBar } from './components/Toolbar/SheetBar';
 import { TopToolbar } from './components/Toolbar/TopToolbar';
 import { WorkbookTabBar } from './components/Toolbar/WorkbookTabBar';
 import type { AgentTaskKind } from './core/agentPrompts';
+import {
+  useOverlayExtensions,
+  useSidePanelExtensions,
+  type ExtensionUiContext,
+} from './core/extensions';
 import { usePwaStore } from './core/pwaSupport';
 import { matchesShortcutEvent } from './core/shortcuts';
 import { getActiveSheet } from './core/treeOps';
@@ -66,6 +71,9 @@ export const App: React.FC = () => {
   const setOutlineSidebarOpen = useWorkbookStore((s) => s.setOutlineSidebarOpen);
   const toggleOutlineSidebar = useWorkbookStore((s) => s.toggleOutlineSidebar);
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
+  const selectedTopicIds = useWorkbookStore((s) => s.selectedTopicIds);
+  const sidePanelExtensions = useSidePanelExtensions();
+  const overlayExtensions = useOverlayExtensions();
   const addChild = useWorkbookStore((s) => s.addChild);
   const addSibling = useWorkbookStore((s) => s.addSibling);
   const startEditing = useWorkbookStore((s) => s.startEditing);
@@ -637,6 +645,23 @@ export const App: React.FC = () => {
               />
             </>
           ))}
+
+        {!zenMode &&
+          sidePanelExtensions.length > 0 &&
+          (() => {
+            const sidePanelCtx = {
+              workbook,
+              sheet,
+              theme,
+              locale,
+              selectedTopicId,
+              selectedTopicIds,
+              isCompactViewport: viewport.isCompact,
+            };
+            return sidePanelExtensions.map((ext) => (
+              <React.Fragment key={ext.id}>{ext.render(sidePanelCtx)}</React.Fragment>
+            ));
+          })()}
       </div>
 
       {/* Bottom Bar: Mobile Thumb Quick Bar (< 768px) vs Sheet Bar (>= 768px) */}
@@ -744,6 +769,21 @@ export const App: React.FC = () => {
       />
 
       <ImageLightboxModal image={lightboxImage} onClose={() => setLightboxImage(null)} />
+
+      {overlayExtensions.length > 0 &&
+        (() => {
+          const overlayCtx: ExtensionUiContext = {
+            workbook,
+            sheet,
+            theme,
+            locale,
+            selectedTopicId,
+            selectedTopicIds,
+          };
+          return overlayExtensions.map((ext) => (
+            <React.Fragment key={ext.id}>{ext.render(overlayCtx)}</React.Fragment>
+          ));
+        })()}
     </div>
   );
 };

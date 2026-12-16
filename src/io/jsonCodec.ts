@@ -34,5 +34,8 @@ export function parseWorkbookFromJson(raw: string): Workbook {
     },
     activeSheetId: parsed.activeSheetId || parsed.sheets[0].id,
     sheets: parsed.sheets,
+    ...(parsed.extensions && typeof parsed.extensions === 'object'
+      ? { extensions: parsed.extensions }
+      : {}),
   };
 }

@@ -33,6 +33,7 @@ import {
   Table2,
   Undo2,
 } from 'lucide-react';
+import { useToolbarActionExtensions } from '../../core/extensions';
 import { getLinkDisplayModeMeta } from '../../core/linkDisplay';
 import { BUILTIN_THEMES, getThemeDisplayName } from '../../core/themes';
 import { getActiveSheet, hasAnyCollapsedTopic, isLogicStructure } from '../../core/treeOps';
@@ -72,6 +73,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const workbook = useWorkbookStore((s) => s.workbook);
   const viewMode = useWorkbookStore((s) => s.viewMode);
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
+  const selectedTopicIds = useWorkbookStore((s) => s.selectedTopicIds);
+  const toolbarActionExtensions = useToolbarActionExtensions();
   const focusedTopicId = useWorkbookStore((s) => s.focusedTopicId);
   const inspectorOpen = useWorkbookStore((s) => s.inspectorOpen);
   const outlineSidebarOpen = useWorkbookStore((s) => s.outlineSidebarOpen);
@@ -902,6 +905,23 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         >
           <Download className="h-4 w-4" />
         </button>
+
+        {toolbarActionExtensions.length > 0 &&
+          (() => {
+            const toolbarCtx = {
+              workbook,
+              sheet,
+              theme,
+              locale,
+              selectedTopicId,
+              selectedTopicIds,
+              subtleBtnCls,
+              isDark,
+            };
+            return toolbarActionExtensions.map((ext) => (
+              <React.Fragment key={ext.id}>{ext.render(toolbarCtx)}</React.Fragment>
+            ));
+          })()}
 
         <button
           type="button"
