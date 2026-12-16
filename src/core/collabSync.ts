@@ -365,7 +365,7 @@ export function applyAtomicOpToWorkbook(
 
     if (op.type === 'create_sheet') {
       const defaultSheetTitle = t('sheet.agentCanvas');
-      const title = String(op.payload.title ?? defaultSheetTitle).trim() || defaultSheetTitle;
+      const rawTitle = typeof op.payload.title === 'string' ? op.payload.title.trim() : '';
       const structureArg =
         typeof op.payload.structure === 'string' &&
         ['mind-map', 'logic-right', 'logic-left', 'tree-chart', 'tree-table'].includes(
@@ -373,27 +373,77 @@ export function applyAtomicOpToWorkbook(
         )
           ? (op.payload.structure as StructureType)
           : sheet.structure;
-      const newSheet = createNewSheet(title, structureArg, sheet.themeId);
       const md = typeof op.payload.markdown === 'string' ? op.payload.markdown : '';
-      if (md.trim()) {
-        const forest = parseMarkdownToForest(md);
-        if (forest.length > 0) {
-          // Clear default placeholder children when Markdown is supplied
-          const root = newSheet.topics[newSheet.rootTopicId];
-          for (const cid of [...root.childrenIds]) {
-            delete newSheet.topics[cid];
+      const forest = md.trim() ? parseMarkdownToForest(md) : [];
+      const absorbSingleRoot = !rawTitle && forest.length === 1;
+      const title =
+        rawTitle ||
+        (absorbSingleRoot ? forest[0].title.trim() || defaultSheetTitle : defaultSheetTitle);
+      const newSheet = createNewSheet(title, structureArg, sheet.themeId);
+      if (forest.length > 0) {
+        // Clear default placeholder children when Markdown is supplied
+        const root = newSheet.topics[newSheet.rootTopicId];
+        for (const cid of [...root.childrenIds]) {
+          delete newSheet.topics[cid];
+        }
+        root.childrenIds = [];
+        if (absorbSingleRoot) {
+          const singleRoot = forest[0];
+          root.title = title;
+          if (singleRoot.noteLines.length > 0) {
+            root.note = singleRoot.noteLines.join('\n').trim();
           }
-          root.childrenIds = [];
+          if (singleRoot.labels && singleRoot.labels.length > 0) {
+            root.labels = [...singleRoot.labels];
+          }
+          if (singleRoot.taskStatus) {
+            root.taskStatus = singleRoot.taskStatus;
+          }
+          if (singleRoot.linkUrl) {
+            root.link = {
+              url: singleRoot.linkUrl,
+              mediaType: detectPreliminaryMediaType(singleRoot.linkUrl),
+              fetchedTitle: singleRoot.title !== singleRoot.linkUrl ? singleRoot.title : undefined,
+              status: 'loading',
+              displayModeOverride: 'inherit',
+            };
+            if (singleRoot.title !== singleRoot.linkUrl) {
+              root.titleManuallyEdited = true;
+            }
+            addedLinks.push({ sheetId: newSheet.id, topicId: root.id, url: singleRoot.linkUrl });
+          }
+          if (singleRoot.children.length > 0) {
+            const { linkPairs } = insertParsedForestUnder(
+              newSheet,
+              newSheet.rootTopicId,
+              singleRoot.children,
+              true
+            );
+            for (const lp of linkPairs) {
+              addedLinks.push({ sheetId: newSheet.id, topicId: lp.topicId, url: lp.url });
+            }
+          }
+        } else {
           const { linkPairs } = insertParsedForestUnder(newSheet, newSheet.rootTopicId, forest, true);
           for (const lp of linkPairs) {
             addedLinks.push({ sheetId: newSheet.id, topicId: lp.topicId, url: lp.url });
           }
         }
       }
+      const activated = op.payload.activate !== false;
       draft.sheets.push(newSheet);
-      draft.activeSheetId = newSheet.id;
+      if (activated) {
+        draft.activeSheetId = newSheet.id;
+      }
       changed = true;
-      meta = { sheetId: newSheet.id, rootTopicId: newSheet.rootTopicId };
+      const rootNode = newSheet.topics[newSheet.rootTopicId];
+      meta = {
+        sheetId: newSheet.id,
+        rootTopicId: newSheet.rootTopicId,
+        rootTopicTitle: rootNode?.title ?? title,
+        topLevelCount: rootNode ? rootNode.childrenIds.length : 0,
+        activated,
+      };
       summary = t('collab.op.createSheet', { title });
       return;
     }

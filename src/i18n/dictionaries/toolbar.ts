@@ -146,8 +146,20 @@ export const toolbarMessages = {
     'zh-TW': '浮動搜尋與篩選列 (Ctrl+F)',
   },
   'toolbar.export.title': {
-    en: 'Export .xmind / PNG / SVG / PDF / Markdown / OPML / JSON',
-    'zh-TW': '匯出 .xmind / PNG / SVG / PDF / Markdown / OPML / JSON',
+    en: 'Export .xmind / PNG / SVG / HTML / PDF / Markdown / OPML / JSON',
+    'zh-TW': '匯出 .xmind / PNG / SVG / HTML / PDF / Markdown / OPML / JSON',
+  },
+  'toolbar.help.title': { en: 'Help & Resources', 'zh-TW': '說明與資源' },
+  'toolbar.help.menuHeader': { en: 'Help & Feedback', 'zh-TW': '說明與問題回報' },
+  'toolbar.help.docsLabel': { en: 'Documentation (GitHub)', 'zh-TW': '說明文件（GitHub）' },
+  'toolbar.help.docsDesc': {
+    en: 'Guides, shortcuts & MCP setup',
+    'zh-TW': '功能介紹、快捷鍵與 MCP 連線指南',
+  },
+  'toolbar.help.issueLabel': { en: 'Report an Issue', 'zh-TW': '提交問題（Issues）' },
+  'toolbar.help.issueDesc': {
+    en: 'Bug reports & feature requests on GitHub',
+    'zh-TW': '在 GitHub 回報 Bug 或提出功能建議',
   },
   'toolbar.settings.title': { en: 'Global Settings', 'zh-TW': '全局設定' },
   'toolbar.inspector.title': {

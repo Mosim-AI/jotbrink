@@ -490,7 +490,9 @@ interface WorkbookState {
   pasteUrls: (urls: string[], targetTopicId?: string | null) => void;
   attachLinkToTopic: (topicId: string, url: string) => void;
   setTopicLinkDisplayOverride: (topicId: string, mode: 'inherit' | LinkDisplayMode) => void;
+  batchSetTopicLinkDisplayOverride: (ids: string[], mode: 'inherit' | LinkDisplayMode) => void;
   setTopicTweetWidth: (topicId: string, width: TweetCardWidth) => void;
+  batchSetTopicTweetWidth: (ids: string[], width: TweetCardWidth) => void;
   refreshTopicLink: (topicId: string) => void;
   refreshAllLinksInSheet: () => void;
   setTopicLinkCustomThumbnail: (topicId: string, thumbnailDataUrl: string) => void;
@@ -3814,6 +3816,27 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       });
     },
 
+    batchSetTopicLinkDisplayOverride: (ids, mode) => {
+      const uniqueIds = Array.from(new Set(ids));
+      if (uniqueIds.length === 0) return;
+      const updatedIds: string[] = [];
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        for (const id of uniqueIds) {
+          const node = sheet.topics[id];
+          if (!node?.link) continue;
+          node.link.displayModeOverride = mode;
+          updatedIds.push(id);
+        }
+      });
+      if (updatedIds.length === 0) return;
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        for (const id of updatedIds) delete nextSizes[id];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+    },
+
     setTopicTweetWidth: (topicId, width) => {
       commit((draft) => {
         const sheet = getActiveSheet(draft);
@@ -3824,6 +3847,27 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       set((state) => {
         const nextSizes = { ...state.measuredSizes };
         delete nextSizes[topicId];
+        return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
+      });
+    },
+
+    batchSetTopicTweetWidth: (ids, width) => {
+      const uniqueIds = Array.from(new Set(ids));
+      if (uniqueIds.length === 0) return;
+      const updatedIds: string[] = [];
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        for (const id of uniqueIds) {
+          const node = sheet.topics[id];
+          if (!node?.link) continue;
+          node.link.tweetWidth = width;
+          updatedIds.push(id);
+        }
+      });
+      if (updatedIds.length === 0) return;
+      set((state) => {
+        const nextSizes = { ...state.measuredSizes };
+        for (const id of updatedIds) delete nextSizes[id];
         return { measuredSizes: nextSizes, measureEpoch: state.measureEpoch + 1 };
       });
     },

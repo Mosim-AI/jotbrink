@@ -1613,6 +1613,14 @@ export const modalsMessages = {
     en: 'Lossless infinite zoom with boundaries, summaries, and relationships',
     'zh-TW': '無限放大不失真，含外框、概要與關聯線',
   },
+  'exportModal.html.title': {
+    en: 'Export Standalone HTML (.html)',
+    'zh-TW': '匯出獨立網頁 HTML (.html)',
+  },
+  'exportModal.html.desc': {
+    en: 'Self-contained interactive page with zoomable map & collapsible outline',
+    'zh-TW': '獨立單檔網頁，支援互動縮放檢視與可折疊大綱（離線可開）',
+  },
   'exportModal.pdf.title': {
     en: 'Export / Print Vector PDF',
     'zh-TW': '匯出／列印向量 PDF',
@@ -1648,6 +1656,42 @@ export const modalsMessages = {
   'exportModal.toast.svg': {
     en: 'Exported vector SVG file',
     'zh-TW': '已匯出向量 SVG 檔案',
+  },
+  'exportModal.toast.html': {
+    en: 'Exported standalone HTML file',
+    'zh-TW': '已匯出獨立 HTML 網頁檔案',
+  },
+  'exportHtml.viewMap': {
+    en: 'Mind Map',
+    'zh-TW': '心智圖檢視',
+  },
+  'exportHtml.viewOutline': {
+    en: 'Outline',
+    'zh-TW': '大綱檢視',
+  },
+  'exportHtml.zoomIn': {
+    en: 'Zoom In',
+    'zh-TW': '放大',
+  },
+  'exportHtml.zoomOut': {
+    en: 'Zoom Out',
+    'zh-TW': '縮小',
+  },
+  'exportHtml.zoomReset': {
+    en: 'Reset Zoom',
+    'zh-TW': '重設縮放',
+  },
+  'exportHtml.expandAll': {
+    en: 'Expand All',
+    'zh-TW': '全部展開',
+  },
+  'exportHtml.collapseAll': {
+    en: 'Collapse All',
+    'zh-TW': '全部收合',
+  },
+  'exportHtml.generatedBy': {
+    en: 'Exported from Jotbrink',
+    'zh-TW': '由 Jotbrink 匯出',
   },
   'exportModal.toast.png': {
     en: 'Exported {scale}x high-res PNG image',

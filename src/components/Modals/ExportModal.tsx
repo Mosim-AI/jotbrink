@@ -7,6 +7,7 @@ import {
   FileJson,
   FileSpreadsheet,
   FileText,
+  Globe,
   Loader2,
   Printer,
   X,
@@ -20,6 +21,7 @@ import { computeSheetLayout } from '../../core/layout/mindMapLayout';
 import type { MindMapTheme } from '../../core/themes';
 import { getActiveSheet } from '../../core/treeOps';
 import type { LayoutResult } from '../../core/types';
+import { downloadSheetAsHtml } from '../../io/exportHtml';
 import { exportSvgToPdfPrint } from '../../io/exportPdf';
 import { exportSvgToPng } from '../../io/exportPng';
 import { downloadTextFile, generateSvgString } from '../../io/exportSvg';
@@ -69,6 +71,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
     });
     downloadTextFile(svg, `${safeBaseName}.svg`, 'image/svg+xml;charset=utf-8');
     showToast(t('exportModal.toast.svg'));
+    onClose();
+  };
+
+  const handleExportHtml = () => {
+    const layout = resolveLayout();
+    downloadSheetAsHtml(workbook.name, sheet, layout, theme, workbook.linkSettings, globalSettings);
+    showToast(t('exportModal.toast.html'));
     onClose();
   };
 
@@ -249,6 +258,23 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
             <div>
               <div className="text-sm font-semibold">{t('exportModal.svg.title')}</div>
               <div className="text-[11px] opacity-65">{t('exportModal.svg.desc')}</div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            data-export-html-btn
+            onClick={handleExportHtml}
+            className={`flex w-full items-center gap-3 rounded-xl border px-4 py-2.5 text-left transition ${
+              isDark
+                ? 'border-slate-700 bg-slate-800/80 hover:bg-slate-800'
+                : 'border-slate-200 bg-white hover:bg-slate-50'
+            }`}
+          >
+            <Globe className="h-5 w-5 text-indigo-500" />
+            <div>
+              <div className="text-sm font-semibold">{t('exportModal.html.title')}</div>
+              <div className="text-[11px] opacity-65">{t('exportModal.html.desc')}</div>
             </div>
           </button>
 

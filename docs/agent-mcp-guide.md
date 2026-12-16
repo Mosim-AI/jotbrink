@@ -62,7 +62,7 @@ Click **Copy MCP Config JSON** inside Jotbrink (auto-fills your local absolute p
 }
 ```
 
-> If `JOTBRINK_URL` is omitted, `server/mcpServer.ts` automatically probes `http://127.0.0.1:5173` and `http://127.0.0.1:4173`. Legacy `MINDFLOW_URL` and `mindflow_*` tool names remain accepted at runtime for backward compatibility.
+> If `JOTBRINK_URL` is omitted, `server/mcpServer.ts` automatically probes `http://127.0.0.1:4173` first and then `http://127.0.0.1:5173`. Legacy `MINDFLOW_URL` and `mindflow_*` tool names remain accepted at runtime for backward compatibility.
 
 ### 3. Complete MCP v1.0 Tool Reference (15 Tools)
 
@@ -72,7 +72,7 @@ Click **Copy MCP Config JSON** inside Jotbrink (auto-fills your local absolute p
 | | `jotbrink_get_active_map` | Read Markdown outline (including cached tweet text), selected node, sheets, and attributes; set `includeDetails=true` for boundaries, summaries, relationships, label stats, and spatial ink analysis |
 | | `jotbrink_search_workbook` | Search across all sheets by keyword, filter preset (`task-todo`, `has-link`, `has-video`, `has-note`), and `#label` |
 | | `jotbrink_create_workbook` | Create a standalone `.jotbrink.json` workbook from Markdown and automatically open it in active UI tabs |
-| | `jotbrink_create_sheet` | Add a new sheet to an existing workbook with optional Markdown tree and layout structure |
+| | `jotbrink_create_sheet` | Add a new sheet to an existing workbook with optional Markdown tree and layout structure. Automatically switches the active sheet to the newly created tab by default (`activate: true`); pass `activate: false` to stay on the current sheet or pair with `jotbrink_switch_view` to switch tabs later. When both `title` and Markdown `# H1` are provided, `title` sets the root topic and `# H1` becomes a child under root; if `title` is omitted and Markdown has a single `# H1`, that heading is absorbed as the sheet & root title. |
 | **Nodes & Structure** | `jotbrink_add_branches` | Insert multi-level Markdown branches under a target topic via the conflict-free server queue (creates `pre-mcp` backup) |
 | | `jotbrink_add_links` | Batch-add webpage / YouTube / Bilibili / X tweet URLs and trigger local metadata & thumbnail fetching |
 | | `jotbrink_update_topic` | Update single (`topicId`) or batch (`topicIds`) title, note, task status, labels, markers, style, callout, collapse state, or logic side |

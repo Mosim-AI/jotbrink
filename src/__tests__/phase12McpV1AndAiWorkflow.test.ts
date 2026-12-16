@@ -436,4 +436,147 @@ describe('Phase 12: Spatial Ink Analysis, MCP v1.0 15-Tool Suite & Multimodal AI
     expect(prompts.userPrompt).toContain('canvas_demo.png');
     expect(prompts.userPrompt).toContain('請聚焦在 Q3 關鍵交付項目');
   });
+
+  it('supports M3 create_sheet title/H1 rules, enriched meta, and optional activate flag', () => {
+    const wb = createBlankWorkbook('M3 測試');
+    const initialSheetId = wb.activeSheetId;
+
+    // Case 1: explicit title + Markdown H1 -> title is root, H1 becomes child, auto-activates by default
+    const res1 = applyAtomicOpToWorkbook(wb, {
+      type: 'create_sheet',
+      payload: {
+        title: '指定畫布標題',
+        markdown: '# 第一章\n- 小節 A\n- 小節 B',
+      },
+    });
+    expect(res1.changed).toBe(true);
+    expect(res1.meta).toMatchObject({
+      rootTopicTitle: '指定畫布標題',
+      topLevelCount: 1,
+      activated: true,
+    });
+    expect(res1.workbook.activeSheetId).toBe(res1.meta?.sheetId);
+    const sheet1 = res1.workbook.sheets.find((s) => s.id === res1.meta?.sheetId)!;
+    expect(sheet1.title).toBe('指定畫布標題');
+    const root1 = sheet1.topics[sheet1.rootTopicId];
+    expect(root1.title).toBe('指定畫布標題');
+    expect(sheet1.topics[root1.childrenIds[0]].title).toBe('第一章');
+
+    // Case 2: omitted title + single H1 -> H1 absorbed as sheet & root title, children directly under root
+    const res2 = applyAtomicOpToWorkbook(wb, {
+      type: 'create_sheet',
+      payload: {
+        markdown: '# 吸收的根標題\n- 分支 1\n- 分支 2',
+        activate: false,
+      },
+    });
+    expect(res2.changed).toBe(true);
+    expect(res2.meta).toMatchObject({
+      rootTopicTitle: '吸收的根標題',
+      topLevelCount: 2,
+      activated: false,
+    });
+    expect(res2.workbook.activeSheetId).toBe(initialSheetId);
+    const sheet2 = res2.workbook.sheets.find((s) => s.id === res2.meta?.sheetId)!;
+    expect(sheet2.title).toBe('吸收的根標題');
+    const root2 = sheet2.topics[sheet2.rootTopicId];
+    expect(root2.title).toBe('吸收的根標題');
+    expect(root2.childrenIds.map((cid) => sheet2.topics[cid].title)).toEqual(['分支 1', '分支 2']);
+  });
+
+  it('supports M4 protocol version negotiation, tool titles/annotations, and M5 instructions + structured unreachable error', async () => {
+    // M4: negotiate 2025-06-18, 2024-11-05, and fallback to latest for unknown version
+    const initLatest = await handleMcpJsonRpcMessage({
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'initialize',
+      params: { protocolVersion: '2025-06-18' },
+    });
+    const latestRes = initLatest?.result as { protocolVersion: string; instructions: string };
+    expect(latestRes.protocolVersion).toBe('2025-06-18');
+    expect(latestRes.instructions).toContain('4173');
+
+    const initLegacy = await handleMcpJsonRpcMessage({
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'initialize',
+      params: { protocolVersion: '2024-11-05' },
+    });
+    expect((initLegacy?.result as { protocolVersion: string }).protocolVersion).toBe('2024-11-05');
+
+    const initUnknown = await handleMcpJsonRpcMessage({
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'initialize',
+      params: { protocolVersion: '2099-01-01' },
+    });
+    expect((initUnknown?.result as { protocolVersion: string }).protocolVersion).toBe('2025-06-18');
+
+    // M4: all 15 tools expose title + annotations with accurate readOnlyHint / destructiveHint
+    const listResp = await handleMcpJsonRpcMessage({
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'tools/list',
+    });
+    const tools = (
+      listResp?.result as {
+        tools: Array<{
+          name: string;
+          title?: string;
+          annotations?: {
+            readOnlyHint?: boolean;
+            destructiveHint?: boolean;
+            idempotentHint?: boolean;
+            openWorldHint?: boolean;
+          };
+        }>;
+      }
+    ).tools;
+    expect(tools).toHaveLength(15);
+    for (const tool of tools) {
+      expect(typeof tool.title).toBe('string');
+      expect((tool.title ?? '').length).toBeGreaterThan(0);
+      expect(tool.annotations).toBeDefined();
+      expect(typeof tool.annotations?.readOnlyHint).toBe('boolean');
+      expect(typeof tool.annotations?.destructiveHint).toBe('boolean');
+    }
+    const readTool = tools.find((t) => t.name === 'jotbrink_get_active_map');
+    expect(readTool?.annotations?.readOnlyHint).toBe(true);
+    expect(readTool?.annotations?.destructiveHint).toBe(false);
+    const deleteCapableTool = tools.find((t) => t.name === 'jotbrink_organize_topics');
+    expect(deleteCapableTool?.annotations?.destructiveHint).toBe(true);
+
+    // M5: structured APP_UNREACHABLE JSON error when Jotbrink service is not reachable
+    const unreachableResp = await handleMcpJsonRpcMessage(
+      {
+        jsonrpc: '2.0',
+        id: 14,
+        method: 'tools/call',
+        params: {
+          name: 'jotbrink_list_open_workbooks',
+          arguments: {},
+        },
+      },
+      'http://127.0.0.1:1'
+    );
+    const errResult = unreachableResp?.result as {
+      isError?: boolean;
+      content: Array<{ type: string; text: string }>;
+    };
+    expect(errResult.isError).toBe(true);
+    const errJson = JSON.parse(errResult.content[0].text) as {
+      ok: boolean;
+      code: string;
+      url: string;
+      triedUrls: string[];
+      hint: string;
+      message: string;
+    };
+    expect(errJson.ok).toBe(false);
+    expect(errJson.code).toBe('APP_UNREACHABLE');
+    expect(errJson.url).toBe('http://127.0.0.1:1');
+    expect(errJson.triedUrls).toEqual(['http://127.0.0.1:1']);
+    expect(errJson.hint).toBe('npm start / Jotbrink.vbs');
+    expect(errJson.message.length).toBeGreaterThan(0);
+  });
 });

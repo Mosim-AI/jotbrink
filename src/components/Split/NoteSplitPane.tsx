@@ -234,7 +234,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
     <section
       data-note-split-pane="open"
       onMouseDown={onActivate}
-      className={`flex h-full min-w-0 flex-col overflow-hidden transition ${bgCls} ${
+      className={`flex h-full flex-1 w-full min-w-0 flex-col overflow-hidden transition ${bgCls} ${
         isActive ? 'ring-2 ring-inset ring-indigo-500/70' : ''
       }`}
     >

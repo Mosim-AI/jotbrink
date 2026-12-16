@@ -70,7 +70,7 @@
 ```
 
 > [!NOTE]
-> 正式背景服務預設埠為 **`4173`**；開發模式（`npm run dev`）為 **`5173`**。省略 `JOTBRINK_URL` 時會自動依序探測 `5173` 與 `4173`。舊版環境變數 `MINDFLOW_URL` 與 `mindflow_*` 工具名稱亦維持執行期向下相容。
+> 正式背景服務預設埠為 **`4173`**；開發模式（`npm run dev`）為 **`5173`**。省略 `JOTBRINK_URL` 時會自動依序優先探測 `4173` 與 `5173`。舊版環境變數 `MINDFLOW_URL` 與 `mindflow_*` 工具名稱亦維持執行期向下相容。
 
 ### Step 3：Jotbrink MCP v1.0 全功能 15 支工具一覽
 
@@ -80,7 +80,7 @@
 | | `jotbrink_get_active_map` | 讀取指定工作簿／畫布的 Markdown 大綱（含 X 推文正文）與節點屬性；`includeDetails=true` 可附帶外框／概要／關聯線、標籤統計與塗鴉空間分析 |
 | | `jotbrink_search_workbook` | 跨整份檔案所有畫布以關鍵字、條件（未完成任務／含連結／影片／備註）與 `#標籤` 精準搜尋節點 |
 | | `jotbrink_create_workbook` | 建立全新獨立 `.jotbrink.json` 檔案並通知開啟中的 Jotbrink 自動開新分頁顯示 |
-| | `jotbrink_create_sheet` | 在指定檔案新增畫布分頁，可直接以 Markdown 與指定架構建立整張心智圖 |
+| | `jotbrink_create_sheet` | 在指定檔案新增畫布分頁，可直接以 Markdown 與指定架構建立整張心智圖。預設會自動切換為作用中分頁（`activate: true`）；傳入 `activate: false` 可停留原分頁，或後續搭配 `jotbrink_switch_view` 切換分頁。若同時傳入 `title` 與 Markdown `# H1`，`title` 為根節點且 `# H1` 成為根下子節點；省略 `title` 且僅有單一 `# H1` 時會吸收為畫布與根標題。 |
 | **節點與結構** | `jotbrink_add_branches` | 於指定節點下無衝突插入多層 Markdown 分支（寫入前自動建立安全快照） |
 | | `jotbrink_add_links` | 批次寫入網頁／YouTube／Bilibili／X 推文網址並自動觸發本機標題、縮圖與推文卡片擷取 |
 | | `jotbrink_update_topic` | 單一或批次（`topicIds`）更新標題、備註、任務狀態、標籤、標記、樣式、標註氣泡、收合與邏輯圖側向 |

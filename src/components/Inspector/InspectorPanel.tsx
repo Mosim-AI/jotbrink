@@ -5,6 +5,7 @@ import {
   Braces,
   Check,
   CheckSquare,
+  ChevronRight,
   Columns2,
   Focus,
   GitFork,
@@ -66,6 +67,87 @@ interface InspectorPanelProps {
   onOpenCustomTheme?: (editThemeId?: string | null) => void;
 }
 
+const INSPECTOR_SECTIONS_STORAGE_KEY = 'jotbrink:inspector-sections-v1';
+
+const DEFAULT_INSPECTOR_SECTIONS: Record<string, boolean> = {
+  annotations: false,
+  task: false,
+  markers: false,
+  labels: false,
+  style: true,
+  image: false,
+  link: true,
+  'sheet-structure': true,
+  'sheet-link': false,
+  'sheet-handdrawn': false,
+  'sheet-themes': true,
+};
+
+function loadInspectorSections(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(INSPECTOR_SECTIONS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_INSPECTOR_SECTIONS };
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return { ...DEFAULT_INSPECTOR_SECTIONS, ...parsed };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { ...DEFAULT_INSPECTOR_SECTIONS };
+}
+
+interface InspectorAccordionProps {
+  id: string;
+  open: boolean;
+  onToggle: (id: string) => void;
+  sectionCls: string;
+  headerLeft: React.ReactNode;
+  headerRight?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+const InspectorAccordion: React.FC<InspectorAccordionProps> = ({
+  id,
+  open,
+  onToggle,
+  sectionCls,
+  headerLeft,
+  headerRight,
+  children,
+}) => (
+  <section
+    data-inspector-section={id}
+    className={`rounded-xl border transition-colors ${sectionCls}`}
+  >
+    <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+      <button
+        type="button"
+        data-inspector-section-toggle={id}
+        aria-expanded={open}
+        onClick={() => onToggle(id)}
+        className="flex min-w-0 flex-1 items-center gap-1.5 text-left font-bold"
+      >
+        <ChevronRight
+          className={`h-3.5 w-3.5 shrink-0 opacity-60 transition-transform duration-150 ${
+            open ? 'rotate-90' : ''
+          }`}
+        />
+        <span className="flex min-w-0 items-center gap-1.5 truncate">{headerLeft}</span>
+      </button>
+      {headerRight && (
+        <div
+          className="flex shrink-0 items-center gap-1"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {headerRight}
+        </div>
+      )}
+    </div>
+    {open && <div className="border-t border-slate-400/15 px-3 pb-3 pt-2.5">{children}</div>}
+  </section>
+);
+
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomTheme }) => {
   const { t, locale } = useI18n();
   const inspectorSectionExtensions = useInspectorSectionExtensions();
@@ -92,7 +174,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
   const removeTopicLabel = useWorkbookStore((s) => s.removeTopicLabel);
   const renameTopicLabel = useWorkbookStore((s) => s.renameTopicLabel);
   const renameLabelAcrossWorkbook = useWorkbookStore((s) => s.renameLabelAcrossWorkbook);
-  const setTopicNote = useWorkbookStore((s) => s.setTopicNote);
   const openNoteInSplit = useWorkbookStore((s) => s.openNoteInSplit);
   const setTopicImage = useWorkbookStore((s) => s.setTopicImage);
   const updateTopicImageWidth = useWorkbookStore((s) => s.updateTopicImageWidth);
@@ -107,7 +188,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
   const exitDrillDown = useWorkbookStore((s) => s.exitDrillDown);
   const focusedTopicId = useWorkbookStore((s) => s.focusedTopicId);
   const setTopicLinkDisplayOverride = useWorkbookStore((s) => s.setTopicLinkDisplayOverride);
+  const batchSetTopicLinkDisplayOverride = useWorkbookStore(
+    (s) => s.batchSetTopicLinkDisplayOverride
+  );
   const setTopicTweetWidth = useWorkbookStore((s) => s.setTopicTweetWidth);
+  const batchSetTopicTweetWidth = useWorkbookStore((s) => s.batchSetTopicTweetWidth);
   const refreshTopicLink = useWorkbookStore((s) => s.refreshTopicLink);
   const setTopicLinkCustomThumbnail = useWorkbookStore((s) => s.setTopicLinkCustomThumbnail);
   const detachTopicLink = useWorkbookStore((s) => s.detachTopicLink);
@@ -120,7 +205,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
   const showToast = useWorkbookStore((s) => s.showToast);
 
   const [tab, setTab] = useState<'topic' | 'sheet'>('topic');
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>(loadInspectorSections);
   const [tagInput, setTagInput] = useState('');
+
+  const toggleSection = (id: string) => {
+    setOpenSections((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      try {
+        localStorage.setItem(INSPECTOR_SECTIONS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [editingLabel, setEditingLabel] = useState<string | null>(null);
   const [editingLabelDraft, setEditingLabelDraft] = useState('');
   const [editingLabelScope, setEditingLabelScope] = useState<'all' | 'single'>('all');
@@ -154,6 +252,32 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
     selectedImageIds.length > 0
       ? sheet.topics[selectedImageIds[0]]?.image?.width ?? 220
       : 220;
+  const selectedLinkIds = isMulti
+    ? selectedTopicIds.filter((id) => Boolean(sheet.topics[id]?.link))
+    : topic?.link
+      ? [topic.id]
+      : [];
+  const selectedTweetIds = selectedLinkIds.filter(
+    (id) => sheet.topics[id]?.link?.mediaType === 'tweet'
+  );
+  const sharedLinkDisplayOverride: 'inherit' | LinkDisplayMode | '__mixed__' = (() => {
+    if (selectedLinkIds.length === 0) return 'inherit';
+    const first = sheet.topics[selectedLinkIds[0]]?.link?.displayModeOverride ?? 'inherit';
+    for (let i = 1; i < selectedLinkIds.length; i++) {
+      const mode = sheet.topics[selectedLinkIds[i]]?.link?.displayModeOverride ?? 'inherit';
+      if (mode !== first) return '__mixed__';
+    }
+    return first;
+  })();
+  const sharedTweetWidth: TweetCardWidth | null = (() => {
+    if (selectedTweetIds.length === 0) return null;
+    const first = sheet.topics[selectedTweetIds[0]]?.link?.tweetWidth ?? 'md';
+    for (let i = 1; i < selectedTweetIds.length; i++) {
+      const width = sheet.topics[selectedTweetIds[i]]?.link?.tweetWidth ?? 'md';
+      if (width !== first) return null;
+    }
+    return first;
+  })();
   const isNodeDefaultBold = (id: string) => id === sheet.rootTopicId;
   const isBoldActive = isMulti
     ? selectedTopicIds.every((id) => sheet.topics[id]?.style?.bold === true)
@@ -355,8 +479,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
             )}
 
             {/* Phase 3: Visual Elements & Focus */}
-            <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 font-bold">{t('inspector.section.annotations')}</div>
+            <InspectorAccordion
+              id="annotations"
+              open={Boolean(openSections.annotations)}
+              onToggle={toggleSection}
+              sectionCls={sectionCls}
+              headerLeft={<span>{t('inspector.section.annotations')}</span>}
+            >
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
@@ -475,16 +604,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   }`}
                 />
               </div>
-            </section>
+            </InspectorAccordion>
 
             {/* 1. Task Progress */}
-            <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-bold">
+            <InspectorAccordion
+              id="task"
+              open={Boolean(openSections.task)}
+              onToggle={toggleSection}
+              sectionCls={sectionCls}
+              headerLeft={
+                <>
                   <CheckSquare className="h-3.5 w-3.5 text-emerald-500" />
-                  {t('inspector.task.title')}
-                </span>
-                {rollup && (
+                  <span>{t('inspector.task.title')}</span>
+                </>
+              }
+              headerRight={
+                rollup ? (
                   <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-500">
                     {t('inspector.task.rollup', {
                       done: rollup.done,
@@ -492,8 +627,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                       percent: rollup.percent,
                     })}
                   </span>
-                )}
-              </div>
+                ) : undefined
+              }
+            >
               <div className="grid grid-cols-4 gap-1">
                 {(['none', 'todo', 'in-progress', 'done'] as TaskStatus[]).map((st) => {
                   const active = (topic.taskStatus ?? 'none') === st;
@@ -517,11 +653,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   );
                 })}
               </div>
-            </section>
+            </InspectorAccordion>
 
             {/* 2. Markers */}
-            <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 font-bold">{t('inspector.markers.title')}</div>
+            <InspectorAccordion
+              id="markers"
+              open={Boolean(openSections.markers)}
+              onToggle={toggleSection}
+              sectionCls={sectionCls}
+              headerLeft={<span>{t('inspector.markers.title')}</span>}
+            >
               <div className="mb-2 flex flex-wrap gap-1.5">
                 {PRIORITY_MARKERS.map((m) => {
                   const active = topic.markers?.includes(m.id);
@@ -560,19 +701,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   );
                 })}
               </div>
-            </section>
+            </InspectorAccordion>
 
             {/* 3. Labels / Tags (with inline workbook-sync rename & existing tag quick-pick) */}
-            <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 font-bold">
+            <InspectorAccordion
+              id="labels"
+              open={Boolean(openSections.labels)}
+              onToggle={toggleSection}
+              sectionCls={sectionCls}
+              headerLeft={
+                <>
                   <Tag className="h-3.5 w-3.5 text-indigo-500" />
                   <span>{t('inspector.labels.title')}</span>
-                </div>
-                {topic.labels && topic.labels.length > 0 && (
+                </>
+              }
+              headerRight={
+                topic.labels && topic.labels.length > 0 ? (
                   <span className="text-[10px] opacity-55">{t('inspector.labels.dblClickHint')}</span>
-                )}
-              </div>
+                ) : undefined
+              }
+            >
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -819,11 +967,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   </div>
                 );
               })()}
-            </section>
+            </InspectorAccordion>
 
-            {/* 4. Notes (Markdown) */}
-            <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 flex items-center justify-between gap-2">
+            {/* 4. Notes (Markdown) — compact entry to split MD editor (F12) */}
+            <section className={`rounded-xl border px-3 py-2.5 ${sectionCls}`}>
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 font-bold">
                   <StickyNote className="h-3.5 w-3.5 text-amber-500" />
                   <span>{t('inspector.note.title')}</span>
@@ -833,32 +981,27 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   data-inspector-open-note-split
                   onClick={() => openNoteInSplit(topic.id, false)}
                   title={t('inspector.note.openSplitTitle')}
-                  className="flex items-center gap-1 rounded-md bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-500 transition hover:bg-indigo-500/25"
+                  className="flex items-center gap-1 rounded-md bg-indigo-500/15 px-2 py-1 text-[10.5px] font-semibold text-indigo-500 transition hover:bg-indigo-500/25"
                 >
                   <Columns2 className="h-3 w-3" />
                   <span>{t('inspector.note.openSplit')}</span>
                 </button>
               </div>
-              <textarea
-                rows={4}
-                value={topic.note ?? ''}
-                onChange={(e) => setTopicNote(topic.id, e.target.value)}
-                placeholder={t('inspector.note.placeholder')}
-                className={`w-full resize-y rounded-lg border p-2 text-xs leading-relaxed outline-none focus:border-indigo-500 ${
-                  isDark
-                    ? 'border-slate-700 bg-slate-900 text-slate-100'
-                    : 'border-slate-200 bg-white text-slate-800'
-                }`}
-              />
             </section>
 
             {/* 5. Node Visual Style */}
-            <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-bold">
+            <InspectorAccordion
+              id="style"
+              open={Boolean(openSections.style)}
+              onToggle={toggleSection}
+              sectionCls={sectionCls}
+              headerLeft={
+                <>
                   <Palette className="h-3.5 w-3.5 text-indigo-500" />
-                  {t('inspector.style.title')}
-                </span>
+                  <span>{t('inspector.style.title')}</span>
+                </>
+              }
+              headerRight={
                 <button
                   type="button"
                   onClick={applyResetStyle}
@@ -867,7 +1010,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   <RotateCcw className="h-3 w-3" />
                   {isMulti ? t('inspector.style.batchReset') : t('common.reset')}
                 </button>
-              </div>
+              }
+            >
 
               {/* Shape */}
               <div className="mb-2.5 grid grid-cols-5 gap-1">
@@ -967,20 +1111,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   />
                 ))}
               </div>
-            </section>
+            </InspectorAccordion>
 
             {/* 6. Local Image Attachment (supports single + multi-select batch width!) */}
-            <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-bold">
+            <InspectorAccordion
+              id="image"
+              open={Boolean(openSections.image)}
+              onToggle={toggleSection}
+              sectionCls={sectionCls}
+              headerLeft={
+                <>
                   <ImagePlus className="h-3.5 w-3.5 text-sky-500" />
                   <span>
                     {isMulti && selectedImageIds.length > 0
                       ? t('inspector.image.titleBatch', { count: selectedImageIds.length })
                       : t('inspector.image.title')}
                   </span>
-                </span>
-                {selectedImageIds.length > 0 && (
+                </>
+              }
+              headerRight={
+                selectedImageIds.length > 0 ? (
                   <button
                     type="button"
                     onClick={() =>
@@ -993,8 +1143,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     <Trash2 className="h-3 w-3" />
                     {isMulti ? t('inspector.image.batchRemove') : t('common.remove')}
                   </button>
-                )}
-              </div>
+                ) : undefined
+              }
+            >
 
               {!isMulti && topic.image?.dataUrl && (
                 <div
@@ -1097,47 +1248,71 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                 onChange={(e) => void handleUploadImage(e)}
                 className="hidden"
               />
-            </section>
+            </InspectorAccordion>
 
-            {/* 7. Link Card Controls (if node has link) */}
-            {topic.link && (
-              <section className={`rounded-xl border p-3 ${sectionCls}`}>
-                <div className="mb-2 flex items-center gap-1.5 font-bold">
-                  <Link2 className="h-3.5 w-3.5 text-indigo-500" />
-                  <span>{t('inspector.link.title')}</span>
-                </div>
-                <div className="mb-2 truncate font-mono text-[10px] opacity-65">
-                  {topic.link.url}
-                </div>
+            {/* 7. Link Card Controls (supports single + multi-select batch override & tweet width!) */}
+            {selectedLinkIds.length > 0 && (
+              <InspectorAccordion
+                id="link"
+                open={Boolean(openSections.link)}
+                onToggle={toggleSection}
+                sectionCls={sectionCls}
+                headerLeft={
+                  <>
+                    <Link2 className="h-3.5 w-3.5 text-indigo-500" />
+                    <span>
+                      {isMulti
+                        ? t('inspector.link.titleBatch', { count: selectedLinkIds.length })
+                        : t('inspector.link.title')}
+                    </span>
+                  </>
+                }
+              >
+                {!isMulti && topic.link && (
+                  <div className="mb-2 truncate font-mono text-[10px] opacity-65">
+                    {topic.link.url}
+                  </div>
+                )}
                 <select
-                  value={topic.link.displayModeOverride ?? 'inherit'}
-                  onChange={(e) =>
-                    setTopicLinkDisplayOverride(
-                      topic.id,
-                      e.target.value as 'inherit' | LinkDisplayMode
-                    )
-                  }
+                  data-link-display-mode-select
+                  value={isMulti ? sharedLinkDisplayOverride : (topic.link?.displayModeOverride ?? 'inherit')}
+                  onChange={(e) => {
+                    const nextMode = e.target.value as 'inherit' | LinkDisplayMode;
+                    if (isMulti) batchSetTopicLinkDisplayOverride(selectedLinkIds, nextMode);
+                    else setTopicLinkDisplayOverride(topic.id, nextMode);
+                  }}
                   className={`mb-2 w-full rounded-lg border px-2 py-1.5 text-xs outline-none ${
                     isDark
                       ? 'border-slate-700 bg-slate-900 text-slate-100'
                       : 'border-slate-200 bg-white text-slate-800'
                   }`}
                 >
+                  {isMulti && sharedLinkDisplayOverride === '__mixed__' && (
+                    <option value="__mixed__" disabled>
+                      {t('inspector.link.mixed')}
+                    </option>
+                  )}
                   <option value="inherit">{t('inspector.link.inherit')}</option>
                   {(['both', 'title-only', 'thumbnail-only', 'url-raw'] as LinkDisplayMode[]).map(
                     (m) => (
                       <option key={m} value={m}>
-                        {t('inspector.link.nodeOnly', {
-                          mode: getLinkDisplayModeMeta(m, locale).label,
-                        })}
+                        {isMulti
+                          ? t('inspector.link.batchAll', {
+                              mode: getLinkDisplayModeMeta(m, locale).label,
+                            })
+                          : t('inspector.link.nodeOnly', {
+                              mode: getLinkDisplayModeMeta(m, locale).label,
+                            })}
                       </option>
                     )
                   )}
                 </select>
-                {topic.link.mediaType === 'tweet' && (
+                {selectedTweetIds.length > 0 && (
                   <div className="mb-2">
                     <div className="mb-1 text-[10.5px] font-semibold opacity-70">
-                      {t('inspector.link.tweetWidth')}
+                      {isMulti
+                        ? t('inspector.link.tweetWidthBatch', { count: selectedTweetIds.length })
+                        : t('inspector.link.tweetWidth')}
                     </div>
                     <div className="grid grid-cols-3 gap-1">
                       {(
@@ -1151,9 +1326,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                           key={opt.id}
                           type="button"
                           data-tweet-width-btn={opt.id}
-                          onClick={() => setTopicTweetWidth(topic.id, opt.id)}
+                          onClick={() => {
+                            if (isMulti) batchSetTopicTweetWidth(selectedTweetIds, opt.id);
+                            else setTopicTweetWidth(topic.id, opt.id);
+                          }}
                           className={`rounded-md border py-1 text-[11px] font-semibold transition ${
-                            (topic.link?.tweetWidth ?? 'md') === opt.id
+                            sharedTweetWidth === opt.id
                               ? 'border-indigo-500 bg-indigo-600 text-white'
                               : isDark
                                 ? 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
@@ -1166,44 +1344,48 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     </div>
                   </div>
                 )}
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => refreshTopicLink(topic.id)}
-                    className="flex items-center justify-center gap-1 rounded-lg border border-indigo-500/40 py-1.5 font-semibold text-indigo-500 hover:bg-indigo-500/10"
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                    <span>{t('inspector.link.refresh')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-replace-link-thumb
-                    onClick={() => linkThumbInputRef.current?.click()}
-                    className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 font-semibold transition ${
-                      isDark
-                        ? 'border-slate-700 text-slate-200 hover:bg-slate-800'
-                        : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <ImagePlus className="h-3 w-3" />
-                    <span>{t('inspector.link.replaceThumb')}</span>
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => detachTopicLink(topic.id)}
-                  className="mt-1.5 w-full rounded-lg border border-rose-500/40 py-1.5 font-semibold text-rose-500 hover:bg-rose-500/10"
-                >
-                  {t('inspector.link.detach')}
-                </button>
-                <input
-                  ref={linkThumbInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => void handleUploadCustomLinkThumb(e)}
-                  className="hidden"
-                />
-              </section>
+                {!isMulti && topic.link && (
+                  <>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => refreshTopicLink(topic.id)}
+                        className="flex items-center justify-center gap-1 rounded-lg border border-indigo-500/40 py-1.5 font-semibold text-indigo-500 hover:bg-indigo-500/10"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        <span>{t('inspector.link.refresh')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-replace-link-thumb
+                        onClick={() => linkThumbInputRef.current?.click()}
+                        className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 font-semibold transition ${
+                          isDark
+                            ? 'border-slate-700 text-slate-200 hover:bg-slate-800'
+                            : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <ImagePlus className="h-3 w-3" />
+                        <span>{t('inspector.link.replaceThumb')}</span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => detachTopicLink(topic.id)}
+                      className="mt-1.5 w-full rounded-lg border border-rose-500/40 py-1.5 font-semibold text-rose-500 hover:bg-rose-500/10"
+                    >
+                      {t('inspector.link.detach')}
+                    </button>
+                    <input
+                      ref={linkThumbInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => void handleUploadCustomLinkThumb(e)}
+                      className="hidden"
+                    />
+                  </>
+                )}
+              </InspectorAccordion>
             )}
 
             {inspectorSectionExtensions.length > 0 &&
@@ -1229,11 +1411,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
         ) : (
           /* Sheet & File Settings Tab */
           <>
-            <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 flex items-center gap-1.5 font-bold">
-                <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-500" />
-                <span>{t('inspector.sheet.structure')}</span>
-              </div>
+            <InspectorAccordion
+              id="sheet-structure"
+              open={Boolean(openSections['sheet-structure'])}
+              onToggle={toggleSection}
+              sectionCls={sectionCls}
+              headerLeft={
+                <>
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-500" />
+                  <span>{t('inspector.sheet.structure')}</span>
+                </>
+              }
+            >
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
@@ -1290,10 +1479,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   </div>
                 </div>
               )}
-            </section>
+            </InspectorAccordion>
 
-            <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 font-bold">{t('inspector.sheet.linkMode')}</div>
+            <InspectorAccordion
+              id="sheet-link"
+              open={Boolean(openSections['sheet-link'])}
+              onToggle={toggleSection}
+              sectionCls={sectionCls}
+              headerLeft={<span>{t('inspector.sheet.linkMode')}</span>}
+            >
               <select
                 value={workbook.linkSettings.displayMode}
                 onChange={(e) =>
@@ -1314,14 +1508,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   )
                 )}
               </select>
-            </section>
+            </InspectorAccordion>
 
-            <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-bold">
+            <InspectorAccordion
+              id="sheet-handdrawn"
+              open={Boolean(openSections['sheet-handdrawn'])}
+              onToggle={toggleSection}
+              sectionCls={sectionCls}
+              headerLeft={
+                <>
                   <PenTool className="h-3.5 w-3.5 text-amber-500" />
                   <span>{t('inspector.sheet.handDrawn')}</span>
-                </span>
+                </>
+              }
+              headerRight={
                 <button
                   type="button"
                   data-toggle-hand-drawn
@@ -1338,16 +1538,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     ? t('inspector.sheet.handDrawnOn')
                     : t('inspector.sheet.handDrawnOff')}
                 </button>
-              </div>
+              }
+            >
               <p className="text-[11px] leading-relaxed opacity-65">
                 {t('inspector.sheet.handDrawnDesc')}
               </p>
-            </section>
+            </InspectorAccordion>
 
-            <section className={`rounded-xl border p-3 ${sectionCls}`}>
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="font-bold">{t('inspector.sheet.themes')}</span>
-                {onOpenCustomTheme && (
+            <InspectorAccordion
+              id="sheet-themes"
+              open={Boolean(openSections['sheet-themes'])}
+              onToggle={toggleSection}
+              sectionCls={sectionCls}
+              headerLeft={<span>{t('inspector.sheet.themes')}</span>}
+              headerRight={
+                onOpenCustomTheme ? (
                   <button
                     type="button"
                     data-inspector-open-custom-theme
@@ -1357,8 +1562,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     <Sparkles className="h-3 w-3" />
                     <span>{t('inspector.sheet.customPalette')}</span>
                   </button>
-                )}
-              </div>
+                ) : undefined
+              }
+            >
               <div className="space-y-1.5">
                 {allThemes.map((themeItem) => (
                   <div
@@ -1421,7 +1627,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   <span>{t('inspector.sheet.newThemeFromPalette')}</span>
                 </button>
               )}
-            </section>
+            </InspectorAccordion>
 
             {inspectorSectionExtensions.length > 0 &&
               (() => {

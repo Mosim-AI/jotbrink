@@ -163,9 +163,13 @@ export const inspectorMessages = {
   'inspector.image.pasteAttach': { en: ' attaches directly', 'zh-TW': ' 直接附掛' },
 
   'inspector.link.title': { en: 'Topic Link Override', 'zh-TW': '此節點連結覆寫' },
+  'inspector.link.titleBatch': { en: 'Batch Link Override ({count})', 'zh-TW': '批次連結覆寫（{count} 個）' },
+  'inspector.link.mixed': { en: 'Mixed values — choose to batch apply', 'zh-TW': '多值混合 — 選擇後批次套用' },
   'inspector.link.inherit': { en: 'Inherit file / global setting', 'zh-TW': '跟隨檔案／全局設定' },
   'inspector.link.nodeOnly': { en: 'This topic: {mode}', 'zh-TW': '僅此節點：{mode}' },
+  'inspector.link.batchAll': { en: 'Apply to selected: {mode}', 'zh-TW': '批次套用：{mode}' },
   'inspector.link.tweetWidth': { en: 'Tweet Card Width (X Embed)', 'zh-TW': '推文卡片寬度（X Embed）' },
+  'inspector.link.tweetWidthBatch': { en: 'Tweet Card Width ({count} tweets)', 'zh-TW': '推文卡片寬度（{count} 則推文）' },
   'inspector.link.tweetWidth.sm': { en: 'Compact', 'zh-TW': '精巧' },
   'inspector.link.tweetWidth.md': { en: 'Standard', 'zh-TW': '標準' },
   'inspector.link.tweetWidth.lg': { en: 'Wide', 'zh-TW': '寬版' },
