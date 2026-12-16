@@ -1,14 +1,16 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   FilePlus2,
   FolderOpen,
   GitBranch,
+  GripVertical,
   HardDrive,
   LayoutTemplate,
   Link2,
   ListTree,
   Network,
+  RotateCcw,
   Table2,
   Trash2,
   Upload,
@@ -16,6 +18,16 @@ import {
 } from 'lucide-react';
 import { getLinkDisplayModeMeta } from '../../core/linkDisplay';
 import type { MindMapTheme } from '../../core/themes';
+import {
+  clearPersistedOrder,
+  loadRawPersistedOrder,
+  mergeOrderedIds,
+  reorderArrayByIds,
+  resolveDragDropPosition,
+  savePersistedOrder,
+  UI_ORDER_CHANGED_EVENT,
+  type DropInsertPosition,
+} from '../../core/uiReorder';
 import { useI18n } from '../../i18n';
 import { parseWorkbookFromJson } from '../../io/jsonCodec';
 import { importMarkdownToWorkbook } from '../../io/markdownCodec';
@@ -48,6 +60,32 @@ export const FileDrawer: React.FC<FileDrawerProps> = ({
   const removeWorkbook = useWorkbookStore((s) => s.removeWorkbook);
   const importWorkbookObject = useWorkbookStore((s) => s.importWorkbookObject);
   const showToast = useWorkbookStore((s) => s.showToast);
+
+  const [customOrder, setCustomOrder] = useState<string[] | null>(() =>
+    loadRawPersistedOrder('fileDrawer')
+  );
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    id: string;
+    position: DropInsertPosition;
+  } | null>(null);
+
+  useEffect(() => {
+    const syncOrder = () => setCustomOrder(loadRawPersistedOrder('fileDrawer'));
+    window.addEventListener(UI_ORDER_CHANGED_EVENT, syncOrder);
+    return () => window.removeEventListener(UI_ORDER_CHANGED_EVENT, syncOrder);
+  }, []);
+
+  const orderedWorkbooks = useMemo(() => {
+    if (!customOrder || customOrder.length === 0) return workbookList;
+    const byId = new Map(workbookList.map((w) => [w.id, w]));
+    const orderedIds = mergeOrderedIds(
+      customOrder,
+      workbookList.map((w) => w.id),
+      { placeNewFirst: true }
+    );
+    return orderedIds.map((id) => byId.get(id)!).filter(Boolean);
+  }, [workbookList, customOrder]);
 
   if (!open) return null;
 
@@ -159,12 +197,87 @@ export const FileDrawer: React.FC<FileDrawerProps> = ({
           />
         </div>
 
+        {orderedWorkbooks.length > 1 && (
+          <div className="flex items-center justify-between gap-2 px-3.5 pb-1.5 text-[10.5px]">
+            <span className="opacity-55">
+              {customOrder ? t('sidebar.files.manualOrderActive') : t('sidebar.files.dragOrderHint')}
+            </span>
+            {customOrder && (
+              <button
+                type="button"
+                data-file-drawer-reset-order
+                onClick={() => {
+                  clearPersistedOrder('fileDrawer');
+                  setCustomOrder(null);
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold text-indigo-500 transition hover:bg-indigo-500/10"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>{t('sidebar.files.resetOrder')}</span>
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="flex-1 space-y-1.5 overflow-y-auto px-3 pb-4">
-          {workbookList.map((item) => {
+          {orderedWorkbooks.map((item) => {
             const isActive = item.id === activeId;
+            const canDrag = orderedWorkbooks.length > 1;
+            const isDragging = draggingId === item.id;
+            const dropPos = dropTarget?.id === item.id ? dropTarget.position : null;
             return (
               <div
                 key={item.id}
+                data-file-drawer-item={item.id}
+                data-drop-position={dropPos ?? undefined}
+                draggable={canDrag}
+                onDragStart={(e) => {
+                  if (!canDrag) return;
+                  setDraggingId(item.id);
+                  setDropTarget(null);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('application/x-jotbrink-file-drawer', item.id);
+                  e.dataTransfer.setData('text/plain', item.id);
+                }}
+                onDragOver={(e) => {
+                  const sourceId =
+                    draggingId ?? e.dataTransfer.getData('application/x-jotbrink-file-drawer');
+                  if (!sourceId || sourceId === item.id) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const pos = resolveDragDropPosition(e.clientY, rect.top, rect.height);
+                  if (dropTarget?.id !== item.id || dropTarget.position !== pos) {
+                    setDropTarget({ id: item.id, position: pos });
+                  }
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setDropTarget((prev) => (prev?.id === item.id ? null : prev));
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const sourceId =
+                    draggingId || e.dataTransfer.getData('application/x-jotbrink-file-drawer');
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const pos =
+                    dropTarget?.id === item.id
+                      ? dropTarget.position
+                      : resolveDragDropPosition(e.clientY, rect.top, rect.height);
+                  setDraggingId(null);
+                  setDropTarget(null);
+                  if (sourceId && sourceId !== item.id) {
+                    const currentIds = orderedWorkbooks.map((w) => w.id);
+                    const nextIds = reorderArrayByIds(currentIds, sourceId, item.id, pos);
+                    setCustomOrder(nextIds);
+                    savePersistedOrder('fileDrawer', nextIds);
+                  }
+                }}
+                onDragEnd={() => {
+                  setDraggingId(null);
+                  setDropTarget(null);
+                }}
                 onClick={() => {
                   if (!isActive) {
                     void openWorkbook(item.id).then(() => onClose());
@@ -172,7 +285,9 @@ export const FileDrawer: React.FC<FileDrawerProps> = ({
                     onClose();
                   }
                 }}
-                className={`group flex cursor-pointer items-start justify-between rounded-xl border p-3 transition ${
+                className={`group relative flex cursor-pointer items-start justify-between rounded-xl border p-3 transition ${
+                  isDragging ? 'opacity-45' : ''
+                } ${
                   isActive
                     ? 'border-indigo-500/60 bg-indigo-500/10'
                     : isDark
@@ -180,8 +295,26 @@ export const FileDrawer: React.FC<FileDrawerProps> = ({
                       : 'border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50'
                 }`}
               >
+                {dropPos === 'before' && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-1 left-2 right-2 z-20 h-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+                  />
+                )}
+                {dropPos === 'after' && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -bottom-1 left-2 right-2 z-20 h-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+                  />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
+                    {canDrag && (
+                      <GripVertical
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 shrink-0 cursor-grab opacity-30 transition group-hover:opacity-75"
+                      />
+                    )}
                     {item.structure === 'tree-table' ? (
                       <Table2 className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
                     ) : item.structure === 'tree-chart' ? (

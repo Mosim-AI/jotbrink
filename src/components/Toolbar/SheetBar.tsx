@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { Copy, Plus, X } from 'lucide-react';
 import type { MindMapTheme } from '../../core/themes';
+import {
+  resolveDragDropPosition,
+  type DropInsertPosition,
+} from '../../core/uiReorder';
 import { useI18n } from '../../i18n';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
@@ -16,9 +20,15 @@ export const SheetBar: React.FC<SheetBarProps> = ({ theme }) => {
   const renameSheet = useWorkbookStore((s) => s.renameSheet);
   const duplicateSheet = useWorkbookStore((s) => s.duplicateSheet);
   const removeSheet = useWorkbookStore((s) => s.removeSheet);
+  const reorderSheets = useWorkbookStore((s) => s.reorderSheets);
 
   const [editingSheetId, setEditingSheetId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
+  const [draggingSheetId, setDraggingSheetId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    id: string;
+    position: DropInsertPosition;
+  } | null>(null);
   const { t } = useI18n();
 
   const isDark = theme.isDark;
@@ -32,20 +42,94 @@ export const SheetBar: React.FC<SheetBarProps> = ({ theme }) => {
       }`}
     >
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-        {sheets.map((sheet) => {
+        {sheets.map((sheet, idx) => {
           const isActive = sheet.id === activeSheetId;
           const isEditing = editingSheetId === sheet.id;
+          const canDrag = sheets.length > 1 && !isEditing;
+          const isDragging = draggingSheetId === sheet.id;
+          const dropPos = dropTarget?.id === sheet.id ? dropTarget.position : null;
 
           return (
             <div
               key={sheet.id}
+              data-sheet-tab={sheet.id}
+              data-drop-position={dropPos ?? undefined}
+              role="button"
+              tabIndex={isEditing ? -1 : 0}
+              draggable={canDrag}
+              onDragStart={(e) => {
+                if (!canDrag) return;
+                setDraggingSheetId(sheet.id);
+                setDropTarget(null);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('application/x-jotbrink-sheet-tab', sheet.id);
+                e.dataTransfer.setData('text/plain', sheet.id);
+              }}
+              onDragOver={(e) => {
+                const sourceId =
+                  draggingSheetId ?? e.dataTransfer.getData('application/x-jotbrink-sheet-tab');
+                if (!sourceId || sourceId === sheet.id) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                const rect = e.currentTarget.getBoundingClientRect();
+                const pos = resolveDragDropPosition(e.clientX, rect.left, rect.width);
+                if (dropTarget?.id !== sheet.id || dropTarget.position !== pos) {
+                  setDropTarget({ id: sheet.id, position: pos });
+                }
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setDropTarget((prev) => (prev?.id === sheet.id ? null : prev));
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const sourceId =
+                  draggingSheetId || e.dataTransfer.getData('application/x-jotbrink-sheet-tab');
+                const rect = e.currentTarget.getBoundingClientRect();
+                const pos =
+                  dropTarget?.id === sheet.id
+                    ? dropTarget.position
+                    : resolveDragDropPosition(e.clientX, rect.left, rect.width);
+                setDraggingSheetId(null);
+                setDropTarget(null);
+                if (sourceId && sourceId !== sheet.id) {
+                  reorderSheets(sourceId, sheet.id, pos);
+                }
+              }}
+              onDragEnd={() => {
+                setDraggingSheetId(null);
+                setDropTarget(null);
+              }}
               onClick={() => !isEditing && switchSheet(sheet.id)}
+              onKeyDown={(e) => {
+                if (isEditing) return;
+                if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                  e.preventDefault();
+                  const neighborIdx = e.key === 'ArrowLeft' ? idx - 1 : idx + 1;
+                  const neighbor = sheets[neighborIdx];
+                  if (neighbor) {
+                    reorderSheets(sheet.id, neighbor.id, e.key === 'ArrowLeft' ? 'before' : 'after');
+                  }
+                  return;
+                }
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  switchSheet(sheet.id);
+                }
+              }}
               onDoubleClick={() => {
                 setEditingSheetId(sheet.id);
                 setNameDraft(sheet.title);
               }}
-              title={t('toolbar.sheet.renameTitle')}
-              className={`group flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 font-medium transition ${
+              title={
+                sheets.length > 1
+                  ? t('toolbar.sheet.renameAndDragTitle')
+                  : t('toolbar.sheet.renameTitle')
+              }
+              className={`group relative flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 font-medium transition ${
+                isDragging ? 'opacity-45' : ''
+              } ${
                 isActive
                   ? isDark
                     ? 'bg-slate-800 text-indigo-400 shadow-xs ring-1 ring-indigo-500/40'
@@ -55,6 +139,18 @@ export const SheetBar: React.FC<SheetBarProps> = ({ theme }) => {
                     : 'hover:bg-slate-200/60'
               }`}
             >
+              {dropPos === 'before' && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -left-1 top-1 bottom-1 z-20 w-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+                />
+              )}
+              {dropPos === 'after' && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-1 top-1 bottom-1 z-20 w-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+                />
+              )}
               {isEditing ? (
                 <input
                   autoFocus
@@ -83,6 +179,7 @@ export const SheetBar: React.FC<SheetBarProps> = ({ theme }) => {
                 <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
                   <button
                     type="button"
+                    draggable={false}
                     title={t('toolbar.sheet.duplicateTitle')}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -95,6 +192,7 @@ export const SheetBar: React.FC<SheetBarProps> = ({ theme }) => {
                   {sheets.length > 1 && (
                     <button
                       type="button"
+                      draggable={false}
                       title={t('toolbar.sheet.deleteTitle')}
                       onClick={(e) => {
                         e.stopPropagation();

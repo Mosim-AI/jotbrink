@@ -339,6 +339,10 @@ export const toolbarMessages = {
     en: 'Double-click to rename sheet',
     'zh-TW': '雙擊可重新命名畫布',
   },
+  'toolbar.sheet.renameAndDragTitle': {
+    en: 'Drag to reorder · Double-click to rename · Alt+←/→ to nudge',
+    'zh-TW': '拖曳調整畫布順序 · 雙擊重新命名 · Alt+←/→ 微調',
+  },
   'toolbar.sheet.duplicateTitle': { en: 'Duplicate sheet', 'zh-TW': '複製畫布' },
   'toolbar.sheet.deleteTitle': { en: 'Delete sheet', 'zh-TW': '刪除畫布' },
   'toolbar.sheet.addTitle': { en: 'Add new sheet tab', 'zh-TW': '新增畫布分頁' },
@@ -353,6 +357,10 @@ export const toolbarMessages = {
     'zh-TW': '關閉此檔案分頁（關閉前自動存檔）',
   },
   'toolbar.tab.newTitle': { en: 'Open a new blank mind map tab', 'zh-TW': '開啟新空白心智圖分頁' },
+  'toolbar.tab.dragHint': {
+    en: 'Drag to reorder open file tabs · Alt+←/→ to nudge',
+    'zh-TW': '拖曳調整多開檔案分頁順序 · Alt+←/→ 微調',
+  },
   'toolbar.collab.connectedTitle': {
     en: 'Click to configure display name, color & share link ({transport} · {peers} online · Rev #{rev})',
     'zh-TW': '點擊設定協作暱稱／代表色與線上分享連結（{transport} · {peers} 人同檔 · Rev #{rev}）',

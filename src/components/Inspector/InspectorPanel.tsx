@@ -9,6 +9,7 @@ import {
   Columns2,
   Focus,
   GitFork,
+  GripVertical,
   ImagePlus,
   Italic,
   Layers,
@@ -59,6 +60,20 @@ import type {
   TopicShape,
   TweetCardWidth,
 } from '../../core/types';
+import {
+  clearPersistedOrder,
+  DEFAULT_INSPECTOR_SHEET_ORDER,
+  DEFAULT_INSPECTOR_TOPIC_ORDER,
+  isOrderEqual,
+  loadPersistedOrder,
+  reorderArrayByIds,
+  resolveDragDropPosition,
+  savePersistedOrder,
+  UI_ORDER_CHANGED_EVENT,
+  type DropInsertPosition,
+  type InspectorSheetSectionId,
+  type InspectorTopicSectionId,
+} from '../../core/uiReorder';
 import { useI18n } from '../../i18n';
 import { useAllThemes, useUiChromeTheme } from '../../store/useTheme';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
@@ -105,6 +120,14 @@ interface InspectorAccordionProps {
   headerLeft: React.ReactNode;
   headerRight?: React.ReactNode;
   children: React.ReactNode;
+  isDragging?: boolean;
+  dropPosition?: DropInsertPosition | null;
+  dragHint?: string;
+  onHeaderDragStart?: (e: React.DragEvent) => void;
+  onSectionDragOver?: (e: React.DragEvent) => void;
+  onSectionDragLeave?: (e: React.DragEvent) => void;
+  onSectionDrop?: (e: React.DragEvent) => void;
+  onSectionDragEnd?: () => void;
 }
 
 const InspectorAccordion: React.FC<InspectorAccordionProps> = ({
@@ -115,14 +138,56 @@ const InspectorAccordion: React.FC<InspectorAccordionProps> = ({
   headerLeft,
   headerRight,
   children,
+  isDragging = false,
+  dropPosition = null,
+  dragHint,
+  onHeaderDragStart,
+  onSectionDragOver,
+  onSectionDragLeave,
+  onSectionDrop,
+  onSectionDragEnd,
 }) => (
   <section
     data-inspector-section={id}
-    className={`rounded-xl border transition-colors ${sectionCls}`}
+    data-drop-position={dropPosition ?? undefined}
+    onDragOver={onSectionDragOver}
+    onDragLeave={onSectionDragLeave}
+    onDrop={onSectionDrop}
+    onDragEnd={onSectionDragEnd}
+    className={`relative rounded-xl border transition-colors ${sectionCls} ${
+      isDragging ? 'opacity-45' : ''
+    }`}
   >
-    <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+    {dropPosition === 'before' && (
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-1.5 left-2 right-2 z-20 h-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+      />
+    )}
+    {dropPosition === 'after' && (
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-1.5 left-2 right-2 z-20 h-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+      />
+    )}
+    <div
+      data-inspector-section-header={id}
+      draggable={Boolean(onHeaderDragStart)}
+      onDragStart={onHeaderDragStart}
+      className="group/header flex items-center justify-between gap-2 px-3 py-2.5"
+    >
+      {onHeaderDragStart && (
+        <span
+          data-inspector-drag-handle={id}
+          title={dragHint}
+          className="-ml-1 flex shrink-0 cursor-grab items-center rounded p-0.5 opacity-30 transition group-hover/header:opacity-75 hover:!opacity-100 active:cursor-grabbing"
+        >
+          <GripVertical className="h-3.5 w-3.5" />
+        </span>
+      )}
       <button
         type="button"
+        draggable={false}
         data-inspector-section-toggle={id}
         aria-expanded={open}
         onClick={() => onToggle(id)}
@@ -137,6 +202,7 @@ const InspectorAccordion: React.FC<InspectorAccordionProps> = ({
       </button>
       {headerRight && (
         <div
+          draggable={false}
           className="flex shrink-0 items-center gap-1"
           onClick={(e) => e.stopPropagation()}
         >
@@ -207,7 +273,133 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
 
   const [tab, setTab] = useState<'topic' | 'sheet'>('topic');
   const [openSections, setOpenSections] = useState<Record<string, boolean>>(loadInspectorSections);
+  const [topicSectionOrder, setTopicSectionOrder] = useState<InspectorTopicSectionId[]>(() =>
+    loadPersistedOrder('inspectorTopic', DEFAULT_INSPECTOR_TOPIC_ORDER)
+  );
+  const [sheetSectionOrder, setSheetSectionOrder] = useState<InspectorSheetSectionId[]>(() =>
+    loadPersistedOrder('inspectorSheet', DEFAULT_INSPECTOR_SHEET_ORDER)
+  );
+  const [draggingSection, setDraggingSection] = useState<{
+    scope: 'topic' | 'sheet';
+    id: string;
+  } | null>(null);
+  const [dropSectionTarget, setDropSectionTarget] = useState<{
+    scope: 'topic' | 'sheet';
+    id: string;
+    position: DropInsertPosition;
+  } | null>(null);
   const [tagInput, setTagInput] = useState('');
+
+  useEffect(() => {
+    const syncOrders = () => {
+      setTopicSectionOrder(loadPersistedOrder('inspectorTopic', DEFAULT_INSPECTOR_TOPIC_ORDER));
+      setSheetSectionOrder(loadPersistedOrder('inspectorSheet', DEFAULT_INSPECTOR_SHEET_ORDER));
+    };
+    window.addEventListener(UI_ORDER_CHANGED_EVENT, syncOrders);
+    return () => window.removeEventListener(UI_ORDER_CHANGED_EVENT, syncOrders);
+  }, []);
+
+  const isTopicOrderCustomized = !isOrderEqual(topicSectionOrder, DEFAULT_INSPECTOR_TOPIC_ORDER);
+  const isSheetOrderCustomized = !isOrderEqual(sheetSectionOrder, DEFAULT_INSPECTOR_SHEET_ORDER);
+  const isCurrentTabOrderCustomized =
+    tab === 'topic' ? isTopicOrderCustomized : isSheetOrderCustomized;
+
+  const handleResetCurrentTabOrder = () => {
+    if (tab === 'topic') {
+      clearPersistedOrder('inspectorTopic');
+      setTopicSectionOrder([...DEFAULT_INSPECTOR_TOPIC_ORDER]);
+    } else {
+      clearPersistedOrder('inspectorSheet');
+      setSheetSectionOrder([...DEFAULT_INSPECTOR_SHEET_ORDER]);
+    }
+    showToast(t('inspector.order.resetDone'));
+  };
+
+  const getSectionDragProps = (scope: 'topic' | 'sheet', id: string) => {
+    const mime =
+      scope === 'topic'
+        ? 'application/x-jotbrink-inspector-topic'
+        : 'application/x-jotbrink-inspector-sheet';
+    return {
+      isDragging: draggingSection?.scope === scope && draggingSection.id === id,
+      dropPosition:
+        dropSectionTarget?.scope === scope && dropSectionTarget.id === id
+          ? dropSectionTarget.position
+          : null,
+      dragHint: t('inspector.order.dragHint'),
+      onHeaderDragStart: (e: React.DragEvent) => {
+        setDraggingSection({ scope, id });
+        setDropSectionTarget(null);
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData(mime, id);
+        e.dataTransfer.setData('text/plain', id);
+      },
+      onSectionDragOver: (e: React.DragEvent) => {
+        const sourceId =
+          draggingSection?.scope === scope ? draggingSection.id : e.dataTransfer.getData(mime);
+        if (!sourceId || sourceId === id) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const rect = e.currentTarget.getBoundingClientRect();
+        const pos = resolveDragDropPosition(e.clientY, rect.top, rect.height);
+        if (
+          dropSectionTarget?.scope !== scope ||
+          dropSectionTarget.id !== id ||
+          dropSectionTarget.position !== pos
+        ) {
+          setDropSectionTarget({ scope, id, position: pos });
+        }
+      },
+      onSectionDragLeave: (e: React.DragEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setDropSectionTarget((prev) =>
+            prev?.scope === scope && prev.id === id ? null : prev
+          );
+        }
+      },
+      onSectionDrop: (e: React.DragEvent) => {
+        e.preventDefault();
+        const sourceId =
+          (draggingSection?.scope === scope ? draggingSection.id : '') ||
+          e.dataTransfer.getData(mime);
+        const rect = e.currentTarget.getBoundingClientRect();
+        const pos =
+          dropSectionTarget?.scope === scope && dropSectionTarget.id === id
+            ? dropSectionTarget.position
+            : resolveDragDropPosition(e.clientY, rect.top, rect.height);
+        setDraggingSection(null);
+        setDropSectionTarget(null);
+        if (!sourceId || sourceId === id) return;
+        if (scope === 'topic') {
+          const next = reorderArrayByIds(
+            topicSectionOrder,
+            sourceId as InspectorTopicSectionId,
+            id as InspectorTopicSectionId,
+            pos
+          );
+          if (!isOrderEqual(topicSectionOrder, next)) {
+            setTopicSectionOrder(next);
+            savePersistedOrder('inspectorTopic', next);
+          }
+        } else {
+          const next = reorderArrayByIds(
+            sheetSectionOrder,
+            sourceId as InspectorSheetSectionId,
+            id as InspectorSheetSectionId,
+            pos
+          );
+          if (!isOrderEqual(sheetSectionOrder, next)) {
+            setSheetSectionOrder(next);
+            savePersistedOrder('inspectorSheet', next);
+          }
+        }
+      },
+      onSectionDragEnd: () => {
+        setDraggingSection(null);
+        setDropSectionTarget(null);
+      },
+    };
+  };
 
   const toggleSection = (id: string) => {
     setOpenSections((prev) => {
@@ -379,14 +571,27 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setInspectorOpen(false)}
-          title={t('inspector.closeTitle')}
-          className="rounded-lg p-1 opacity-65 transition hover:bg-slate-500/15 hover:opacity-100"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          {isCurrentTabOrderCustomized && (
+            <button
+              type="button"
+              data-inspector-reset-order
+              onClick={handleResetCurrentTabOrder}
+              title={t('inspector.order.resetTitle')}
+              className="rounded-lg p-1 text-indigo-500 opacity-80 transition hover:bg-indigo-500/15 hover:opacity-100"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setInspectorOpen(false)}
+            title={t('inspector.closeTitle')}
+            className="rounded-lg p-1 opacity-65 transition hover:bg-slate-500/15 hover:opacity-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Body */}
@@ -480,24 +685,28 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               </div>
             )}
 
-            {/* Link Card Controls — promoted to top whenever link node(s) are selected */}
-            {selectedLinkIds.length > 0 && (
-              <InspectorAccordion
-                id="link"
-                open={Boolean(openSections.link)}
-                onToggle={toggleSection}
-                sectionCls={sectionCls}
-                headerLeft={
-                  <>
-                    <Link2 className="h-3.5 w-3.5 text-indigo-500" />
-                    <span>
-                      {isMulti
-                        ? t('inspector.link.titleBatch', { count: selectedLinkIds.length })
-                        : t('inspector.link.title')}
-                    </span>
-                  </>
-                }
-              >
+            {/* Reorderable Topic Sections (F7) */}
+            {(() => {
+              const topicSections: Record<InspectorTopicSectionId, React.ReactNode> = {
+                link:
+                  selectedLinkIds.length > 0 ? (
+                    <InspectorAccordion
+                      id="link"
+                      open={Boolean(openSections.link)}
+                      onToggle={toggleSection}
+                      sectionCls={sectionCls}
+                      {...getSectionDragProps('topic', 'link')}
+                      headerLeft={
+                        <>
+                          <Link2 className="h-3.5 w-3.5 text-indigo-500" />
+                          <span>
+                            {isMulti
+                              ? t('inspector.link.titleBatch', { count: selectedLinkIds.length })
+                              : t('inspector.link.title')}
+                          </span>
+                        </>
+                      }
+                    >
                 {!isMulti && topic.link && (
                   <div className="mb-2 truncate font-mono text-[10px] opacity-65">
                     {topic.link.url}
@@ -626,17 +835,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     />
                   </>
                 )}
-              </InspectorAccordion>
-            )}
+                    </InspectorAccordion>
+                  ) : null,
 
-            {/* Phase 3: Visual Elements & Focus */}
-            <InspectorAccordion
-              id="annotations"
-              open={Boolean(openSections.annotations)}
-              onToggle={toggleSection}
-              sectionCls={sectionCls}
-              headerLeft={<span>{t('inspector.section.annotations')}</span>}
-            >
+                annotations: (
+                  <InspectorAccordion
+                    id="annotations"
+                    open={Boolean(openSections.annotations)}
+                    onToggle={toggleSection}
+                    sectionCls={sectionCls}
+                    {...getSectionDragProps('topic', 'annotations')}
+                    headerLeft={<span>{t('inspector.section.annotations')}</span>}
+                  >
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
@@ -755,19 +965,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   }`}
                 />
               </div>
-            </InspectorAccordion>
+                  </InspectorAccordion>
+                ),
 
-            {/* 1. Task Progress */}
-            <InspectorAccordion
-              id="task"
-              open={Boolean(openSections.task)}
-              onToggle={toggleSection}
-              sectionCls={sectionCls}
-              headerLeft={
-                <>
-                  <CheckSquare className="h-3.5 w-3.5 text-emerald-500" />
-                  <span>{t('inspector.task.title')}</span>
-                </>
+                task: (
+                  <InspectorAccordion
+                    id="task"
+                    open={Boolean(openSections.task)}
+                    onToggle={toggleSection}
+                    sectionCls={sectionCls}
+                    {...getSectionDragProps('topic', 'task')}
+                    headerLeft={
+                      <>
+                        <CheckSquare className="h-3.5 w-3.5 text-emerald-500" />
+                        <span>{t('inspector.task.title')}</span>
+                      </>
               }
               headerRight={
                 rollup ? (
@@ -804,16 +1016,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   );
                 })}
               </div>
-            </InspectorAccordion>
+                  </InspectorAccordion>
+                ),
 
-            {/* 2. Markers */}
-            <InspectorAccordion
-              id="markers"
-              open={Boolean(openSections.markers)}
-              onToggle={toggleSection}
-              sectionCls={sectionCls}
-              headerLeft={<span>{t('inspector.markers.title')}</span>}
-            >
+                markers: (
+                  <InspectorAccordion
+                    id="markers"
+                    open={Boolean(openSections.markers)}
+                    onToggle={toggleSection}
+                    sectionCls={sectionCls}
+                    {...getSectionDragProps('topic', 'markers')}
+                    headerLeft={<span>{t('inspector.markers.title')}</span>}
+                  >
               <div className="mb-2 flex flex-wrap gap-1.5">
                 {PRIORITY_MARKERS.map((m) => {
                   const active = topic.markers?.includes(m.id);
@@ -852,18 +1066,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   );
                 })}
               </div>
-            </InspectorAccordion>
+                  </InspectorAccordion>
+                ),
 
-            {/* 3. Labels / Tags (with inline workbook-sync rename & existing tag quick-pick) */}
-            <InspectorAccordion
-              id="labels"
-              open={Boolean(openSections.labels)}
-              onToggle={toggleSection}
-              sectionCls={sectionCls}
-              headerLeft={
-                <>
-                  <Tag className="h-3.5 w-3.5 text-indigo-500" />
-                  <span>{t('inspector.labels.title')}</span>
+                labels: (
+                  <InspectorAccordion
+                    id="labels"
+                    open={Boolean(openSections.labels)}
+                    onToggle={toggleSection}
+                    sectionCls={sectionCls}
+                    {...getSectionDragProps('topic', 'labels')}
+                    headerLeft={
+                      <>
+                        <Tag className="h-3.5 w-3.5 text-indigo-500" />
+                        <span>{t('inspector.labels.title')}</span>
                 </>
               }
               headerRight={
@@ -1118,41 +1334,82 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   </div>
                 );
               })()}
-            </InspectorAccordion>
+                  </InspectorAccordion>
+                ),
 
-            {/* 4. Notes (Markdown) — compact entry to split MD editor (F12) */}
-            <section className={`rounded-xl border px-3 py-2.5 ${sectionCls}`}>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 font-bold">
-                  <StickyNote className="h-3.5 w-3.5 text-amber-500" />
-                  <span>{t('inspector.note.title')}</span>
-                </div>
-                <button
-                  type="button"
-                  data-inspector-open-note-split
-                  onClick={() => openNoteInSplit(topic.id, false)}
-                  title={t('inspector.note.openSplitTitle')}
-                  className="flex items-center gap-1 rounded-md bg-indigo-500/15 px-2 py-1 text-[10.5px] font-semibold text-indigo-500 transition hover:bg-indigo-500/25"
-                >
-                  <Columns2 className="h-3 w-3" />
-                  <span>{t('inspector.note.openSplit')}</span>
-                </button>
-              </div>
-            </section>
+                note: (() => {
+                  const noteDrag = getSectionDragProps('topic', 'note');
+                  return (
+                    <section
+                      data-inspector-section="note"
+                      data-drop-position={noteDrag.dropPosition ?? undefined}
+                      onDragOver={noteDrag.onSectionDragOver}
+                      onDragLeave={noteDrag.onSectionDragLeave}
+                      onDrop={noteDrag.onSectionDrop}
+                      onDragEnd={noteDrag.onSectionDragEnd}
+                      className={`relative rounded-xl border px-3 py-2.5 ${sectionCls} ${
+                        noteDrag.isDragging ? 'opacity-45' : ''
+                      }`}
+                    >
+                      {noteDrag.dropPosition === 'before' && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -top-1.5 left-2 right-2 z-20 h-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+                        />
+                      )}
+                      {noteDrag.dropPosition === 'after' && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -bottom-1.5 left-2 right-2 z-20 h-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+                        />
+                      )}
+                      <div
+                        data-inspector-section-header="note"
+                        draggable
+                        onDragStart={noteDrag.onHeaderDragStart}
+                        className="group/header flex items-center justify-between gap-2"
+                      >
+                        <div className="flex min-w-0 items-center gap-1.5 font-bold">
+                          <span
+                            data-inspector-drag-handle="note"
+                            title={noteDrag.dragHint}
+                            className="-ml-1 flex shrink-0 cursor-grab items-center rounded p-0.5 opacity-30 transition group-hover/header:opacity-75 hover:!opacity-100 active:cursor-grabbing"
+                          >
+                            <GripVertical className="h-3.5 w-3.5" />
+                          </span>
+                          <StickyNote className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                          <span className="truncate">{t('inspector.note.title')}</span>
+                        </div>
+                        <button
+                          type="button"
+                          draggable={false}
+                          data-inspector-open-note-split
+                          onClick={() => openNoteInSplit(topic.id, false)}
+                          title={t('inspector.note.openSplitTitle')}
+                          className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-indigo-500/15 px-2 py-1 text-[10.5px] font-semibold text-indigo-500 transition hover:bg-indigo-500/25"
+                        >
+                          <Columns2 className="h-3 w-3" />
+                          <span>{t('inspector.note.openSplit')}</span>
+                        </button>
+                      </div>
+                    </section>
+                  );
+                })(),
 
-            {/* 5. Node Visual Style */}
-            <InspectorAccordion
-              id="style"
-              open={Boolean(openSections.style)}
-              onToggle={toggleSection}
-              sectionCls={sectionCls}
-              headerLeft={
-                <>
-                  <Palette className="h-3.5 w-3.5 text-indigo-500" />
-                  <span>{t('inspector.style.title')}</span>
-                </>
-              }
-              headerRight={
+                style: (
+                  <InspectorAccordion
+                    id="style"
+                    open={Boolean(openSections.style)}
+                    onToggle={toggleSection}
+                    sectionCls={sectionCls}
+                    {...getSectionDragProps('topic', 'style')}
+                    headerLeft={
+                      <>
+                        <Palette className="h-3.5 w-3.5 text-indigo-500" />
+                        <span>{t('inspector.style.title')}</span>
+                      </>
+                    }
+                    headerRight={
                 <button
                   type="button"
                   onClick={applyResetStyle}
@@ -1262,20 +1519,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   />
                 ))}
               </div>
-            </InspectorAccordion>
+                  </InspectorAccordion>
+                ),
 
-            {/* 6. Local Image Attachment (supports single + multi-select batch width!) */}
-            <InspectorAccordion
-              id="image"
-              open={Boolean(openSections.image)}
-              onToggle={toggleSection}
-              sectionCls={sectionCls}
-              headerLeft={
-                <>
-                  <ImagePlus className="h-3.5 w-3.5 text-sky-500" />
-                  <span>
-                    {isMulti && selectedImageIds.length > 0
-                      ? t('inspector.image.titleBatch', { count: selectedImageIds.length })
+                image: (
+                  <InspectorAccordion
+                    id="image"
+                    open={Boolean(openSections.image)}
+                    onToggle={toggleSection}
+                    sectionCls={sectionCls}
+                    {...getSectionDragProps('topic', 'image')}
+                    headerLeft={
+                      <>
+                        <ImagePlus className="h-3.5 w-3.5 text-sky-500" />
+                        <span>
+                          {isMulti && selectedImageIds.length > 0
+                            ? t('inspector.image.titleBatch', { count: selectedImageIds.length })
                       : t('inspector.image.title')}
                   </span>
                 </>
@@ -1399,7 +1658,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                 onChange={(e) => void handleUploadImage(e)}
                 className="hidden"
               />
-            </InspectorAccordion>
+                  </InspectorAccordion>
+                ),
+              };
+              return topicSectionOrder.map((secId) => (
+                <React.Fragment key={secId}>{topicSections[secId]}</React.Fragment>
+              ));
+            })()}
 
             {inspectorSectionExtensions.length > 0 &&
               (() => {
@@ -1430,20 +1695,24 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
             </div>
           )
         ) : (
-          /* Sheet & File Settings Tab */
+          /* Sheet & File Settings Tab (F7 Reorderable) */
           <>
-            <InspectorAccordion
-              id="sheet-structure"
-              open={Boolean(openSections['sheet-structure'])}
-              onToggle={toggleSection}
-              sectionCls={sectionCls}
-              headerLeft={
-                <>
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-500" />
-                  <span>{t('inspector.sheet.structure')}</span>
-                </>
-              }
-            >
+            {(() => {
+              const sheetSections: Record<InspectorSheetSectionId, React.ReactNode> = {
+                'sheet-structure': (
+                  <InspectorAccordion
+                    id="sheet-structure"
+                    open={Boolean(openSections['sheet-structure'])}
+                    onToggle={toggleSection}
+                    sectionCls={sectionCls}
+                    {...getSectionDragProps('sheet', 'sheet-structure')}
+                    headerLeft={
+                      <>
+                        <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-500" />
+                        <span>{t('inspector.sheet.structure')}</span>
+                      </>
+                    }
+                  >
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
@@ -1500,15 +1769,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   </div>
                 </div>
               )}
-            </InspectorAccordion>
+                  </InspectorAccordion>
+                ),
 
-            <InspectorAccordion
-              id="sheet-link"
-              open={Boolean(openSections['sheet-link'])}
-              onToggle={toggleSection}
-              sectionCls={sectionCls}
-              headerLeft={<span>{t('inspector.sheet.linkMode')}</span>}
-            >
+                'sheet-link': (
+                  <InspectorAccordion
+                    id="sheet-link"
+                    open={Boolean(openSections['sheet-link'])}
+                    onToggle={toggleSection}
+                    sectionCls={sectionCls}
+                    {...getSectionDragProps('sheet', 'sheet-link')}
+                    headerLeft={<span>{t('inspector.sheet.linkMode')}</span>}
+                  >
               <select
                 value={workbook.linkSettings.displayMode}
                 onChange={(e) =>
@@ -1529,19 +1801,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   )
                 )}
               </select>
-            </InspectorAccordion>
+                  </InspectorAccordion>
+                ),
 
-            <InspectorAccordion
-              id="sheet-handdrawn"
-              open={Boolean(openSections['sheet-handdrawn'])}
-              onToggle={toggleSection}
-              sectionCls={sectionCls}
-              headerLeft={
-                <>
-                  <PenTool className="h-3.5 w-3.5 text-amber-500" />
-                  <span>{t('inspector.sheet.handDrawn')}</span>
-                </>
-              }
+                'sheet-handdrawn': (
+                  <InspectorAccordion
+                    id="sheet-handdrawn"
+                    open={Boolean(openSections['sheet-handdrawn'])}
+                    onToggle={toggleSection}
+                    sectionCls={sectionCls}
+                    {...getSectionDragProps('sheet', 'sheet-handdrawn')}
+                    headerLeft={
+                      <>
+                        <PenTool className="h-3.5 w-3.5 text-amber-500" />
+                        <span>{t('inspector.sheet.handDrawn')}</span>
+                      </>
+                    }
               headerRight={
                 <button
                   type="button"
@@ -1564,14 +1839,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               <p className="text-[11px] leading-relaxed opacity-65">
                 {t('inspector.sheet.handDrawnDesc')}
               </p>
-            </InspectorAccordion>
+                  </InspectorAccordion>
+                ),
 
-            <InspectorAccordion
-              id="sheet-themes"
-              open={Boolean(openSections['sheet-themes'])}
-              onToggle={toggleSection}
-              sectionCls={sectionCls}
-              headerLeft={<span>{t('inspector.sheet.themes')}</span>}
+                'sheet-themes': (
+                  <InspectorAccordion
+                    id="sheet-themes"
+                    open={Boolean(openSections['sheet-themes'])}
+                    onToggle={toggleSection}
+                    sectionCls={sectionCls}
+                    {...getSectionDragProps('sheet', 'sheet-themes')}
+                    headerLeft={<span>{t('inspector.sheet.themes')}</span>}
               headerRight={
                 onOpenCustomTheme ? (
                   <button
@@ -1648,7 +1926,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   <span>{t('inspector.sheet.newThemeFromPalette')}</span>
                 </button>
               )}
-            </InspectorAccordion>
+                  </InspectorAccordion>
+                ),
+              };
+              return sheetSectionOrder.map((secId) => (
+                <React.Fragment key={secId}>{sheetSections[secId]}</React.Fragment>
+              ));
+            })()}
 
             {inspectorSectionExtensions.length > 0 &&
               (() => {

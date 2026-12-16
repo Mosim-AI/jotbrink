@@ -86,6 +86,26 @@ export const modalsMessages = {
     en: 'Typography & Fonts',
     'zh-TW': '字體與排版',
   },
+  'settings.appearance.layoutOrderGroup': {
+    en: 'Interface Layout Order',
+    'zh-TW': '介面區塊順序',
+  },
+  'settings.appearance.layoutOrderTitle': {
+    en: 'Manual UI Block Reordering',
+    'zh-TW': '有限度手動排序（分頁、檢視器、側欄與檔案清單）',
+  },
+  'settings.appearance.layoutOrderDesc': {
+    en: 'You can drag to reorder open workbook tabs, canvas sheets, Inspector sections, left sidebar tabs, ink layers, and file cards.',
+    'zh-TW': '支援拖曳重排多開檔案分頁、底部畫布分頁、右側檢視器區塊、左側大綱分頁、塗鴉圖層與檔案抽屜清單。',
+  },
+  'settings.appearance.layoutOrderResetBtn': {
+    en: 'Reset UI Order',
+    'zh-TW': '恢復預設區塊順序',
+  },
+  'settings.appearance.layoutOrderResetDone': {
+    en: 'Restored all customizable UI panels to default order',
+    'zh-TW': '已將所有自訂介面區塊恢復預設順序',
+  },
   'settings.system.configPathLabel': {
     en: 'Standalone Settings File',
     'zh-TW': '獨立設定檔位置',

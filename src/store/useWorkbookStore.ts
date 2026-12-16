@@ -72,6 +72,12 @@ import type {
   ViewMode,
   Workbook,
 } from '../core/types';
+import {
+  isOrderEqual,
+  reorderArrayByIds,
+  reorderItemsByIds,
+  type DropInsertPosition,
+} from '../core/uiReorder';
 import { exportSheetToMarkdown, parseMarkdownToForest } from '../io/markdownCodec';
 import {
   countSubtreeTopics,
@@ -295,6 +301,7 @@ interface WorkbookState {
   openWorkbook: (id: string) => Promise<void>;
   switchWorkbookTab: (id: string) => Promise<void>;
   closeWorkbookTab: (id: string) => Promise<void>;
+  reorderWorkbookTabs: (sourceId: string, targetId: string, position: DropInsertPosition) => void;
   renameWorkbook: (name: string) => void;
   duplicateWorkbook: (id: string) => Promise<void>;
   removeWorkbook: (id: string) => Promise<void>;
@@ -332,6 +339,7 @@ interface WorkbookState {
   renameSheet: (sheetId: string, title: string) => void;
   duplicateSheet: (sheetId: string) => void;
   removeSheet: (sheetId: string) => void;
+  reorderSheets: (sourceId: string, targetId: string, position: DropInsertPosition) => void;
 
   // View Mode, Inspector, Structure, Theme & Per-File Link Settings
   setViewMode: (mode: ViewMode) => void;
@@ -479,6 +487,7 @@ interface WorkbookState {
   toggleInkLayerVisibility: (layerId: string) => void;
   toggleInkLayerLock: (layerId: string) => void;
   reorderInkLayer: (layerId: string, direction: 'up' | 'down') => void;
+  moveInkLayerByDrag: (sourceId: string, targetId: string, visualPosition: DropInsertPosition) => void;
   duplicateInkLayer: (layerId: string) => string | null;
   removeInkLayer: (layerId: string) => void;
   clearAllInkLayers: () => void;
@@ -1218,6 +1227,15 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       await get().openWorkbook(id);
     },
 
+    reorderWorkbookTabs: (sourceId, targetId, position) => {
+      const state = get();
+      if (state.openWorkbookIds.length <= 1) return;
+      const nextIds = reorderArrayByIds(state.openWorkbookIds, sourceId, targetId, position);
+      if (isOrderEqual(state.openWorkbookIds, nextIds)) return;
+      set({ openWorkbookIds: nextIds });
+      void saveOpenWorkbookIds(nextIds);
+    },
+
     closeWorkbookTab: async (id) => {
       const state = get();
       if (state.openWorkbookIds.length <= 1) {
@@ -1894,6 +1912,17 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         }
       );
       get().showToast(t('store.sheet.deleted'));
+    },
+
+    reorderSheets: (sourceId, targetId, position) => {
+      const currentSheets = get().workbook.sheets;
+      if (currentSheets.length <= 1 || sourceId === targetId) return;
+      const currentIds = currentSheets.map((s) => s.id);
+      const nextIds = reorderArrayByIds(currentIds, sourceId, targetId, position);
+      if (isOrderEqual(currentIds, nextIds)) return;
+      commit((draft) => {
+        draft.sheets = reorderItemsByIds(draft.sheets, sourceId, targetId, position);
+      });
     },
 
     // View Mode, Inspector, Structure, Theme & Link Settings
@@ -3715,6 +3744,42 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       if (moved) {
         get().showToast(direction === 'up' ? t('store.ink.layerMovedUp') : t('store.ink.layerMovedDown'));
       }
+    },
+
+    moveInkLayerByDrag: (sourceId, targetId, visualPosition) => {
+      if (sourceId === targetId) return;
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        if (!s.inkLayers) s.inkLayers = [];
+        if (s.strokes && s.strokes.length > 0) {
+          const alreadyMigrated = s.inkLayers.some((l) => l.id === LEGACY_STROKES_LAYER_ID);
+          if (!alreadyMigrated) {
+            s.inkLayers.unshift({
+              id: LEGACY_STROKES_LAYER_ID,
+              name: getLegacyInkLayerName(),
+              x: 0,
+              y: 0,
+              rotation: 0,
+              strokes: s.strokes.map((st) => ({
+                ...st,
+                points: st.points.map((p) => ({ x: p.x, y: p.y })),
+              })),
+              createdAt: s.strokes[0]?.createdAt ?? Date.now(),
+              updatedAt: Date.now(),
+            });
+          }
+          s.strokes = [];
+        }
+        if (s.inkLayers.length <= 1) return;
+        // Sidebar displays layers in reverse order (top of list = highest z-order = end of array).
+        // So visual 'before' maps to array 'after', and visual 'after' maps to array 'before'.
+        const arrayPosition: DropInsertPosition = visualPosition === 'before' ? 'after' : 'before';
+        const prevIds = s.inkLayers.map((l) => l.id);
+        const nextLayers = reorderItemsByIds(s.inkLayers, sourceId, targetId, arrayPosition);
+        const nextIds = nextLayers.map((l) => l.id);
+        if (isOrderEqual(prevIds, nextIds)) return;
+        s.inkLayers = nextLayers;
+      });
     },
 
     duplicateInkLayer: (layerId) => {

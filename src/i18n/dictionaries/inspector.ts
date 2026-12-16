@@ -5,6 +5,18 @@ export const inspectorMessages = {
   'inspector.tab.topic': { en: 'Topic & Style', 'zh-TW': '節點格式與屬性' },
   'inspector.tab.sheet': { en: 'Canvas', 'zh-TW': '畫布設定' },
   'inspector.closeTitle': { en: 'Close Inspector', 'zh-TW': '關閉檢查器' },
+  'inspector.order.dragHint': {
+    en: 'Drag header to reorder panel sections',
+    'zh-TW': '拖曳標題列即可調整區塊順序',
+  },
+  'inspector.order.resetTitle': {
+    en: 'Reset section order to default',
+    'zh-TW': '恢復此分頁區塊預設順序',
+  },
+  'inspector.order.resetDone': {
+    en: 'Restored default Inspector section order',
+    'zh-TW': '已恢復右側檢視器預設區塊順序',
+  },
   'inspector.toast.imageAttached': {
     en: '🖼️ Compressed and attached image to topic',
     'zh-TW': '🖼️ 已自動壓縮並附加圖片至節點',
@@ -364,6 +376,18 @@ export const inspectorMessages = {
 
   // ── File Drawer ──
   'sidebar.files.title': { en: 'My Mind Maps', 'zh-TW': '我的心智圖檔案' },
+  'sidebar.files.dragOrderHint': {
+    en: 'Drag cards to customize file order',
+    'zh-TW': '拖曳卡片即可手動排序檔案',
+  },
+  'sidebar.files.manualOrderActive': {
+    en: 'Manual order active',
+    'zh-TW': '已套用手動排序',
+  },
+  'sidebar.files.resetOrder': {
+    en: 'Sort by recent',
+    'zh-TW': '恢復依最近更新',
+  },
   'sidebar.files.newBlank': { en: 'New Blank', 'zh-TW': '新增空白檔' },
   'sidebar.files.importBtn': { en: 'Import File', 'zh-TW': '匯入 .xmind/MD' },
   'sidebar.files.importTitle': {

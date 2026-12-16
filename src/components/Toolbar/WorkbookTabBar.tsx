@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Columns2,
   FileText,
@@ -10,6 +10,10 @@ import {
   X,
 } from 'lucide-react';
 import type { MindMapTheme } from '../../core/themes';
+import {
+  resolveDragDropPosition,
+  type DropInsertPosition,
+} from '../../core/uiReorder';
 import { useI18n } from '../../i18n';
 import { resolveLocalCollabIdentity, usePresenceStore } from '../../store/usePresenceStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
@@ -32,8 +36,15 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
   const rightWorkbookId = useWorkbookStore((s) => s.rightWorkbookId);
   const switchWorkbookTab = useWorkbookStore((s) => s.switchWorkbookTab);
   const closeWorkbookTab = useWorkbookStore((s) => s.closeWorkbookTab);
+  const reorderWorkbookTabs = useWorkbookStore((s) => s.reorderWorkbookTabs);
   const createNewWorkbook = useWorkbookStore((s) => s.createNewWorkbook);
   const setSplitMode = useWorkbookStore((s) => s.setSplitMode);
+
+  const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    id: string;
+    position: DropInsertPosition;
+  } | null>(null);
 
   const settings = useSettingsStore((s) => s.settings);
   const { t } = useI18n();
@@ -63,26 +74,87 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
     >
       {/* Left: Open Workbook Tabs */}
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1">
-        {openWorkbookIds.map((id) => {
+        {openWorkbookIds.map((id, idx) => {
           const isActive = workbook.id === id;
           const isLeft = splitMode === 'workbook' && leftWorkbookId === id;
           const isRight = splitMode === 'workbook' && rightWorkbookId === id;
           const title = getTabTitle(id);
+          const canDrag = openWorkbookIds.length > 1;
+          const isDragging = draggingTabId === id;
+          const dropPos = dropTarget?.id === id ? dropTarget.position : null;
 
           return (
             <div
               key={id}
               data-workbook-tab={id}
+              data-drop-position={dropPos ?? undefined}
               role="button"
               tabIndex={0}
+              draggable={canDrag}
+              title={canDrag ? t('toolbar.tab.dragHint') : title}
+              onDragStart={(e) => {
+                if (!canDrag) return;
+                setDraggingTabId(id);
+                setDropTarget(null);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('application/x-jotbrink-workbook-tab', id);
+                e.dataTransfer.setData('text/plain', id);
+              }}
+              onDragOver={(e) => {
+                const sourceId =
+                  draggingTabId ?? e.dataTransfer.getData('application/x-jotbrink-workbook-tab');
+                if (!sourceId || sourceId === id) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                const rect = e.currentTarget.getBoundingClientRect();
+                const pos = resolveDragDropPosition(e.clientX, rect.left, rect.width);
+                if (dropTarget?.id !== id || dropTarget.position !== pos) {
+                  setDropTarget({ id, position: pos });
+                }
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setDropTarget((prev) => (prev?.id === id ? null : prev));
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const sourceId =
+                  draggingTabId || e.dataTransfer.getData('application/x-jotbrink-workbook-tab');
+                const rect = e.currentTarget.getBoundingClientRect();
+                const pos =
+                  dropTarget?.id === id
+                    ? dropTarget.position
+                    : resolveDragDropPosition(e.clientX, rect.left, rect.width);
+                setDraggingTabId(null);
+                setDropTarget(null);
+                if (sourceId && sourceId !== id) {
+                  reorderWorkbookTabs(sourceId, id, pos);
+                }
+              }}
+              onDragEnd={() => {
+                setDraggingTabId(null);
+                setDropTarget(null);
+              }}
               onClick={() => void switchWorkbookTab(id)}
               onKeyDown={(e) => {
+                if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                  e.preventDefault();
+                  const neighborIdx = e.key === 'ArrowLeft' ? idx - 1 : idx + 1;
+                  const neighborId = openWorkbookIds[neighborIdx];
+                  if (neighborId) {
+                    reorderWorkbookTabs(id, neighborId, e.key === 'ArrowLeft' ? 'before' : 'after');
+                  }
+                  return;
+                }
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   void switchWorkbookTab(id);
                 }
               }}
-              className={`group flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 transition ${
+              className={`group relative flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 transition ${
+                isDragging ? 'opacity-45' : ''
+              } ${
                 isActive
                   ? isDark
                     ? 'border-indigo-500/60 bg-slate-900 text-white shadow-xs'
@@ -92,6 +164,18 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
                     : 'border-transparent bg-slate-200/50 text-slate-600 hover:bg-white/70 hover:text-slate-900'
               }`}
             >
+              {dropPos === 'before' && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -left-1 top-1 bottom-1 z-20 w-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+                />
+              )}
+              {dropPos === 'after' && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-1 top-1 bottom-1 z-20 w-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+                />
+              )}
               <FileText className="h-3 w-3 shrink-0 opacity-70" />
               <span className="truncate font-semibold">{title}</span>
               {isLeft && (
@@ -115,6 +199,7 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
               {openWorkbookIds.length > 1 && (
                 <button
                   type="button"
+                  draggable={false}
                   title={t('toolbar.tab.closeTitle')}
                   onClick={(e) => {
                     e.stopPropagation();

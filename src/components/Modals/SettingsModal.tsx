@@ -37,6 +37,11 @@ import { SHORTCUT_DEFINITIONS, isShortcutCustomized } from '../../core/shortcuts
 import { getThemeDisplayName, type MindMapTheme } from '../../core/themes';
 import type { GlobalSettings, LinkDisplayMode, ThumbnailSize } from '../../core/types';
 import {
+  hasAnyCustomUiOrder,
+  resetAllCustomUiOrders,
+  UI_ORDER_CHANGED_EVENT,
+} from '../../core/uiReorder';
+import {
   createBaseLanguagePackTemplate,
   detectBrowserLocale,
   getLocaleMeta,
@@ -155,6 +160,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [confirmStopServer, setConfirmStopServer] = useState(false);
   const [stoppingServer, setStoppingServer] = useState(false);
   const [packImportErrors, setPackImportErrors] = useState<string[]>([]);
+  const [hasCustomUiOrder, setHasCustomUiOrder] = useState<boolean>(() => hasAnyCustomUiOrder());
+
+  useEffect(() => {
+    if (!open) return;
+    const sync = () => setHasCustomUiOrder(hasAnyCustomUiOrder());
+    sync();
+    window.addEventListener(UI_ORDER_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(UI_ORDER_CHANGED_EVENT, sync);
+  }, [open]);
 
   const customizedShortcutCount = SHORTCUT_DEFINITIONS.filter((d) =>
     isShortcutCustomized(d.id, settings.customKeybindings)
@@ -1137,6 +1151,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {t('settings.appearance.typographyGroup')}
                   </h3>
                   <FontSettingsSection isDark={isDark} />
+                </section>
+
+                {/* F7: Bounded UI Reorder Reset */}
+                <section>
+                  <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wider opacity-55">
+                    {t('settings.appearance.layoutOrderGroup')}
+                  </h3>
+                  <div className={`divide-y ${dividerCls}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                      <div className="max-w-md">
+                        <div className="text-xs font-semibold">
+                          {t('settings.appearance.layoutOrderTitle')}
+                        </div>
+                        <p className="mt-0.5 text-[11px] opacity-60">
+                          {t('settings.appearance.layoutOrderDesc')}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        data-settings-reset-ui-order
+                        disabled={!hasCustomUiOrder}
+                        onClick={() => {
+                          resetAllCustomUiOrders();
+                          setHasCustomUiOrder(false);
+                          showToast(t('settings.appearance.layoutOrderResetDone'));
+                        }}
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>{t('settings.appearance.layoutOrderResetBtn')}</span>
+                      </button>
+                    </div>
+                  </div>
                 </section>
               </div>
             )}

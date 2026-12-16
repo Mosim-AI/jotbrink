@@ -16,6 +16,7 @@ import {
   EyeOff,
   FileText,
   Filter,
+  GripVertical,
   Image as ImageIcon,
   Layers,
   Link2,
@@ -43,6 +44,17 @@ import {
   topicMatchesFilter,
 } from '../../core/treeOps';
 import type { FilterPreset, TopicNode } from '../../core/types';
+import {
+  DEFAULT_SIDEBAR_TAB_ORDER,
+  isOrderEqual,
+  loadPersistedOrder,
+  reorderArrayByIds,
+  resolveDragDropPosition,
+  savePersistedOrder,
+  UI_ORDER_CHANGED_EVENT,
+  type DropInsertPosition,
+  type SidebarTabId,
+} from '../../core/uiReorder';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
@@ -107,6 +119,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
   const toggleInkLayerVisibility = useWorkbookStore((s) => s.toggleInkLayerVisibility);
   const toggleInkLayerLock = useWorkbookStore((s) => s.toggleInkLayerLock);
   const reorderInkLayer = useWorkbookStore((s) => s.reorderInkLayer);
+  const moveInkLayerByDrag = useWorkbookStore((s) => s.moveInkLayerByDrag);
   const duplicateInkLayer = useWorkbookStore((s) => s.duplicateInkLayer);
   const removeInkLayer = useWorkbookStore((s) => s.removeInkLayer);
   const clearAllInkLayers = useWorkbookStore((s) => s.clearAllInkLayers);
@@ -114,6 +127,26 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
   const deleteLabelAcrossWorkbook = useWorkbookStore((s) => s.deleteLabelAcrossWorkbook);
 
   const [activeTab, setActiveTab] = useState<SidebarTab>('outline');
+  const [sidebarTabOrder, setSidebarTabOrder] = useState<SidebarTabId[]>(() =>
+    loadPersistedOrder('sidebarTabs', DEFAULT_SIDEBAR_TAB_ORDER)
+  );
+  const [draggingSidebarTab, setDraggingSidebarTab] = useState<SidebarTabId | null>(null);
+  const [sidebarTabDrop, setSidebarTabDrop] = useState<{
+    id: SidebarTabId;
+    position: DropInsertPosition;
+  } | null>(null);
+  const [draggingLayerId, setDraggingLayerId] = useState<string | null>(null);
+  const [layerDrop, setLayerDrop] = useState<{
+    id: string;
+    position: DropInsertPosition;
+  } | null>(null);
+
+  useEffect(() => {
+    const syncOrder = () =>
+      setSidebarTabOrder(loadPersistedOrder('sidebarTabs', DEFAULT_SIDEBAR_TAB_ORDER));
+    window.addEventListener(UI_ORDER_CHANGED_EVENT, syncOrder);
+    return () => window.removeEventListener(UI_ORDER_CHANGED_EVENT, syncOrder);
+  }, []);
   const [width, setWidth] = useState(264);
   const [resizing, setResizing] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
@@ -451,91 +484,151 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
         resizing ? 'select-none' : ''
       }`}
     >
-      {/* Top 3-Tab Switcher Header (Outline | Layers | Tags) */}
+      {/* Top 3-Tab Switcher Header (Outline | Layers | Tags — drag-reorderable) */}
       <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-slate-500/15 px-2 py-2">
         <div
-          className={`flex min-w-0 flex-1 items-center rounded-xl p-0.5 text-[11px] font-semibold ${
+          className={`flex min-w-0 flex-1 items-center gap-0.5 rounded-xl p-0.5 text-[11px] font-semibold ${
             isDark ? 'bg-slate-800/90' : 'bg-slate-100/95'
           }`}
         >
-          <button
-            type="button"
-            data-sidebar-tab="outline"
-            onClick={() => setActiveTab('outline')}
-            title={t('sidebar.tab.outlineTitle')}
-            className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1 transition ${
-              activeTab === 'outline'
-                ? isDark
-                  ? 'bg-slate-950 text-indigo-400 shadow-xs'
-                  : 'bg-white text-indigo-600 shadow-xs'
-                : 'opacity-70 hover:opacity-100'
-            }`}
-          >
-            <ListTree className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{t('sidebar.tab.outline')}</span>
-          </button>
+          {sidebarTabOrder.map((tabId) => {
+            const isDragging = draggingSidebarTab === tabId;
+            const dropPos = sidebarTabDrop?.id === tabId ? sidebarTabDrop.position : null;
+            const tabConfig: Record<
+              SidebarTabId,
+              {
+                title: string;
+                label: string;
+                icon: React.ReactNode;
+                badgeCount: number;
+                badgeAttr?: 'layers' | 'tags';
+              }
+            > = {
+              outline: {
+                title: t('sidebar.tab.outlineTitle'),
+                label: t('sidebar.tab.outline'),
+                icon: <ListTree className="h-3.5 w-3.5 shrink-0" />,
+                badgeCount: 0,
+              },
+              layers: {
+                title: t('sidebar.tab.layersTitle'),
+                label: t('sidebar.tab.layers'),
+                icon: <Layers className="h-3.5 w-3.5 shrink-0" />,
+                badgeCount: inkLayers.length,
+                badgeAttr: 'layers',
+              },
+              tags: {
+                title: t('sidebar.tab.tagsTitle'),
+                label: t('sidebar.tab.tags'),
+                icon: <Tag className="h-3.5 w-3.5 shrink-0" />,
+                badgeCount: workbookLabelStats.length,
+                badgeAttr: 'tags',
+              },
+            };
+            const cfg = tabConfig[tabId];
 
-          <button
-            type="button"
-            data-sidebar-tab="layers"
-            onClick={() => setActiveTab('layers')}
-            title={t('sidebar.tab.layersTitle')}
-            className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1 transition ${
-              activeTab === 'layers'
-                ? isDark
-                  ? 'bg-slate-950 text-indigo-400 shadow-xs'
-                  : 'bg-white text-indigo-600 shadow-xs'
-                : 'opacity-70 hover:opacity-100'
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{t('sidebar.tab.layers')}</span>
-            {inkLayers.length > 0 && (
-              <span
-                data-sidebar-layers-count
-                className={`rounded-full px-1 font-mono text-[9.5px] font-bold ${
-                  activeTab === 'layers'
-                    ? 'bg-indigo-500/15 text-indigo-500'
-                    : isDark
-                      ? 'bg-slate-700 text-slate-300'
-                      : 'bg-slate-200 text-slate-600'
+            return (
+              <button
+                key={tabId}
+                type="button"
+                data-sidebar-tab={tabId}
+                data-drop-position={dropPos ?? undefined}
+                draggable
+                onDragStart={(e) => {
+                  setDraggingSidebarTab(tabId);
+                  setSidebarTabDrop(null);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('application/x-jotbrink-sidebar-tab', tabId);
+                  e.dataTransfer.setData('text/plain', tabId);
+                }}
+                onDragOver={(e) => {
+                  const sourceId = (draggingSidebarTab ||
+                    e.dataTransfer.getData('application/x-jotbrink-sidebar-tab')) as
+                    | SidebarTabId
+                    | '';
+                  if (!sourceId || sourceId === tabId) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const pos = resolveDragDropPosition(e.clientX, rect.left, rect.width);
+                  if (sidebarTabDrop?.id !== tabId || sidebarTabDrop.position !== pos) {
+                    setSidebarTabDrop({ id: tabId, position: pos });
+                  }
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setSidebarTabDrop((prev) => (prev?.id === tabId ? null : prev));
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const sourceId = (draggingSidebarTab ||
+                    e.dataTransfer.getData('application/x-jotbrink-sidebar-tab')) as
+                    | SidebarTabId
+                    | '';
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const pos =
+                    sidebarTabDrop?.id === tabId
+                      ? sidebarTabDrop.position
+                      : resolveDragDropPosition(e.clientX, rect.left, rect.width);
+                  setDraggingSidebarTab(null);
+                  setSidebarTabDrop(null);
+                  if (sourceId && sourceId !== tabId) {
+                    const nextOrder = reorderArrayByIds(sidebarTabOrder, sourceId, tabId, pos);
+                    if (!isOrderEqual(sidebarTabOrder, nextOrder)) {
+                      setSidebarTabOrder(nextOrder);
+                      savePersistedOrder('sidebarTabs', nextOrder);
+                    }
+                  }
+                }}
+                onDragEnd={() => {
+                  setDraggingSidebarTab(null);
+                  setSidebarTabDrop(null);
+                }}
+                onClick={() => setActiveTab(tabId)}
+                title={cfg.title}
+                className={`relative flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1 transition ${
+                  isDragging ? 'opacity-45' : ''
+                } ${
+                  activeTab === tabId
+                    ? isDark
+                      ? 'bg-slate-950 text-indigo-400 shadow-xs'
+                      : 'bg-white text-indigo-600 shadow-xs'
+                    : 'opacity-70 hover:opacity-100'
                 }`}
               >
-                {inkLayers.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            data-sidebar-tab="tags"
-            onClick={() => setActiveTab('tags')}
-            title={t('sidebar.tab.tagsTitle')}
-            className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1 transition ${
-              activeTab === 'tags'
-                ? isDark
-                  ? 'bg-slate-950 text-indigo-400 shadow-xs'
-                  : 'bg-white text-indigo-600 shadow-xs'
-                : 'opacity-70 hover:opacity-100'
-            }`}
-          >
-            <Tag className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{t('sidebar.tab.tags')}</span>
-            {workbookLabelStats.length > 0 && (
-              <span
-                data-sidebar-tags-count
-                className={`rounded-full px-1 font-mono text-[9.5px] font-bold ${
-                  activeTab === 'tags'
-                    ? 'bg-indigo-500/15 text-indigo-500'
-                    : isDark
-                      ? 'bg-slate-700 text-slate-300'
-                      : 'bg-slate-200 text-slate-600'
-                }`}
-              >
-                {workbookLabelStats.length}
-              </span>
-            )}
-          </button>
+                {dropPos === 'before' && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -left-0.5 top-1 bottom-1 z-20 w-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+                  />
+                )}
+                {dropPos === 'after' && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-0.5 top-1 bottom-1 z-20 w-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+                  />
+                )}
+                {cfg.icon}
+                <span className="truncate">{cfg.label}</span>
+                {cfg.badgeCount > 0 && (
+                  <span
+                    data-sidebar-layers-count={cfg.badgeAttr === 'layers' ? '' : undefined}
+                    data-sidebar-tags-count={cfg.badgeAttr === 'tags' ? '' : undefined}
+                    className={`rounded-full px-1 font-mono text-[9.5px] font-bold ${
+                      activeTab === tabId
+                        ? 'bg-indigo-500/15 text-indigo-500'
+                        : isDark
+                          ? 'bg-slate-700 text-slate-300'
+                          : 'bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {cfg.badgeCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
 
         <button
@@ -849,14 +942,65 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                   const canMoveUp = revIdx > 0;
                   const canMoveDown = revIdx < reversedInkLayers.length - 1;
                   const fallbackLayerName = getLegacyInkLayerName(locale);
+                  const canDragLayer = reversedInkLayers.length > 1 && !isEditingName;
+                  const isDraggingLayer = draggingLayerId === layer.id;
+                  const layerDropPos = layerDrop?.id === layer.id ? layerDrop.position : null;
 
                   return (
                     <div
                       key={layer.id}
                       data-layer-item={layer.id}
                       data-layer-selected={isSelected ? 'true' : undefined}
+                      data-drop-position={layerDropPos ?? undefined}
+                      draggable={canDragLayer}
+                      onDragStart={(e) => {
+                        if (!canDragLayer) return;
+                        setDraggingLayerId(layer.id);
+                        setLayerDrop(null);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('application/x-jotbrink-ink-layer', layer.id);
+                        e.dataTransfer.setData('text/plain', layer.id);
+                      }}
+                      onDragOver={(e) => {
+                        const sourceId =
+                          draggingLayerId ?? e.dataTransfer.getData('application/x-jotbrink-ink-layer');
+                        if (!sourceId || sourceId === layer.id) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const pos = resolveDragDropPosition(e.clientY, rect.top, rect.height);
+                        if (layerDrop?.id !== layer.id || layerDrop.position !== pos) {
+                          setLayerDrop({ id: layer.id, position: pos });
+                        }
+                      }}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                          setLayerDrop((prev) => (prev?.id === layer.id ? null : prev));
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const sourceId =
+                          draggingLayerId || e.dataTransfer.getData('application/x-jotbrink-ink-layer');
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const pos =
+                          layerDrop?.id === layer.id
+                            ? layerDrop.position
+                            : resolveDragDropPosition(e.clientY, rect.top, rect.height);
+                        setDraggingLayerId(null);
+                        setLayerDrop(null);
+                        if (sourceId && sourceId !== layer.id) {
+                          moveInkLayerByDrag(sourceId, layer.id, pos);
+                        }
+                      }}
+                      onDragEnd={() => {
+                        setDraggingLayerId(null);
+                        setLayerDrop(null);
+                      }}
                       onClick={() => focusInkLayer(layer.id)}
-                      className={`cursor-pointer rounded-xl border p-2 text-xs transition ${
+                      className={`group relative cursor-pointer rounded-xl border p-2 text-xs transition ${
+                        isDraggingLayer ? 'opacity-45' : ''
+                      } ${
                         isSelected
                           ? isDark
                             ? 'border-indigo-500/70 bg-indigo-500/15'
@@ -866,8 +1010,26 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
                             : 'border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50'
                       } ${isHidden ? 'opacity-55' : ''}`}
                     >
+                      {layerDropPos === 'before' && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -top-1 left-2 right-2 z-20 h-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+                        />
+                      )}
+                      {layerDropPos === 'after' && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -bottom-1 left-2 right-2 z-20 h-0.5 rounded-full bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.75)]"
+                        />
+                      )}
                       {/* Row 1: Swatch + Layer Name + Badges */}
                       <div className="flex items-center gap-1.5">
+                        {canDragLayer && (
+                          <GripVertical
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0 cursor-grab opacity-30 transition group-hover:opacity-75"
+                          />
+                        )}
                         <span
                           className="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-500/30"
                           style={{ backgroundColor: previewColor }}
