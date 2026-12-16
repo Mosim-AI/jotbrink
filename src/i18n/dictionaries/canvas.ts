@@ -54,6 +54,22 @@ export const canvasMessages = {
     en: '✨ Release to detach as floating topic (entire subtree moves together)',
     'zh-TW': '✨ 放開即可脫離為自由主題（整棵子樹一起移動）',
   },
+  'canvas.dropHint.moveRoot': {
+    en: '↔ Dragging central topic (entire mind map moves together; click "Reset Align" to recenter)',
+    'zh-TW': '↔ 移動主節點位置（整棵心智圖同步跟隨，可按左上角「重置對齊」歸位）',
+  },
+  'canvas.dropHint.reorderBefore': {
+    en: '↑ Release to place above "{title}"',
+    'zh-TW': '↑ 放開即可排在「{title}」上方',
+  },
+  'canvas.dropHint.reorderAfter': {
+    en: '↓ Release to place below "{title}"',
+    'zh-TW': '↓ 放開即可排在「{title}」下方',
+  },
+  'canvas.dropHint.reparentChild': {
+    en: '↳ Release to attach as subtopic of "{title}"',
+    'zh-TW': '↳ 放開即可成為「{title}」的子節點',
+  },
   'canvas.dropHint.snapGridBadge': { en: '🧲 {size}px Grid Snap', 'zh-TW': '🧲 {size}px 網格吸附' },
   'canvas.dropHint.externalImage': {
     en: 'Drop to add image to mind map (drop on topic to attach, or on canvas to create image topic)',
@@ -133,6 +149,42 @@ export const canvasMessages = {
   'canvas.ink.exitTitle': {
     en: 'Finish drawing and pack into a movable/rotatable layer (Esc or Ctrl+Shift+D)',
     'zh-TW': '完成繪製並收合為單一可移動／旋轉圖層 (Esc 或 Ctrl+Shift+D)',
+  },
+  'canvas.ink.shapesGroupTitle': {
+    en: 'Shapes: Line (L) / Circle (C) / Rectangle (R)',
+    'zh-TW': '幾何形狀：直線 (L)／圓圈 (C)／方格 (R)',
+  },
+  'canvas.ink.widthPopoverHeader': {
+    en: 'Pen Width',
+    'zh-TW': '筆畫粗細',
+  },
+  'canvas.ink.stylePopoverTitle': {
+    en: 'Line style, arrows & shape fill',
+    'zh-TW': '線型、箭頭與填底樣式',
+  },
+  'canvas.ink.linePatternHeader': {
+    en: 'Stroke Style',
+    'zh-TW': '線條樣式',
+  },
+  'canvas.ink.arrowHeader': {
+    en: 'Arrowhead',
+    'zh-TW': '箭頭樣式',
+  },
+  'canvas.ink.shapeFillHeader': {
+    en: 'Shape Fill',
+    'zh-TW': '形狀填底',
+  },
+  'canvas.ink.layersPopoverTitle': {
+    en: 'Ink layers ({count}) — New layer, visibility & clear',
+    'zh-TW': '塗鴉圖層（{count} 層）— 新圖層、顯示切換與清除',
+  },
+  'canvas.ink.hideAllShort': {
+    en: 'Hide Layers',
+    'zh-TW': '隱藏圖層',
+  },
+  'canvas.ink.showAllShort': {
+    en: 'Show Layers',
+    'zh-TW': '顯示圖層',
   },
 
   // ── MindMapCanvas Mode Switcher Pill ──

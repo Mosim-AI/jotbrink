@@ -14,6 +14,7 @@ interface InkColorPopoverProps {
   color: string;
   opacity: number;
   theme: MindMapTheme;
+  placement?: 'top' | 'bottom';
   onChangeColor: (hex: string) => void;
   onChangeOpacity: (opacity: number) => void;
   onClose: () => void;
@@ -40,6 +41,7 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
   color,
   opacity,
   theme,
+  placement = 'bottom',
   onChangeColor,
   onChangeOpacity,
   onClose,
@@ -190,7 +192,11 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
       data-ink-color-popover
       onMouseDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
-      className={`absolute left-0 top-full z-50 mt-2 w-[264px] rounded-2xl border p-3 shadow-2xl backdrop-blur-md ${
+      className={`absolute z-50 w-[264px] rounded-2xl border p-3 shadow-2xl backdrop-blur-md ${
+        placement === 'top'
+          ? 'bottom-full left-1/2 mb-3 -translate-x-1/2'
+          : 'left-0 top-full mt-2'
+      } ${
         isDark
           ? 'border-slate-700/90 bg-slate-900/95 text-slate-100'
           : 'border-slate-200/90 bg-white/98 text-slate-800'
@@ -253,6 +259,8 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
             step={1}
             value={Math.round(hsv.h)}
             onChange={(e) => handleHueChange(Number(e.target.value))}
+            onMouseUp={(e) => e.currentTarget.blur()}
+            onPointerUp={(e) => e.currentTarget.blur()}
             className="h-2.5 w-full cursor-pointer appearance-none rounded-full outline-none"
             style={{
               background:
@@ -278,6 +286,8 @@ export const InkColorPopover: React.FC<InkColorPopoverProps> = ({
                 step={1}
                 value={opacityPct}
                 onChange={(e) => onChangeOpacity(Number(e.target.value) / 100)}
+                onMouseUp={(e) => e.currentTarget.blur()}
+                onPointerUp={(e) => e.currentTarget.blur()}
                 className="h-2.5 w-full cursor-pointer appearance-none bg-transparent outline-none"
               />
             </div>

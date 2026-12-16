@@ -326,8 +326,10 @@ function computeMindMapLayout(
     const rootSize = getSize(root, 0, measuredSizes, workbookSettings, globalSettings);
     sizeCache.set(root.id, rootSize);
 
-    const rootX = -rootSize.width / 2;
-    const rootY = -rootSize.height / 2;
+    const rootOffsetX = root.freeOffset?.dx ?? 0;
+    const rootOffsetY = root.freeOffset?.dy ?? 0;
+    const rootX = -rootSize.width / 2 + rootOffsetX;
+    const rootY = -rootSize.height / 2 + rootOffsetY;
 
     nodes[root.id] = {
       id: root.id,
@@ -363,7 +365,7 @@ function computeMindMapLayout(
       }
       totalHeight += MIND_MAP_V_GAP_MAIN * (items.length - 1);
 
-      let cursorY = -totalHeight / 2;
+      let cursorY = -totalHeight / 2 + rootOffsetY;
       const anchorX =
         side === 'right'
           ? rootX + rootSize.width + MIND_MAP_H_GAP_ROOT
@@ -546,7 +548,10 @@ function computeTreeChartLayout(
   };
 
   if (root) {
-    visit(root.id, 0, -1, 0, false);
+    const rootOffsetX = root.freeOffset?.dx ?? 0;
+    const rootOffsetY = root.freeOffset?.dy ?? 0;
+    cursorY = rootOffsetY;
+    visit(root.id, 0, -1, rootOffsetX, false);
   }
 
   // Floating topics & their complete subtrees (preserved across Mind Map <-> Tree Chart!)
@@ -724,8 +729,10 @@ function computeLogicChartLayout(
     const rootSize = getSize(root, 0, measuredSizes, workbookSettings, globalSettings);
     sizeCache.set(root.id, rootSize);
 
-    const rootX = -rootSize.width / 2;
-    const rootY = -rootSize.height / 2;
+    const rootOffsetX = root.freeOffset?.dx ?? 0;
+    const rootOffsetY = root.freeOffset?.dy ?? 0;
+    const rootX = -rootSize.width / 2 + rootOffsetX;
+    const rootY = -rootSize.height / 2 + rootOffsetY;
 
     nodes[root.id] = {
       id: root.id,
@@ -764,7 +771,7 @@ function computeLogicChartLayout(
       }
       totalHeight += vGapMain * (items.length - 1);
 
-      let cursorY = -totalHeight / 2;
+      let cursorY = -totalHeight / 2 + rootOffsetY;
       const anchorX =
         side === 'right' ? rootX + rootSize.width + hGapRoot : rootX - hGapRoot;
       const rootFromX = side === 'right' ? rootX + rootSize.width : rootX;

@@ -4,14 +4,23 @@ import {
   buildCubicRelationshipGeometry,
   computeBoundariesLayout,
   computeDefaultRelationshipControlOffsets,
+  computeDynamicMidpointRelationship,
   computeMidpointToCubicOffsets,
+  computeNodeAnchorSide,
   computeNodeEdgeAnchor,
   computeRelationshipsLayout,
   computeSummariesLayout,
+  getNodeSideAnchor,
   type RelationshipGeometry,
 } from '../../core/layout/visualElementsLayout';
 import type { MindMapTheme } from '../../core/themes';
-import type { ControlPointOffset, LayoutResult, RelationshipItem, Sheet } from '../../core/types';
+import type {
+  ControlPointOffset,
+  LayoutResult,
+  RelationshipAnchorSide,
+  RelationshipItem,
+  Sheet,
+} from '../../core/types';
 import { useI18n } from '../../i18n';
 
 interface AnnotationsLayerProps {
@@ -30,12 +39,15 @@ interface AnnotationsLayerProps {
   onUpdateRelationshipCurve?: (
     id: string,
     cp1Offset: ControlPointOffset,
-    cp2Offset: ControlPointOffset
+    cp2Offset: ControlPointOffset,
+    sourceAnchor?: RelationshipAnchorSide,
+    targetAnchor?: RelationshipAnchorSide
   ) => void;
   onReattachRelationship?: (
     id: string,
     end: 'source' | 'target',
-    newTopicId: string
+    newTopicId: string,
+    anchorSide?: RelationshipAnchorSide
   ) => void;
   onResetRelationshipCurve?: (id: string) => void;
   onRemoveRelationship: (id: string) => void;
@@ -44,6 +56,12 @@ interface AnnotationsLayerProps {
 interface ActiveMidpointDrag {
   kind: 'midpoint';
   relId: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  sourceAnchor: RelationshipAnchorSide;
+  targetAnchor: RelationshipAnchorSide;
   cp1Offset: ControlPointOffset;
   cp2Offset: ControlPointOffset;
 }
@@ -55,6 +73,7 @@ interface ActiveEndpointDrag {
   worldX: number;
   worldY: number;
   hoverTopicId: string | null;
+  snappedAnchor?: RelationshipAnchorSide;
 }
 
 type ActiveRelDrag = ActiveMidpointDrag | ActiveEndpointDrag;
@@ -108,15 +127,21 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
 
         if (activeDrag.kind === 'midpoint') {
           const geom = buildCubicRelationshipGeometry(
-            r.x1,
-            r.y1,
-            r.x2,
-            r.y2,
+            activeDrag.x1,
+            activeDrag.y1,
+            activeDrag.x2,
+            activeDrag.y2,
             activeDrag.cp1Offset,
             activeDrag.cp2Offset
           );
           return {
             ...r,
+            x1: activeDrag.x1,
+            y1: activeDrag.y1,
+            x2: activeDrag.x2,
+            y2: activeDrag.y2,
+            sourceAnchor: activeDrag.sourceAnchor,
+            targetAnchor: activeDrag.targetAnchor,
             cp1x: geom.cp1x,
             cp1y: geom.cp1y,
             cp2x: geom.cp2x,
@@ -130,7 +155,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
           };
         }
 
-        // Endpoint drag preview (MindNode re-attach)
+        // Endpoint drag preview (MindNode re-attach + same-node 4-side dynamic snap)
         const fixedNode =
           activeDrag.end === 'source'
             ? layout.nodes[r.targetTopicId]
@@ -144,11 +169,13 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
 
         if (activeDrag.end === 'source') {
           const movingPoint = hoveredNode
-            ? computeNodeEdgeAnchor(
-                hoveredNode,
-                fixedNode ? fixedNode.x + fixedNode.width / 2 : r.x2,
-                fixedNode ? fixedNode.y + fixedNode.height / 2 : r.y2
-              )
+            ? activeDrag.snappedAnchor
+              ? getNodeSideAnchor(hoveredNode, activeDrag.snappedAnchor)
+              : computeNodeEdgeAnchor(
+                  hoveredNode,
+                  fixedNode ? fixedNode.x + fixedNode.width / 2 : r.x2,
+                  fixedNode ? fixedNode.y + fixedNode.height / 2 : r.y2
+                )
             : { x: activeDrag.worldX, y: activeDrag.worldY };
           const fixedAnchor = fixedNode
             ? computeNodeEdgeAnchor(fixedNode, movingPoint.x, movingPoint.y)
@@ -159,11 +186,13 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
           y2 = fixedAnchor.y;
         } else {
           const movingPoint = hoveredNode
-            ? computeNodeEdgeAnchor(
-                hoveredNode,
-                fixedNode ? fixedNode.x + fixedNode.width / 2 : r.x1,
-                fixedNode ? fixedNode.y + fixedNode.height / 2 : r.y1
-              )
+            ? activeDrag.snappedAnchor
+              ? getNodeSideAnchor(hoveredNode, activeDrag.snappedAnchor)
+              : computeNodeEdgeAnchor(
+                  hoveredNode,
+                  fixedNode ? fixedNode.x + fixedNode.width / 2 : r.x1,
+                  fixedNode ? fixedNode.y + fixedNode.height / 2 : r.y1
+                )
             : { x: activeDrag.worldX, y: activeDrag.worldY };
           const fixedAnchor = fixedNode
             ? computeNodeEdgeAnchor(fixedNode, movingPoint.x, movingPoint.y)
@@ -230,23 +259,34 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
       const startMidX = rel.midX;
       const startMidY = rel.midY;
       const safeZoom = Math.max(0.2, cameraZoom);
+      const srcNode = layout.nodes[rel.sourceTopicId];
+      const tgtNode = layout.nodes[rel.targetTopicId];
+
+      const computeStep = (mx: number, my: number) => {
+        if (srcNode && tgtNode) {
+          return computeDynamicMidpointRelationship(srcNode, tgtNode, mx, my);
+        }
+        const offsets = computeMidpointToCubicOffsets(rel.x1, rel.y1, rel.x2, rel.y2, mx, my);
+        return {
+          x1: rel.x1,
+          y1: rel.y1,
+          x2: rel.x2,
+          y2: rel.y2,
+          sourceAnchor: rel.sourceAnchor,
+          targetAnchor: rel.targetAnchor,
+          cp1Offset: offsets.cp1Offset,
+          cp2Offset: offsets.cp2Offset,
+        };
+      };
 
       let started = !requireThreshold;
-      let latest = computeMidpointToCubicOffsets(
-        rel.x1,
-        rel.y1,
-        rel.x2,
-        rel.y2,
-        startMidX,
-        startMidY
-      );
+      let latest = computeStep(startMidX, startMidY);
 
       if (started) {
         setActiveDrag({
           kind: 'midpoint',
           relId: rel.id,
-          cp1Offset: latest.cp1Offset,
-          cp2Offset: latest.cp2Offset,
+          ...latest,
         });
       }
 
@@ -259,19 +299,11 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
         }
         const nextMidX = startMidX + dxScreen / safeZoom;
         const nextMidY = startMidY + dyScreen / safeZoom;
-        latest = computeMidpointToCubicOffsets(
-          rel.x1,
-          rel.y1,
-          rel.x2,
-          rel.y2,
-          nextMidX,
-          nextMidY
-        );
+        latest = computeStep(nextMidX, nextMidY);
         setActiveDrag({
           kind: 'midpoint',
           relId: rel.id,
-          cp1Offset: latest.cp1Offset,
-          cp2Offset: latest.cp2Offset,
+          ...latest,
         });
       };
 
@@ -281,7 +313,13 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
         window.removeEventListener('blur', onUp);
         setActiveDrag(null);
         if (started) {
-          onUpdateRelationshipCurve?.(rel.id, latest.cp1Offset, latest.cp2Offset);
+          onUpdateRelationshipCurve?.(
+            rel.id,
+            latest.cp1Offset,
+            latest.cp2Offset,
+            latest.sourceAnchor,
+            latest.targetAnchor
+          );
         }
       };
 
@@ -308,13 +346,17 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
       const startClientY = e.clientY;
       const startWorldX = end === 'source' ? rel.x1 : rel.x2;
       const startWorldY = end === 'source' ? rel.y1 : rel.y2;
+      const currentEndId = end === 'source' ? rel.sourceTopicId : rel.targetTopicId;
+      const currentAnchorSide = end === 'source' ? rel.sourceAnchor : rel.targetAnchor;
       const fixedTopicId = end === 'source' ? rel.targetTopicId : rel.sourceTopicId;
+      const fixedNode = layout.nodes[fixedTopicId];
       const safeZoom = Math.max(0.2, cameraZoom);
 
-      let latestHoverId: string | null = null;
+      let latestHoverId: string | null = currentEndId;
+      let latestSnappedAnchor: RelationshipAnchorSide | undefined = currentAnchorSide;
 
       const hitTestTopic = (wx: number, wy: number): string | null => {
-        const pad = 10;
+        const pad = 16;
         for (const n of layout.nodeList) {
           if (n.id === fixedTopicId) continue;
           if (
@@ -329,23 +371,53 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
         return null;
       };
 
+      const resolveHoveredAnchor = (
+        hoverId: string | null,
+        wx: number,
+        wy: number
+      ): RelationshipAnchorSide | undefined => {
+        if (!hoverId) return undefined;
+        const hoveredNode = layout.nodes[hoverId];
+        if (!hoveredNode) return undefined;
+        if (hoverId === currentEndId) {
+          return computeNodeAnchorSide(hoveredNode, wx, wy);
+        }
+        // When hovering another node: if near perimeter snap to cursor side; if in inner core snap toward fixed node
+        const cx = hoveredNode.x + hoveredNode.width / 2;
+        const cy = hoveredNode.y + hoveredNode.height / 2;
+        const inInnerCore =
+          Math.abs(wx - cx) < hoveredNode.width * 0.25 &&
+          Math.abs(wy - cy) < hoveredNode.height * 0.25;
+        if (inInnerCore && fixedNode) {
+          return computeNodeAnchorSide(
+            hoveredNode,
+            fixedNode.x + fixedNode.width / 2,
+            fixedNode.y + fixedNode.height / 2
+          );
+        }
+        return computeNodeAnchorSide(hoveredNode, wx, wy);
+      };
+
       setActiveDrag({
         kind: 'endpoint',
         relId: rel.id,
         end,
         worldX: startWorldX,
         worldY: startWorldY,
-        hoverTopicId: null,
+        hoverTopicId: currentEndId,
+        snappedAnchor: currentAnchorSide,
       });
 
       const onMove = (ev: MouseEvent) => {
         const wx = startWorldX + (ev.clientX - startClientX) / safeZoom;
         const wy = startWorldY + (ev.clientY - startClientY) / safeZoom;
         const hoverId = hitTestTopic(wx, wy);
+        const snappedAnchor = resolveHoveredAnchor(hoverId, wx, wy);
         if (hoverId !== latestHoverId) {
           latestHoverId = hoverId;
-          onHoverReattachTopic?.(hoverId);
+          onHoverReattachTopic?.(hoverId && hoverId !== currentEndId ? hoverId : null);
         }
+        latestSnappedAnchor = snappedAnchor;
         setActiveDrag({
           kind: 'endpoint',
           relId: rel.id,
@@ -353,6 +425,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
           worldX: wx,
           worldY: wy,
           hoverTopicId: hoverId,
+          snappedAnchor,
         });
       };
 
@@ -362,9 +435,12 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
         window.removeEventListener('blur', onUp);
         setActiveDrag(null);
         onHoverReattachTopic?.(null);
-        const currentEndId = end === 'source' ? rel.sourceTopicId : rel.targetTopicId;
-        if (latestHoverId && latestHoverId !== fixedTopicId && latestHoverId !== currentEndId) {
-          onReattachRelationship?.(rel.id, end, latestHoverId);
+        if (latestHoverId && latestHoverId !== fixedTopicId) {
+          if (latestHoverId !== currentEndId) {
+            onReattachRelationship?.(rel.id, end, latestHoverId, latestSnappedAnchor);
+          } else if (latestSnappedAnchor && latestSnappedAnchor !== currentAnchorSide) {
+            onReattachRelationship?.(rel.id, end, currentEndId, latestSnappedAnchor);
+          }
         }
       };
 

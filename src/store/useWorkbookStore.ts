@@ -131,7 +131,7 @@ export type SecondaryViewKind =
 
 export interface CanvasGroupMoveItem {
   topicId: string;
-  kind: 'move-floating' | 'offset-main' | 'detach';
+  kind: 'move-floating' | 'offset-main' | 'offset-root' | 'detach';
   x?: number;
   y?: number;
   freeOffset?: { dx: number; dy: number } | null;
@@ -410,6 +410,7 @@ interface WorkbookState {
     sideOverride?: 'left' | 'right',
     logicSideOverride?: 'left' | 'right'
   ) => void;
+  setRootFreeOffset: (offset: { dx: number; dy: number } | null) => void;
   resetAllBranchOffsets: () => void;
 
   // Styles, Markers, Tasks, Tags, Notes & Images
@@ -2647,7 +2648,27 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         const sheet = getActiveSheet(draft);
         for (const item of moves) {
           const node = sheet.topics[item.topicId];
-          if (!node || item.topicId === sheet.rootTopicId) continue;
+          if (!node) continue;
+
+          if (item.kind === 'offset-root') {
+            if (!sheet.rootTopicId || item.topicId !== sheet.rootTopicId) continue;
+            if (
+              !item.freeOffset ||
+              (Math.abs(item.freeOffset.dx) < 1 && Math.abs(item.freeOffset.dy) < 1)
+            ) {
+              delete node.freeOffset;
+            } else {
+              node.freeOffset = {
+                dx: Math.round(item.freeOffset.dx),
+                dy: Math.round(item.freeOffset.dy),
+              };
+            }
+            movedCount += 1;
+            affectedIds.push(item.topicId);
+            continue;
+          }
+
+          if (item.topicId === sheet.rootTopicId) continue;
 
           if (item.kind === 'move-floating' && typeof item.x === 'number' && typeof item.y === 'number') {
             const ref = sheet.floatingTopics?.find((f) => f.topicId === item.topicId);
@@ -2739,6 +2760,19 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           delete node.freeOffset;
         } else {
           node.freeOffset = { dx: Math.round(offset.dx), dy: Math.round(offset.dy) };
+        }
+      });
+    },
+
+    setRootFreeOffset: (offset) => {
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        const root = sheet.rootTopicId ? sheet.topics[sheet.rootTopicId] : undefined;
+        if (!root) return;
+        if (!offset || (Math.abs(offset.dx) < 1 && Math.abs(offset.dy) < 1)) {
+          delete root.freeOffset;
+        } else {
+          root.freeOffset = { dx: Math.round(offset.dx), dy: Math.round(offset.dy) };
         }
       });
     },
@@ -3343,6 +3377,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           Object.assign(item, patch);
           if ('cp1Offset' in patch && patch.cp1Offset === undefined) delete item.cp1Offset;
           if ('cp2Offset' in patch && patch.cp2Offset === undefined) delete item.cp2Offset;
+          if ('sourceAnchor' in patch && patch.sourceAnchor === undefined) delete item.sourceAnchor;
+          if ('targetAnchor' in patch && patch.targetAnchor === undefined) delete item.targetAnchor;
         }
       });
     },
@@ -3354,6 +3390,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         if (item) {
           delete item.cp1Offset;
           delete item.cp2Offset;
+          delete item.sourceAnchor;
+          delete item.targetAnchor;
         }
       });
       get().showToast(t('store.relationship.resetCurve'));

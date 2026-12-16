@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useNodeCardRenderers } from '../../core/extensions';
 import { extractImagesFromDataTransfer } from '../../core/imageUtils';
+import { resolveNodeDropPlacement } from '../../core/layout/dragDropResolver';
 import {
   extractUrlsFromPaste,
   getLinkDisplayModeMeta,
@@ -91,6 +92,7 @@ interface TopicNodeViewProps {
   onDragHoverTopic: (targetId: string, placement: DropPlacement, sideHint?: 'left' | 'right') => void;
   onDropOnTopic: (targetId: string, placement: DropPlacement, sideHint?: 'left' | 'right') => void;
   onDragEndTopic: () => void;
+  onStartRootDrag?: (e: React.MouseEvent<HTMLDivElement>, onMoved?: () => void) => void;
   onLongPressTopic?: (id: string) => void;
 }
 
@@ -137,6 +139,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
     onDragHoverTopic,
     onDropOnTopic,
     onDragEndTopic,
+    onStartRootDrag,
     onLongPressTopic,
   }) => {
     const { t, locale } = useI18n();
@@ -274,13 +277,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
       const rect = e.currentTarget.getBoundingClientRect();
       const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
       const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
-
-      if (isRoot) {
-        return { placement: 'child', sideHint: relX < 0.5 ? 'left' : 'right' };
-      }
-      if (relY < 0.25) return { placement: 'before' };
-      if (relY > 0.75) return { placement: 'after' };
-      return { placement: 'child' };
+      return resolveNodeDropPlacement(isRoot, relX, relY);
     };
 
     const hasChildren = topic.childrenIds.length > 0;
@@ -950,15 +947,11 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
           </div>
         )}
 
-        {/* Drop Indicator: Before */}
-        {dropHighlight === 'before' && (
-          <div className="pointer-events-none absolute -top-2 left-0 right-0 h-1 rounded-full bg-indigo-500 shadow-sm" />
-        )}
-
         {/* Node Card Body */}
         <div
           ref={containerRef}
           draggable={!isRoot && !isEditing}
+          data-drop-highlight={dropHighlight ?? undefined}
           onDragStart={(e) => {
             deferSelectOnClickRef.current = false;
             if (isRoot || isEditing) {
@@ -1012,10 +1005,18 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
             // Preserve multi-selection on mousedown so user can drag the entire selected group!
             if (isMultiSelected) {
               deferSelectOnClickRef.current = true;
+              if (isRoot && !isEditing && onStartRootDrag) {
+                onStartRootDrag(e, () => {
+                  deferSelectOnClickRef.current = false;
+                });
+              }
               return;
             }
             deferSelectOnClickRef.current = false;
             onSelect(topic.id);
+            if (isRoot && !isEditing && onStartRootDrag) {
+              onStartRootDrag(e);
+            }
           }}
           onClick={(e) => {
             e.stopPropagation();
@@ -1111,7 +1112,11 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
           data-selected-primary={isSelected ? 'true' : undefined}
           data-multi-selected={isMultiSelected ? 'true' : undefined}
           data-floating-root={layout.isFloatingRoot ? 'true' : undefined}
-          className={`relative cursor-pointer transition-all duration-150 ${shapeClass} ${
+          className={`relative transition-all duration-150 ${
+            isRoot && !isEditing && !isLinkingMode
+              ? 'cursor-grab active:cursor-grabbing'
+              : 'cursor-pointer'
+          } ${shapeClass} ${
             handDrawn ? 'mf-hand-drawn-node' : ''
           } ${
             isLinkingMode && !isLinkingSource ? 'hover:ring-2 hover:ring-pink-500' : ''
@@ -1225,11 +1230,6 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
               ));
             })()}
         </div>
-
-        {/* Drop Indicator: After */}
-        {dropHighlight === 'after' && (
-          <div className="pointer-events-none absolute -bottom-2 left-0 right-0 h-1 rounded-full bg-indigo-500 shadow-sm" />
-        )}
 
         {/* Collapse / Expand Pill */}
         {!isRoot && hasChildren && (

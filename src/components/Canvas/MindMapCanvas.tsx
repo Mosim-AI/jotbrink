@@ -2,26 +2,19 @@ import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, us
 import { nanoid } from 'nanoid';
 import {
   ArrowLeftRight,
-  ArrowRight,
   BoxSelect,
   CheckSquare,
-  Circle,
-  Eraser,
   Eye,
   EyeOff,
   GitBranch,
   Hand,
   ImagePlus,
-  Layers,
   Magnet,
-  Minus,
-  MoveHorizontal,
   PenTool,
   Plus,
   RotateCcw,
   Sparkles,
   Spline,
-  Square,
   Tag,
   Trash2,
   X,
@@ -35,7 +28,6 @@ import {
   computeInkLayerWorldBounds,
   constrainShapeEndpoint,
   getInkLayerPivot,
-  getInkWidthPresets,
   inkLayerLocalToWorld,
   isPointNearStroke,
   PEN_OPACITY,
@@ -44,6 +36,11 @@ import {
   worldPointToInkLayerLocal,
 } from '../../core/inkStrokes';
 import { extractUrlsFromPaste } from '../../core/linkDisplay';
+import {
+  computeReorderIndicatorGeometry,
+  resolveTopicGapReorderTarget,
+  type ReorderIndicatorGeometry,
+} from '../../core/layout/dragDropResolver';
 import { computeSheetLayout } from '../../core/layout/mindMapLayout';
 import {
   computeVisibleWorldRect,
@@ -64,6 +61,7 @@ import {
   getActiveSheet,
   getFallbackTopicId,
   hasRootTopic,
+  isDescendant,
   isFloatingRoot,
   isLogicStructure,
   projectFocusedSheet,
@@ -88,7 +86,7 @@ import { useResolvedTheme } from '../../store/useTheme';
 import { useWorkbookStore, type CanvasGroupMoveItem } from '../../store/useWorkbookStore';
 import { AnnotationsLayer } from './AnnotationsLayer';
 import { EdgeLayer } from './EdgeLayer';
-import { InkColorPopover } from './InkColorPopover';
+import { InkFloatingToolbar } from './InkFloatingToolbar';
 import { InkLayer, type InkLayerTransformOverride } from './InkLayer';
 import { Minimap } from './Minimap';
 import { PresenceOverlay } from './PresenceOverlay';
@@ -154,8 +152,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
     },
     ref
   ) => {
-    const { t, locale } = useI18n();
-    const penWidthPresets = useMemo(() => getInkWidthPresets(locale), [locale]);
+    const { t } = useI18n();
     const viewportRef = useRef<HTMLDivElement>(null);
 
     const storeWorkbook = useWorkbookStore((s) => s.workbook);
@@ -208,6 +205,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
     const moveFloatingTopic = useWorkbookStore((s) => s.moveFloatingTopic);
     const detachTopicAction = useWorkbookStore((s) => s.detachTopicAction);
     const setMainBranchFreeOffset = useWorkbookStore((s) => s.setMainBranchFreeOffset);
+    const setRootFreeOffset = useWorkbookStore((s) => s.setRootFreeOffset);
     const resetAllBranchOffsets = useWorkbookStore((s) => s.resetAllBranchOffsets);
     const copySubtree = useWorkbookStore((s) => s.copySubtree);
     const cutSubtree = useWorkbookStore((s) => s.cutSubtree);
@@ -286,9 +284,45 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
     const activeMeasuredSizes = useLocalSizes ? localMeasuredSizes : storeMeasuredSizes;
     const activeReportNodeSize = useLocalSizes ? reportLocalNodeSize : reportNodeSize;
 
+    const [rootDragPreview, setRootDragPreview] = useState<{
+      dx: number;
+      dy: number;
+      floatingPositions?: Record<string, { x: number; y: number }>;
+    } | null>(null);
+
+    const effectiveSheetForLayout = useMemo(() => {
+      if (!rootDragPreview || !sheet.rootTopicId || !sheet.topics[sheet.rootTopicId]) return sheet;
+      const rootNode = sheet.topics[sheet.rootTopicId];
+      const nextTopics = {
+        ...sheet.topics,
+        [sheet.rootTopicId]: {
+          ...rootNode,
+          freeOffset: { dx: rootDragPreview.dx, dy: rootDragPreview.dy },
+        },
+      };
+      const nextFloatings =
+        rootDragPreview.floatingPositions && sheet.floatingTopics
+          ? sheet.floatingTopics.map((ft) => {
+              const override = rootDragPreview.floatingPositions?.[ft.topicId];
+              return override ? { ...ft, x: override.x, y: override.y } : ft;
+            })
+          : sheet.floatingTopics;
+      return {
+        ...sheet,
+        topics: nextTopics,
+        floatingTopics: nextFloatings,
+      };
+    }, [sheet, rootDragPreview]);
+
     const layout = useMemo(
-      () => computeSheetLayout(sheet, activeMeasuredSizes, workbook.linkSettings, globalSettings),
-      [sheet, activeMeasuredSizes, workbook.linkSettings, globalSettings]
+      () =>
+        computeSheetLayout(
+          effectiveSheetForLayout,
+          activeMeasuredSizes,
+          workbook.linkSettings,
+          globalSettings
+        ),
+      [effectiveSheetForLayout, activeMeasuredSizes, workbook.linkSettings, globalSettings]
     );
 
     const cameraKey = buildCanvasCameraKey(
@@ -347,7 +381,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
     const [inkDashed, setInkDashed] = useState<boolean>(false);
     const [inkArrowMode, setInkArrowMode] = useState<InkArrowMode>('none');
     const [inkShapeFill, setInkShapeFill] = useState<boolean>(false);
-    const [colorPopoverOpen, setColorPopoverOpen] = useState<boolean>(false);
+    const [inkPopoverCloseSeq, setInkPopoverCloseSeq] = useState<number>(0);
     const [showInkLayer, setShowInkLayer] = useState<boolean>(true);
     const [activeInkLayerId, setActiveInkLayerId] = useState<string | null>(null);
     const setSelectedInkLayerId = selectInkLayer;
@@ -384,7 +418,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       const finishedLayerId = activeInkLayerId;
       setInkTool('off');
       setCtrlEraseHeld(false);
-      setColorPopoverOpen(false);
+      setInkPopoverCloseSeq((seq) => seq + 1);
       setHoveredEraseStrokeId(null);
       setActiveInkLayerId(null);
       if (finishedLayerId) {
@@ -569,6 +603,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       targetId: string;
       placement: DropPlacement;
       sideHint?: 'left' | 'right';
+      indicator?: ReorderIndicatorGeometry;
     } | null>(null);
 
     const fitToView = useCallback(() => {
@@ -748,7 +783,27 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         if (document.documentElement.dataset.mfRecordingShortcut === 'true') return;
         if (e.isComposing) return;
         // Ignore when inside form inputs / modals / editing textarea
+        // B13: Never swallow Escape on range sliders or non-text controls while in Ink Mode!
         const target = e.target as HTMLElement | null;
+        const isNonTextInput =
+          target?.tagName === 'INPUT' &&
+          ['range', 'button', 'checkbox', 'radio', 'color', 'submit', 'reset'].includes(
+            ((target as HTMLInputElement).type || 'text').toLowerCase()
+          );
+        const isTextEntryTarget =
+          Boolean(target) &&
+          (target!.tagName === 'TEXTAREA' ||
+            target!.tagName === 'SELECT' ||
+            target!.isContentEditable ||
+            (target!.tagName === 'INPUT' && !isNonTextInput));
+        if (e.key === 'Escape' && inkTool !== 'off' && !isTextEntryTarget) {
+          e.preventDefault();
+          if (target && typeof target.blur === 'function') {
+            target.blur();
+          }
+          exitInkMode();
+          return;
+        }
         if (
           target &&
           (target.tagName === 'INPUT' ||
@@ -1503,7 +1558,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       e.preventDefault();
       if (!isActivePane) onRequestActivatePane?.();
       if (editingTopicId) commitActiveEditing();
-      if (colorPopoverOpen) setColorPopoverOpen(false);
+      setInkPopoverCloseSeq((seq) => seq + 1);
 
       const el = viewportRef.current;
       if (!el) return;
@@ -1666,7 +1721,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       e.stopPropagation();
       if (!isActivePane) onRequestActivatePane?.();
       if (editingTopicId) commitActiveEditing();
-      if (colorPopoverOpen) setColorPopoverOpen(false);
+      setInkPopoverCloseSeq((seq) => seq + 1);
 
       const el = viewportRef.current;
       if (!el) return;
@@ -2035,30 +2090,6 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       };
     };
 
-    const handleDragStartTopic = useCallback((id: string, grabOffsetX = 60, grabOffsetY = 20) => {
-      dragGrabOffsetRef.current = { x: grabOffsetX, y: grabOffsetY };
-      setDraggedTopicId(id);
-    }, []);
-
-    const handleDragHoverTopic = useCallback(
-      (targetId: string, placement: DropPlacement, sideHint?: 'left' | 'right') => {
-        if (!draggedTopicId || draggedTopicId === targetId) return;
-        setCanvasDropGhost(null);
-        setDropState((prev) => {
-          if (
-            prev &&
-            prev.targetId === targetId &&
-            prev.placement === placement &&
-            prev.sideHint === sideHint
-          ) {
-            return prev;
-          }
-          return { targetId, placement, sideHint };
-        });
-      },
-      [draggedTopicId]
-    );
-
     const getActiveDragGroupIds = useCallback(
       (anchorId: string | null): string[] => {
         if (!anchorId || anchorId === sheet.rootTopicId) return [];
@@ -2069,6 +2100,154 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         return [anchorId];
       },
       [sheet, selectedTopicIds]
+    );
+
+    const handleDragStartTopic = useCallback((id: string, grabOffsetX = 60, grabOffsetY = 20) => {
+      dragGrabOffsetRef.current = { x: grabOffsetX, y: grabOffsetY };
+      setDraggedTopicId(id);
+    }, []);
+
+    const handleDragHoverTopic = useCallback(
+      (targetId: string, placement: DropPlacement, sideHint?: 'left' | 'right') => {
+        if (!draggedTopicId || draggedTopicId === targetId) return;
+        const groupIds = getActiveDragGroupIds(draggedTopicId);
+        if (
+          groupIds.includes(targetId) ||
+          groupIds.some((srcId) => isDescendant(sheet, srcId, targetId))
+        ) {
+          setDropState(null);
+          return;
+        }
+        const indicator =
+          placement === 'before' || placement === 'after'
+            ? (computeReorderIndicatorGeometry(sheet, layout, targetId, placement) ?? undefined)
+            : undefined;
+        setCanvasDropGhost(null);
+        setDropState((prev) => {
+          if (
+            prev &&
+            prev.targetId === targetId &&
+            prev.placement === placement &&
+            prev.sideHint === sideHint &&
+            prev.indicator?.x === indicator?.x &&
+            prev.indicator?.y === indicator?.y
+          ) {
+            return prev;
+          }
+          return { targetId, placement, sideHint, indicator };
+        });
+      },
+      [draggedTopicId, getActiveDragGroupIds, sheet, layout]
+    );
+
+    const handleStartRootDrag = useCallback(
+      (e: React.MouseEvent<HTMLDivElement>, onMoved?: () => void) => {
+        if (e.button !== 0 || inkTool !== 'off' || linkingSourceId || editingTopicId) return;
+        if (!isActivePane) onRequestActivatePane?.(sheet.rootTopicId);
+        if (!sheet.rootTopicId || !sheet.topics[sheet.rootTopicId]) return;
+        if (effectiveFocusedId) return;
+
+        const rootNode = sheet.topics[sheet.rootTopicId];
+        const startClientX = e.clientX;
+        const startClientY = e.clientY;
+        const initDx = rootNode.freeOffset?.dx ?? 0;
+        const initDy = rootNode.freeOffset?.dy ?? 0;
+        const safeZoom = Math.max(0.2, camera.zoom);
+
+        const companionFloatings =
+          selectedTopicIds.length > 1 && selectedTopicIds.includes(sheet.rootTopicId)
+            ? (sheet.floatingTopics ?? [])
+                .filter((ft) => selectedTopicIds.includes(ft.topicId))
+                .map((ft) => ({ topicId: ft.topicId, x: ft.x, y: ft.y }))
+            : [];
+
+        let started = false;
+        let finalDx = initDx;
+        let finalDy = initDy;
+        let finalFloatings: Record<string, { x: number; y: number }> | undefined;
+        const prevBodyCursor = document.body.style.cursor;
+
+        const onMove = (ev: MouseEvent) => {
+          const dxScreen = ev.clientX - startClientX;
+          const dyScreen = ev.clientY - startClientY;
+          if (!started) {
+            if (Math.hypot(dxScreen, dyScreen) < 4) return;
+            started = true;
+            onMoved?.();
+            document.body.style.cursor = 'grabbing';
+          }
+          const rawDx = initDx + dxScreen / safeZoom;
+          const rawDy = initDy + dyScreen / safeZoom;
+          finalDx = snapToGrid ? snapCoordinateToGrid(rawDx, gridSize) : Math.round(rawDx);
+          finalDy = snapToGrid ? snapCoordinateToGrid(rawDy, gridSize) : Math.round(rawDy);
+
+          const deltaAppliedX = finalDx - initDx;
+          const deltaAppliedY = finalDy - initDy;
+          if (companionFloatings.length > 0) {
+            const nextMap: Record<string, { x: number; y: number }> = {};
+            for (const cf of companionFloatings) {
+              nextMap[cf.topicId] = {
+                x: Math.round(cf.x + deltaAppliedX),
+                y: Math.round(cf.y + deltaAppliedY),
+              };
+            }
+            finalFloatings = nextMap;
+          }
+          setRootDragPreview({
+            dx: finalDx,
+            dy: finalDy,
+            floatingPositions: finalFloatings,
+          });
+        };
+
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove, true);
+          window.removeEventListener('mouseup', onUp, true);
+          window.removeEventListener('blur', onUp);
+          document.body.style.cursor = prevBodyCursor;
+          setRootDragPreview(null);
+          if (!started) return;
+          if (finalDx === initDx && finalDy === initDy) return;
+
+          if (companionFloatings.length > 0 && finalFloatings) {
+            const moves: CanvasGroupMoveItem[] = [
+              {
+                topicId: sheet.rootTopicId,
+                kind: 'offset-root',
+                freeOffset: { dx: finalDx, dy: finalDy },
+              },
+              ...companionFloatings.map((cf) => ({
+                topicId: cf.topicId,
+                kind: 'move-floating' as const,
+                x: finalFloatings![cf.topicId].x,
+                y: finalFloatings![cf.topicId].y,
+              })),
+            ];
+            batchMoveTopicsOnCanvas(moves);
+          } else {
+            setRootFreeOffset({ dx: finalDx, dy: finalDy });
+          }
+        };
+
+        window.addEventListener('mousemove', onMove, true);
+        window.addEventListener('mouseup', onUp, true);
+        window.addEventListener('blur', onUp);
+      },
+      [
+        inkTool,
+        linkingSourceId,
+        editingTopicId,
+        isActivePane,
+        onRequestActivatePane,
+        sheet,
+        effectiveFocusedId,
+        camera.zoom,
+        selectedTopicIds,
+        snapToGrid,
+        gridSize,
+        batchMoveTopicsOnCanvas,
+        setRootFreeOffset,
+      ]
     );
 
     const handleDropOnTopic = useCallback(
@@ -2157,20 +2336,50 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         return;
       }
 
-      // Internal topic (single or multi-selected group!) dragged onto empty canvas
+      // Internal topic (single or multi-selected group!) dragged onto empty canvas or sibling gap (B8)
       if (draggedTopicId && draggedTopicId !== sheet.rootTopicId) {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
-        setDropState(null);
         const el = viewportRef.current;
         if (!el) return;
         const rect = el.getBoundingClientRect();
-        const rawX = (e.clientX - rect.left - camera.x) / camera.zoom - dragGrabOffsetRef.current.x;
-        const rawY = (e.clientY - rect.top - camera.y) / camera.zoom - dragGrabOffsetRef.current.y;
+        const cursorWorldX = (e.clientX - rect.left - camera.x) / camera.zoom;
+        const cursorWorldY = (e.clientY - rect.top - camera.y) / camera.zoom;
+        const groupIds = getActiveDragGroupIds(draggedTopicId);
+
+        const gapTarget = resolveTopicGapReorderTarget(
+          sheet,
+          layout,
+          draggedTopicId,
+          groupIds,
+          cursorWorldX,
+          cursorWorldY,
+          e.altKey
+        );
+        if (gapTarget) {
+          setCanvasDropGhost(null);
+          setDropState((prev) => {
+            if (
+              prev &&
+              prev.targetId === gapTarget.targetId &&
+              prev.placement === gapTarget.placement &&
+              prev.sideHint === gapTarget.sideHint &&
+              prev.indicator?.x === gapTarget.indicator?.x &&
+              prev.indicator?.y === gapTarget.indicator?.y
+            ) {
+              return prev;
+            }
+            return gapTarget;
+          });
+          return;
+        }
+
+        setDropState(null);
+        const rawX = cursorWorldX - dragGrabOffsetRef.current.x;
+        const rawY = cursorWorldY - dragGrabOffsetRef.current.y;
         const targetX = snapToGrid ? snapCoordinateToGrid(rawX, gridSize) : Math.round(rawX);
         const targetY = snapToGrid ? snapCoordinateToGrid(rawY, gridSize) : Math.round(rawY);
         const anchorLayout = layout.nodes[draggedTopicId];
-        const groupIds = getActiveDragGroupIds(draggedTopicId);
 
         if (groupIds.length > 1 && anchorLayout) {
           const deltaX = targetX - anchorLayout.x;
@@ -2249,18 +2458,35 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         return;
       }
 
-      // 2. Internal topic (single or multi-selected group!) dropped onto empty canvas
+      // 2. Internal topic (single or multi-selected group!) dropped onto empty canvas or sibling gap (B8)
       if (draggedTopicId && draggedTopicId !== sheet.rootTopicId) {
         e.preventDefault();
         e.stopPropagation();
         const el = viewportRef.current;
         if (!el) return;
         const rect = el.getBoundingClientRect();
-        const rawX = (e.clientX - rect.left - camera.x) / camera.zoom - dragGrabOffsetRef.current.x;
-        const rawY = (e.clientY - rect.top - camera.y) / camera.zoom - dragGrabOffsetRef.current.y;
+        const cursorWorldX = (e.clientX - rect.left - camera.x) / camera.zoom;
+        const cursorWorldY = (e.clientY - rect.top - camera.y) / camera.zoom;
+        const groupIds = getActiveDragGroupIds(draggedTopicId);
+
+        const gapTarget = resolveTopicGapReorderTarget(
+          sheet,
+          layout,
+          draggedTopicId,
+          groupIds,
+          cursorWorldX,
+          cursorWorldY,
+          e.altKey
+        );
+        if (gapTarget) {
+          handleDropOnTopic(gapTarget.targetId, gapTarget.placement, gapTarget.sideHint);
+          return;
+        }
+
+        const rawX = cursorWorldX - dragGrabOffsetRef.current.x;
+        const rawY = cursorWorldY - dragGrabOffsetRef.current.y;
         const dropX = snapToGrid ? snapCoordinateToGrid(rawX, gridSize) : Math.round(rawX);
         const dropY = snapToGrid ? snapCoordinateToGrid(rawY, gridSize) : Math.round(rawY);
-        const groupIds = getActiveDragGroupIds(draggedTopicId);
         const anchorLayout = layout.nodes[draggedTopicId];
 
         const computeSingleMainOffsetMove = (
@@ -2565,6 +2791,41 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
             )}
           </div>
         )}
+        {/* Live Root Drag Hint Banner (B11) */}
+        {rootDragPreview && (
+          <div
+            data-root-drag-hint
+            className="pointer-events-none absolute left-1/2 top-3 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-lg"
+          >
+            <span>{t('canvas.dropHint.moveRoot')}</span>
+            {snapToGrid && (
+              <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px]">
+                {t('canvas.dropHint.snapGridBadge', { size: gridSize })}
+              </span>
+            )}
+          </div>
+        )}
+        {/* Live MindNode Reorder / Reparent Drop Hint Banner (B8) */}
+        {!canvasDropGhost && !rootDragPreview && dropState && sheet.topics[dropState.targetId] && (
+          <div
+            data-reorder-drop-hint
+            className="pointer-events-none absolute left-1/2 top-3 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-lg"
+          >
+            <span>
+              {dropState.placement === 'before'
+                ? t('canvas.dropHint.reorderBefore', {
+                    title: sheet.topics[dropState.targetId].title.slice(0, 24) || t('topic.blank'),
+                  })
+                : dropState.placement === 'after'
+                  ? t('canvas.dropHint.reorderAfter', {
+                      title: sheet.topics[dropState.targetId].title.slice(0, 24) || t('topic.blank'),
+                    })
+                  : t('canvas.dropHint.reparentChild', {
+                      title: sheet.topics[dropState.targetId].title.slice(0, 24) || t('topic.blank'),
+                    })}
+            </span>
+          </div>
+        )}
         {/* External Image Drag-Drop Overlay */}
         {draggingExternalImage && (
           <div className="pointer-events-none absolute inset-3 z-50 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-500 bg-indigo-500/15 backdrop-blur-[2px]">
@@ -2604,293 +2865,45 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           />
         )}
 
-        {/* Phase 11.1: PureRef-Style Floating Ink Whiteboard Toolbar */}
-        {isActivePane && inkTool !== 'off' && (
-          <div
-            data-ink-toolbar
-            onMouseDown={(e) => e.stopPropagation()}
-            className={`absolute left-1/2 top-14 z-40 flex flex-wrap items-center gap-1.5 rounded-2xl border px-2.5 py-1.5 text-xs shadow-xl backdrop-blur-md -translate-x-1/2 ${
-              theme.isDark
-                ? 'border-slate-700 bg-slate-900/95 text-slate-100'
-                : 'border-slate-200 bg-white/95 text-slate-800'
-            }`}
-          >
-            {/* 5 Core Tools: Pen (B), Line (L), Circle (C), Rect (R), Eraser (E / Hold Ctrl) */}
-            <div className="flex items-center gap-0.5">
-              {(
-                [
-                  { id: 'pen', labelKey: 'ink.tool.pen', keyHint: 'B', icon: <PenTool className="h-3.5 w-3.5" /> },
-                  { id: 'line', labelKey: 'ink.tool.line', keyHint: 'L', icon: <Minus className="h-3.5 w-3.5 -rotate-45" /> },
-                  { id: 'circle', labelKey: 'ink.tool.circle', keyHint: 'C', icon: <Circle className="h-3.5 w-3.5" /> },
-                  { id: 'rect', labelKey: 'ink.tool.rect', keyHint: 'R', icon: <Square className="h-3.5 w-3.5" /> },
-                ] as const
-              ).map((toolItem) => {
-                const isActive = effectiveInkTool === toolItem.id;
-                const toolLabel = t(toolItem.labelKey);
-                return (
-                  <button
-                    key={toolItem.id}
-                    type="button"
-                    data-ink-tool={toolItem.id}
-                    onClick={() => {
-                      lastDrawToolRef.current = toolItem.id;
-                      setInkTool(toolItem.id);
-                      setShowInkLayer(true);
-                      setHoveredEraseStrokeId(null);
-                    }}
-                    title={
-                      toolItem.id === 'pen'
-                        ? t('canvas.ink.toolTitlePen', { label: toolLabel, key: toolItem.keyHint })
-                        : t('canvas.ink.toolTitleShape', { label: toolLabel, key: toolItem.keyHint })
-                    }
-                    className={`flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition ${
-                      isActive
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'opacity-75 hover:bg-slate-500/10 hover:opacity-100'
-                    }`}
-                  >
-                    {toolItem.icon}
-                    <span>{toolLabel}</span>
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                data-ink-tool="eraser"
-                onClick={() => {
-                  setInkTool((cur) => (cur === 'eraser' ? lastDrawToolRef.current : 'eraser'));
-                  setShowInkLayer(true);
-                }}
-                title={t('canvas.ink.eraserTitle')}
-                className={`flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition ${
-                  effectiveInkTool === 'eraser'
-                    ? 'bg-rose-600 text-white shadow-xs'
-                    : 'opacity-75 hover:bg-slate-500/10 hover:opacity-100'
-                }`}
-              >
-                <Eraser className="h-3.5 w-3.5" />
-                <span>{ctrlEraseHeld ? t('canvas.ink.ctrlErasing') : t('canvas.ink.eraser')}</span>
-              </button>
-            </div>
-
-            {/* PureRef Color Trigger + Popover (Color, Opacity, Eyedropper, Saved Swatches, CSS/RGB Input) */}
-            {inkTool !== 'eraser' && (
-              <>
-                <div className="h-4 w-px bg-slate-400/30" />
-                <div className="relative flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    data-ink-color-trigger
-                    onClick={() => setColorPopoverOpen((v) => !v)}
-                    title={t('canvas.ink.colorTriggerTitle')}
-                    className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[11px] font-semibold transition ${
-                      colorPopoverOpen
-                        ? 'border-indigo-500 bg-indigo-500/15 text-indigo-500'
-                        : theme.isDark
-                          ? 'border-slate-700 bg-slate-800/80 hover:border-slate-500'
-                          : 'border-slate-200 bg-slate-50 hover:border-slate-400'
-                    }`}
-                  >
-                    <span
-                      className="relative h-4 w-4 overflow-hidden rounded-full border border-slate-500/40"
-                      style={{
-                        backgroundImage:
-                          'repeating-conic-gradient(#cbd5e1 0% 25%, #ffffff 0% 50%)',
-                        backgroundSize: '6px 6px',
-                      }}
-                    >
-                      <span
-                        className="absolute inset-0"
-                        style={{ backgroundColor: inkColor, opacity: inkOpacity }}
-                      />
-                    </span>
-                    <span>{Math.round(inkOpacity * 100)}%</span>
-                  </button>
-
-                  {colorPopoverOpen && (
-                    <InkColorPopover
-                      color={inkColor}
-                      opacity={inkOpacity}
-                      theme={theme}
-                      onChangeColor={setInkColor}
-                      onChangeOpacity={setInkOpacity}
-                      onClose={() => setColorPopoverOpen(false)}
-                    />
-                  )}
-                </div>
-
-                {/* Stroke Width (4 quick dots + compact slider — no keyboard shortcuts) */}
-                <div className="h-4 w-px bg-slate-400/30" />
-                <div className="flex items-center gap-1">
-                  {penWidthPresets.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      data-ink-width={preset.id}
-                      onClick={() => setInkWidth(preset.width)}
-                      title={t('canvas.ink.widthPresetTitle', {
-                        label: preset.label,
-                        width: preset.width,
-                      })}
-                      className={`flex h-6 w-6 items-center justify-center rounded-lg border transition ${
-                        Math.abs(inkWidth - preset.width) < 0.4
-                          ? 'border-indigo-500 bg-indigo-500/15'
-                          : 'border-transparent hover:bg-slate-500/10'
-                      }`}
-                    >
-                      <span
-                        className="rounded-full bg-current"
-                        style={{
-                          width: Math.max(4, Math.min(13, preset.width * 1.15)),
-                          height: Math.max(4, Math.min(13, preset.width * 1.15)),
-                        }}
-                      />
-                    </button>
-                  ))}
-                  <input
-                    type="range"
-                    aria-label={t('canvas.ink.widthSliderAria')}
-                    data-ink-width-slider
-                    min={1.5}
-                    max={24}
-                    step={0.5}
-                    value={inkWidth}
-                    onChange={(e) => setInkWidth(Number(e.target.value))}
-                    title={t('canvas.ink.widthSliderTitle', { width: inkWidth })}
-                    className="ml-0.5 h-1.5 w-14 cursor-pointer accent-indigo-500"
-                  />
-                </div>
-
-                {/* Dashed Toggle (no shortcut) */}
-                <div className="h-4 w-px bg-slate-400/30" />
-                <button
-                  type="button"
-                  data-ink-toggle-dashed
-                  data-ink-dashed={inkDashed ? 'true' : 'false'}
-                  onClick={() => setInkDashed((v) => !v)}
-                  title={
-                    inkDashed ? t('canvas.ink.dashedOnTitle') : t('canvas.ink.dashedOffTitle')
-                  }
-                  className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
-                    inkDashed
-                      ? 'bg-indigo-500/20 text-indigo-500'
-                      : 'opacity-75 hover:bg-slate-500/10 hover:opacity-100'
-                  }`}
-                >
-                  <span className="font-mono text-xs leading-none">{inkDashed ? '┄' : '━'}</span>
-                  <span>{inkDashed ? t('canvas.ink.dashed') : t('canvas.ink.solid')}</span>
-                </button>
-
-                {/* Arrow Mode (for Pen & Line — no shortcut) */}
-                {(inkTool === 'pen' || inkTool === 'line') && (
-                  <button
-                    type="button"
-                    data-ink-cycle-arrow
-                    data-ink-arrow-mode={inkArrowMode}
-                    onClick={() =>
-                      setInkArrowMode((cur) =>
-                        cur === 'none' ? 'end' : cur === 'end' ? 'both' : 'none'
-                      )
-                    }
-                    title={t('canvas.ink.arrowModeTitle')}
-                    className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
-                      inkArrowMode !== 'none'
-                        ? 'bg-indigo-500/20 text-indigo-500'
-                        : 'opacity-75 hover:bg-slate-500/10 hover:opacity-100'
-                    }`}
-                  >
-                    {inkArrowMode === 'both' ? (
-                      <MoveHorizontal className="h-3.5 w-3.5" />
-                    ) : inkArrowMode === 'end' ? (
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    ) : (
-                      <Minus className="h-3.5 w-3.5" />
-                    )}
-                    <span>
-                      {inkArrowMode === 'both'
-                        ? t('canvas.ink.arrowBoth')
-                        : inkArrowMode === 'end'
-                          ? t('canvas.ink.arrowEnd')
-                          : t('canvas.ink.arrowNone')}
-                    </span>
-                  </button>
-                )}
-
-                {/* Optional subtle fill for Circle / Rect */}
-                {(inkTool === 'circle' || inkTool === 'rect') && (
-                  <button
-                    type="button"
-                    data-ink-toggle-fill
-                    onClick={() => setInkShapeFill((v) => !v)}
-                    title={
-                      inkShapeFill ? t('canvas.ink.fillOnTitle') : t('canvas.ink.fillOffTitle')
-                    }
-                    className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
-                      inkShapeFill
-                        ? 'bg-indigo-500/20 text-indigo-500'
-                        : 'opacity-75 hover:bg-slate-500/10 hover:opacity-100'
-                    }`}
-                  >
-                    <span>{inkShapeFill ? t('canvas.ink.filled') : t('canvas.ink.outline')}</span>
-                  </button>
-                )}
-              </>
-            )}
-
-            <div className="h-4 w-px bg-slate-400/30" />
-
-            {/* Start New Layer + Layer Count + Visibility + Clear + Exit */}
-            <button
-              type="button"
-              data-ink-new-layer
-              onClick={startNewInkLayerSession}
-              title={t('canvas.ink.newLayerTitle')}
-              className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold opacity-80 transition hover:bg-indigo-500/15 hover:text-indigo-500 hover:opacity-100"
-            >
-              <Plus className="h-3 w-3" />
-              <Layers className="h-3 w-3" />
-              <span>{t('canvas.ink.newLayer')}</span>
-            </button>
-
-            <button
-              type="button"
-              data-ink-toggle-visible
-              onClick={() => setShowInkLayer((v) => !v)}
-              title={showInkLayer ? t('canvas.ink.hideAllTitle') : t('canvas.ink.showAllTitle')}
-              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
-                showInkLayer
-                  ? 'opacity-85 hover:bg-slate-500/10'
-                  : 'bg-amber-500/15 text-amber-600'
-              }`}
-            >
-              {showInkLayer ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-              <span>{t('canvas.ink.layerCount', { count: inkLayers.length })}</span>
-            </button>
-
-            <button
-              type="button"
-              data-ink-clear-all
-              disabled={totalInkStrokeCount === 0}
-              onClick={clearAllInkLayers}
-              title={t('canvas.ink.clearAllTitle')}
-              className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-500 transition hover:bg-rose-500/15 disabled:opacity-35"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>{t('common.clear')}</span>
-            </button>
-
-            <button
-              type="button"
-              data-ink-exit
-              onClick={exitInkMode}
-              title={t('canvas.ink.exitTitle')}
-              className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white shadow-xs transition hover:bg-emerald-500"
-            >
-              <span>{t('common.done')}</span>
-              <X className="h-3 w-3" />
-            </button>
-          </div>
+        {/* Phase 11.1 + Wave 3 F9: PureRef Minimalist Floating Ink Dock */}
+        {isActivePane && inkTool !== 'off' && effectiveInkTool !== 'off' && (
+          <InkFloatingToolbar
+            inkTool={inkTool}
+            effectiveInkTool={effectiveInkTool}
+            ctrlEraseHeld={ctrlEraseHeld}
+            inkColor={inkColor}
+            inkOpacity={inkOpacity}
+            inkWidth={inkWidth}
+            inkDashed={inkDashed}
+            inkArrowMode={inkArrowMode}
+            inkShapeFill={inkShapeFill}
+            showInkLayer={showInkLayer}
+            inkLayerCount={inkLayers.length}
+            totalInkStrokeCount={totalInkStrokeCount}
+            theme={theme}
+            closePopoversSeq={inkPopoverCloseSeq}
+            onSelectDrawTool={(nextTool) => {
+              lastDrawToolRef.current = nextTool;
+              setInkTool(nextTool);
+              setShowInkLayer(true);
+              setHoveredEraseStrokeId(null);
+            }}
+            onToggleEraser={() => {
+              setInkTool((cur) => (cur === 'eraser' ? lastDrawToolRef.current : 'eraser'));
+              setShowInkLayer(true);
+              setHoveredEraseStrokeId(null);
+            }}
+            onChangeColor={setInkColor}
+            onChangeOpacity={setInkOpacity}
+            onChangeWidth={setInkWidth}
+            onChangeDashed={setInkDashed}
+            onChangeArrowMode={setInkArrowMode}
+            onToggleShapeFill={() => setInkShapeFill((v) => !v)}
+            onStartNewLayer={startNewInkLayerSession}
+            onToggleShowLayers={() => setShowInkLayer((v) => !v)}
+            onClearAllLayers={clearAllInkLayers}
+            onExit={exitInkMode}
+          />
         )}
 
         {/* Active Canvas Mode Switcher Pill (Marquee Select default vs Pan + Ink Draw + Snap-to-Grid + Reset Offsets) */}
@@ -3255,7 +3268,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           className="absolute left-0 top-0"
         >
           <AnnotationsLayer
-            sheet={sheet}
+            sheet={effectiveSheetForLayout}
             layout={layout}
             theme={theme}
             cameraZoom={camera.zoom}
@@ -3270,12 +3283,38 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
             onUpdateSummary={(id, title) => updateSummary(id, { title })}
             onRemoveSummary={removeSummary}
             onUpdateRelationship={(id, patch) => updateRelationship(id, patch)}
-            onUpdateRelationshipCurve={(id, cp1Offset, cp2Offset) =>
-              updateRelationship(id, { cp1Offset, cp2Offset })
+            onUpdateRelationshipCurve={(id, cp1Offset, cp2Offset, sourceAnchor, targetAnchor) =>
+              updateRelationship(id, { cp1Offset, cp2Offset, sourceAnchor, targetAnchor })
             }
-            onReattachRelationship={(id, end, newTopicId) => {
+            onReattachRelationship={(id, end, newTopicId, anchorSide) => {
+              const existingRel = sheet.relationships?.find((r) => r.id === id);
+              const isSameTopic =
+                existingRel &&
+                (end === 'source'
+                  ? existingRel.sourceTopicId === newTopicId
+                  : existingRel.targetTopicId === newTopicId);
+              if (isSameTopic && anchorSide) {
+                updateRelationship(id, {
+                  ...(end === 'source'
+                    ? { sourceAnchor: anchorSide }
+                    : { targetAnchor: anchorSide }),
+                  cp1Offset: undefined,
+                  cp2Offset: undefined,
+                });
+                return;
+              }
               updateRelationship(id, {
-                ...(end === 'source' ? { sourceTopicId: newTopicId } : { targetTopicId: newTopicId }),
+                ...(end === 'source'
+                  ? {
+                      sourceTopicId: newTopicId,
+                      sourceAnchor: anchorSide,
+                      targetAnchor: undefined,
+                    }
+                  : {
+                      targetTopicId: newTopicId,
+                      targetAnchor: anchorSide,
+                      sourceAnchor: undefined,
+                    }),
                 cp1Offset: undefined,
                 cp2Offset: undefined,
               });
@@ -3394,6 +3433,31 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               />
             ))}
 
+          {/* MindNode-Style World-Space Sibling Reorder Insertion Bar (B8) */}
+          {dropState &&
+            (dropState.placement === 'before' || dropState.placement === 'after') &&
+            dropState.indicator && (
+              <div
+                data-reorder-drop-indicator
+                data-reorder-target={dropState.targetId}
+                data-reorder-placement={dropState.placement}
+                style={{
+                  transform: `translate3d(${dropState.indicator.x}px, ${dropState.indicator.y}px, 0)`,
+                  width: dropState.indicator.width,
+                }}
+                className="pointer-events-none absolute left-0 top-0 z-40 -translate-y-1/2"
+              >
+                <div className="relative flex items-center">
+                  <span
+                    className={`absolute h-2.5 w-2.5 rounded-full border-2 border-white bg-indigo-500 shadow-sm ${
+                      dropState.indicator.dotSide === 'right' ? '-right-1.5' : '-left-1.5'
+                    }`}
+                  />
+                  <div className="h-[3px] w-full rounded-full bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.55)]" />
+                </div>
+              </div>
+            )}
+
           {culled.visibleNodes.map((nodeLayout) => {
             const topic = sheet.topics[nodeLayout.id];
             if (!topic) return null;
@@ -3483,6 +3547,11 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                 onDragHoverTopic={handleDragHoverTopic}
                 onDropOnTopic={handleDropOnTopic}
                 onDragEndTopic={handleDragEndTopic}
+                onStartRootDrag={
+                  nodeLayout.depth === 0 && !nodeLayout.isFloatingRoot
+                    ? handleStartRootDrag
+                    : undefined
+                }
                 onLongPressTopic={(id) => {
                   window.dispatchEvent(
                     new CustomEvent('jotbrink:open-topic-sheet', { detail: { topicId: id } })

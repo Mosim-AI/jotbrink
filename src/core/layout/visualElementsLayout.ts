@@ -1,6 +1,12 @@
 import { t } from '../../i18n/messages';
 import type { MindMapTheme } from '../themes';
-import type { ControlPointOffset, LayoutNode, LayoutResult, Sheet } from '../types';
+import type {
+  ControlPointOffset,
+  LayoutNode,
+  LayoutResult,
+  RelationshipAnchorSide,
+  Sheet,
+} from '../types';
 
 export interface BoundaryBox {
   id: string;
@@ -35,6 +41,8 @@ export interface RelationshipGeometry {
   y1: number;
   x2: number;
   y2: number;
+  sourceAnchor: RelationshipAnchorSide;
+  targetAnchor: RelationshipAnchorSide;
   cp1x: number;
   cp1y: number;
   cp2x: number;
@@ -79,6 +87,61 @@ export function computeMidpointToCubicOffsets(
 }
 
 /**
+ * 回傳節點指定側邊的中點錨點座標。
+ */
+export function getNodeSideAnchor(
+  node: Pick<LayoutNode, 'x' | 'y' | 'width' | 'height'>,
+  side: RelationshipAnchorSide
+): { x: number; y: number } {
+  const cx = node.x + node.width / 2;
+  const cy = node.y + node.height / 2;
+  if (side === 'top') return { x: cx, y: node.y };
+  if (side === 'bottom') return { x: cx, y: node.y + node.height };
+  if (side === 'left') return { x: node.x, y: cy };
+  return { x: node.x + node.width, y: cy };
+}
+
+/**
+ * MindNode 風格側邊吸附判定（幾何 Voronoi 區域）：
+ * 無論寬扁標籤或高大推文卡片，皆依目標點朝向精準吸附至最自然的 top / bottom / left / right 側邊。
+ */
+export function computeNodeAnchorSide(
+  node: Pick<LayoutNode, 'x' | 'y' | 'width' | 'height'>,
+  targetX: number,
+  targetY: number
+): RelationshipAnchorSide {
+  const cx = node.x + node.width / 2;
+  const cy = node.y + node.height / 2;
+  const halfW = Math.max(1, node.width / 2);
+  const halfH = Math.max(1, node.height / 2);
+  const dx = targetX - cx;
+  const dy = targetY - cy;
+
+  // Directly above/below horizontal footprint -> top/bottom
+  if (Math.abs(dx) <= halfW && Math.abs(dy) > halfH) {
+    return dy > 0 ? 'bottom' : 'top';
+  }
+  // Directly left/right of vertical footprint -> left/right
+  if (Math.abs(dy) <= halfH && Math.abs(dx) > halfW) {
+    return dx > 0 ? 'right' : 'left';
+  }
+  // Diagonal exterior quadrant -> closest box edge beyond the corner
+  if (Math.abs(dx) > halfW && Math.abs(dy) > halfH) {
+    const cornerDx = Math.abs(dx) - halfW;
+    const cornerDy = Math.abs(dy) - halfH;
+    if (cornerDy > cornerDx) {
+      return dy > 0 ? 'bottom' : 'top';
+    }
+    return dx > 0 ? 'right' : 'left';
+  }
+  // Inside node box -> normalized ray to nearest edge
+  if (Math.abs(dy) / halfH > Math.abs(dx) / halfW) {
+    return dy >= 0 ? 'bottom' : 'top';
+  }
+  return dx >= 0 ? 'right' : 'left';
+}
+
+/**
  * 計算節點邊框上朝向目標點 (targetX, targetY) 的最佳連線錨點。
  */
 export function computeNodeEdgeAnchor(
@@ -86,14 +149,61 @@ export function computeNodeEdgeAnchor(
   targetX: number,
   targetY: number
 ): { x: number; y: number } {
-  const cx = node.x + node.width / 2;
-  const cy = node.y + node.height / 2;
-  const dx = targetX - cx;
-  const dy = targetY - cy;
-  if (Math.abs(dy) > Math.abs(dx) * 0.65) {
-    return { x: cx, y: dy > 0 ? node.y + node.height : node.y };
-  }
-  return { x: dx > 0 ? node.x + node.width : node.x, y: cy };
+  return getNodeSideAnchor(node, computeNodeAnchorSide(node, targetX, targetY));
+}
+
+/**
+ * MindNode 動態吸附控點換算（B10）：
+ * 拖動曲線中央控制點 (midX, midY) 時，即時依弧線張開方向（二次曲線頂點 Q）
+ * 重新吸附起終兩端至最自然的側邊，同時保證曲線 t=0.5 精準通過 (midX, midY) 零跳動。
+ */
+export function computeDynamicMidpointRelationship(
+  src: Pick<LayoutNode, 'x' | 'y' | 'width' | 'height'>,
+  tgt: Pick<LayoutNode, 'x' | 'y' | 'width' | 'height'>,
+  midX: number,
+  midY: number
+): {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  sourceAnchor: RelationshipAnchorSide;
+  targetAnchor: RelationshipAnchorSide;
+  cp1Offset: ControlPointOffset;
+  cp2Offset: ControlPointOffset;
+} {
+  const sx = src.x + src.width / 2;
+  const sy = src.y + src.height / 2;
+  const tx = tgt.x + tgt.width / 2;
+  const ty = tgt.y + tgt.height / 2;
+
+  const qx = 2 * midX - (sx + tx) / 2;
+  const qy = 2 * midY - (sy + ty) / 2;
+
+  const sourceAnchor = computeNodeAnchorSide(src, qx, qy);
+  const targetAnchor = computeNodeAnchorSide(tgt, qx, qy);
+  const p1 = getNodeSideAnchor(src, sourceAnchor);
+  const p2 = getNodeSideAnchor(tgt, targetAnchor);
+
+  const { cp1Offset, cp2Offset } = computeMidpointToCubicOffsets(
+    p1.x,
+    p1.y,
+    p2.x,
+    p2.y,
+    midX,
+    midY
+  );
+
+  return {
+    x1: p1.x,
+    y1: p1.y,
+    x2: p2.x,
+    y2: p2.y,
+    sourceAnchor,
+    targetAnchor,
+    cp1Offset,
+    cp2Offset,
+  };
 }
 
 export function computeDefaultRelationshipControlOffsets(
@@ -382,27 +492,31 @@ export function computeRelationshipsLayout(
     const tx = tgt.x + tgt.width / 2;
     const ty = tgt.y + tgt.height / 2;
 
-    const dx = tx - sx;
-    const dy = ty - sy;
+    // B10: Resolve dynamic side anchors (explicit > curve direction > facing other node)
+    const sourceAnchor: RelationshipAnchorSide =
+      item.sourceAnchor ??
+      (item.cp1Offset
+        ? computeNodeAnchorSide(src, sx + item.cp1Offset.dx * 1.5, sy + item.cp1Offset.dy * 1.5)
+        : computeNodeAnchorSide(src, tx, ty));
+    const targetAnchor: RelationshipAnchorSide =
+      item.targetAnchor ??
+      (item.cp2Offset
+        ? computeNodeAnchorSide(tgt, tx + item.cp2Offset.dx * 1.5, ty + item.cp2Offset.dy * 1.5)
+        : computeNodeAnchorSide(tgt, sx, sy));
 
-    // Choose clean anchor on top/bottom or left/right perimeter
-    let x1 = sx;
-    let y1 = sy;
-    let x2 = tx;
-    let y2 = ty;
-
-    if (Math.abs(dy) > Math.abs(dx) * 0.65) {
-      y1 = dy > 0 ? src.y + src.height : src.y;
-      y2 = dy > 0 ? tgt.y : tgt.y + tgt.height;
-    } else {
-      x1 = dx > 0 ? src.x + src.width : src.x;
-      x2 = dx > 0 ? tgt.x : tgt.x + tgt.width;
-    }
+    const p1 = getNodeSideAnchor(src, sourceAnchor);
+    const p2 = getNodeSideAnchor(tgt, targetAnchor);
+    const x1 = p1.x;
+    const y1 = p1.y;
+    const x2 = p2.x;
+    const y2 = p2.y;
 
     const defaults = computeDefaultRelationshipControlOffsets(x1, y1, x2, y2);
     const cp1Offset = item.cp1Offset ?? defaults.cp1Offset;
     const cp2Offset = item.cp2Offset ?? defaults.cp2Offset;
-    const hasCustomCurve = Boolean(item.cp1Offset || item.cp2Offset);
+    const hasCustomCurve = Boolean(
+      item.cp1Offset || item.cp2Offset || item.sourceAnchor || item.targetAnchor
+    );
 
     const geom = buildCubicRelationshipGeometry(x1, y1, x2, y2, cp1Offset, cp2Offset);
     const color = item.color || (theme.isDark ? '#F59E0B' : '#EC4899');
@@ -416,6 +530,8 @@ export function computeRelationshipsLayout(
       y1,
       x2,
       y2,
+      sourceAnchor,
+      targetAnchor,
       cp1x: geom.cp1x,
       cp1y: geom.cp1y,
       cp2x: geom.cp2x,

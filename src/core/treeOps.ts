@@ -779,8 +779,17 @@ export function moveTopic(
 
     if (target.id === sheet.rootTopicId) {
       source.side = preferredSide ?? source.side ?? pickBalancedSide(sheet);
+      if (sheet.structure === 'logic-right' || sheet.structure === 'logic-left') {
+        const defaultDir = sheet.structure === 'logic-left' ? 'left' : 'right';
+        if (preferredSide && preferredSide !== defaultDir) {
+          source.logicSide = preferredSide;
+        } else if (preferredSide === defaultDir) {
+          source.logicSide = undefined;
+        }
+      }
     } else {
       source.side = undefined;
+      source.logicSide = undefined;
     }
     source.freeOffset = undefined;
     return true;
@@ -802,8 +811,14 @@ export function moveTopic(
 
   if (newParent.id === sheet.rootTopicId) {
     source.side = preferredSide ?? target.side ?? 'right';
+    if (sheet.structure === 'logic-right' || sheet.structure === 'logic-left') {
+      const defaultDir = sheet.structure === 'logic-left' ? 'left' : 'right';
+      const targetEffSide = preferredSide ?? target.logicSide ?? defaultDir;
+      source.logicSide = targetEffSide === defaultDir ? undefined : targetEffSide;
+    }
   } else {
     source.side = undefined;
+    source.logicSide = undefined;
   }
   source.freeOffset = undefined;
   return true;

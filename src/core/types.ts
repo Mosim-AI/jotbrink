@@ -166,6 +166,8 @@ export interface AgentActivityPulse {
   expiresAt: number;
 }
 
+export type RelationshipAnchorSide = 'top' | 'bottom' | 'left' | 'right';
+
 export interface RelationshipItem {
   id: string;
   sourceTopicId: string;
@@ -181,6 +183,10 @@ export interface RelationshipItem {
   cp1Offset?: ControlPointOffset;
   /** 三次貝茲曲線控制點 2（相對終點錨點偏移量） */
   cp2Offset?: ControlPointOffset;
+  /** MindNode 動態吸附起點側邊（未指定時依曲線／目標方向自動計算） */
+  sourceAnchor?: RelationshipAnchorSide;
+  /** MindNode 動態吸附終點側邊（未指定時依曲線／起點方向自動計算） */
+  targetAnchor?: RelationshipAnchorSide;
 }
 
 export type AgentProfileKind = 'cli' | 'http-openai' | 'gui-handoff';
