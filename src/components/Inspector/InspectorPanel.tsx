@@ -663,7 +663,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                         : 'border-slate-200 bg-white hover:bg-slate-100'
                     }`}
                   >
-                    <Layers className="h-3 w-3 text-sky-500" />
+                    <Layers className="h-3 w-3 text-indigo-500" />
                     <span>{t('inspector.select.siblings')}</span>
                   </button>
                   <button
@@ -876,7 +876,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                       : 'border-slate-200 bg-white hover:bg-slate-100'
                   }`}
                 >
-                  <Braces className="h-3.5 w-3.5 text-emerald-500" />
+                  <Braces className="h-3.5 w-3.5 text-indigo-500" />
                   <span>{t('inspector.annotation.addSummary')}</span>
                 </button>
 
@@ -890,7 +890,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                       : 'border-slate-200 bg-white hover:bg-slate-100'
                   }`}
                 >
-                  <ArrowRightLeft className="h-3.5 w-3.5 text-pink-500" />
+                  <ArrowRightLeft className="h-3.5 w-3.5 text-indigo-500" />
                   <span>{t('inspector.annotation.relationship')}</span>
                 </button>
 
@@ -931,8 +931,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                       title={t('inspector.logic.flipBranchTitle')}
                       className={`mt-1.5 flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
                         isDark
-                          ? 'border-sky-500/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
-                          : 'border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100'
+                          ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25'
+                          : 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
                       }`}
                     >
                       <span className="flex items-center gap-1.5">
@@ -951,14 +951,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
               {/* Callout Speech Bubble */}
               <div className="mt-2.5">
                 <label className="mb-1 flex items-center gap-1 text-[11px] font-medium opacity-75">
-                  <MessageSquarePlus className="h-3 w-3 text-amber-500" />
+                  <MessageSquarePlus className="h-3 w-3 text-indigo-500" />
                   <span>{t('inspector.callout.label')}</span>
                 </label>
                 <input
                   value={topic.callout?.text ?? ''}
                   onChange={(e) => setTopicCallout(topic.id, e.target.value)}
                   placeholder={t('inspector.callout.placeholder')}
-                  className={`w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-amber-500 ${
+                  className={`w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 ${
                     isDark
                       ? 'border-slate-700 bg-slate-900 text-slate-100'
                       : 'border-slate-200 bg-white text-slate-800'
@@ -1377,7 +1377,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                           >
                             <GripVertical className="h-3.5 w-3.5" />
                           </span>
-                          <StickyNote className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                          <StickyNote className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
                           <span className="truncate">{t('inspector.note.title')}</span>
                         </div>
                         <button
@@ -1531,7 +1531,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     {...getSectionDragProps('topic', 'image')}
                     headerLeft={
                       <>
-                        <ImagePlus className="h-3.5 w-3.5 text-sky-500" />
+                        <ImagePlus className="h-3.5 w-3.5 text-indigo-500" />
                         <span>
                           {isMulti && selectedImageIds.length > 0
                             ? t('inspector.image.titleBatch', { count: selectedImageIds.length })
@@ -1813,7 +1813,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     {...getSectionDragProps('sheet', 'sheet-handdrawn')}
                     headerLeft={
                       <>
-                        <PenTool className="h-3.5 w-3.5 text-amber-500" />
+                        <PenTool className="h-3.5 w-3.5 text-indigo-500" />
                         <span>{t('inspector.sheet.handDrawn')}</span>
                       </>
                     }
@@ -1824,7 +1824,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   onClick={toggleHandDrawn}
                   className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
                     sheet.handDrawn
-                      ? 'bg-amber-500 text-white shadow-xs'
+                      ? 'bg-indigo-600 text-white shadow-xs'
                       : isDark
                         ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                         : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
@@ -1884,7 +1884,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                       <span className="flex min-w-0 items-center gap-1.5">
                         <span className="truncate">{getThemeDisplayName(themeItem, locale)}</span>
                         {themeItem.isCustom && (
-                          <span className="shrink-0 rounded bg-purple-500/15 px-1 py-0.2 text-[9px] font-bold text-purple-500">
+                          <span className="shrink-0 rounded bg-indigo-500/15 px-1 py-0.2 text-[9px] font-bold text-indigo-500">
                             {t('common.custom')}
                           </span>
                         )}

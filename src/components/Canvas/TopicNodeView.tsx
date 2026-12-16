@@ -1119,7 +1119,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
           } ${shapeClass} ${
             handDrawn ? 'mf-hand-drawn-node' : ''
           } ${
-            isLinkingMode && !isLinkingSource ? 'hover:ring-2 hover:ring-pink-500' : ''
+            isLinkingMode && !isLinkingSource ? 'hover:ring-2 hover:ring-indigo-500' : ''
           }`}
         >
           {/* MindNode-style Left/Right Midpoint Selection Handles (B1: avoid overlapping collapse pill) */}
@@ -1146,7 +1146,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
           {isMultiSelected && !isSelected && !isEditing && (
             <span
               data-multi-badge="true"
-              className="pointer-events-none absolute -right-2 -top-2 z-30 flex h-4.5 w-4.5 items-center justify-center rounded-full border-2 border-white bg-sky-500 text-[9px] font-bold text-white shadow-sm"
+              className="pointer-events-none absolute -right-2 -top-2 z-30 flex h-4.5 w-4.5 items-center justify-center rounded-full border-2 border-white bg-indigo-500 text-[9px] font-bold text-white shadow-sm"
             >
               ✓
             </span>

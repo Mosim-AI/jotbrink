@@ -1399,7 +1399,7 @@ export const CustomThemeModal: React.FC<CustomThemeModalProps> = ({
                           item.grade === 'AAA'
                             ? 'bg-emerald-500/15 text-emerald-500'
                             : item.grade === 'AA'
-                              ? 'bg-sky-500/15 text-sky-500'
+                              ? 'bg-indigo-500/15 text-indigo-500'
                               : 'bg-amber-500/20 text-amber-600'
                         }`}
                       >

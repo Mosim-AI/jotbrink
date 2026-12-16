@@ -182,7 +182,7 @@ export const FileDrawer: React.FC<FileDrawerProps> = ({
               onClose();
               onOpenTemplates();
             }}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-xs font-semibold text-violet-500 transition hover:bg-violet-500/20"
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-500 transition hover:bg-indigo-500/20"
           >
             <LayoutTemplate className="h-3.5 w-3.5" />
             <span>{t('sidebar.files.fromTemplates')}</span>

@@ -215,7 +215,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
             type="button"
             disabled={busy}
             onClick={() => void handleExportXmind()}
-            className="flex w-full items-center gap-3 rounded-xl bg-gradient-to-r from-rose-600 to-indigo-600 px-4 py-3 text-left text-white transition hover:opacity-95 disabled:opacity-60"
+            className="flex w-full items-center gap-3 rounded-xl bg-indigo-600 px-4 py-3 text-left text-white transition hover:bg-indigo-500 disabled:opacity-60"
           >
             <FileArchive className="h-5 w-5 shrink-0" />
             <div>
@@ -254,7 +254,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
                 : 'border-slate-200 bg-white hover:bg-slate-50'
             }`}
           >
-            <FileCode2 className="h-5 w-5 text-emerald-500" />
+            <FileCode2 className="h-5 w-5 text-indigo-500" />
             <div>
               <div className="text-sm font-semibold">{t('exportModal.svg.title')}</div>
               <div className="text-[11px] opacity-65">{t('exportModal.svg.desc')}</div>
@@ -287,7 +287,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
                 : 'border-slate-200 bg-white hover:bg-slate-50'
             }`}
           >
-            <Printer className="h-5 w-5 text-violet-500" />
+            <Printer className="h-5 w-5 text-indigo-500" />
             <div>
               <div className="text-sm font-semibold">{t('exportModal.pdf.title')}</div>
               <div className="text-[11px] opacity-65">{t('exportModal.pdf.desc')}</div>
@@ -303,7 +303,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
                 : 'border-slate-200 bg-white hover:bg-slate-50'
             }`}
           >
-            <FileText className="h-5 w-5 text-sky-500" />
+            <FileText className="h-5 w-5 text-indigo-500" />
             <div>
               <div className="text-sm font-semibold">{t('exportModal.md.title')}</div>
               <div className="text-[11px] opacity-65">{t('exportModal.md.desc')}</div>
@@ -319,7 +319,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
                 : 'border-slate-200 bg-white hover:bg-slate-50'
             }`}
           >
-            <FileSpreadsheet className="h-5 w-5 text-teal-500" />
+            <FileSpreadsheet className="h-5 w-5 text-indigo-500" />
             <div>
               <div className="text-sm font-semibold">{t('exportModal.opml.title')}</div>
               <div className="text-[11px] opacity-65">{t('exportModal.opml.desc')}</div>
@@ -335,7 +335,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, theme, getLayout
                 : 'border-slate-200 bg-white hover:bg-slate-50'
             }`}
           >
-            <FileJson className="h-5 w-5 text-amber-500" />
+            <FileJson className="h-5 w-5 text-indigo-500" />
             <div>
               <div className="text-sm font-semibold">{t('exportModal.json.title')}</div>
               <div className="text-[11px] opacity-65">{t('exportModal.json.desc')}</div>

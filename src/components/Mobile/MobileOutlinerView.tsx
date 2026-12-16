@@ -268,7 +268,7 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1 rounded-md bg-sky-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-sky-600 dark:text-sky-400"
+                  className="inline-flex items-center gap-1 rounded-md bg-indigo-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-indigo-600 dark:text-indigo-400"
                 >
                   <Link2 className="h-3 w-3" />
                   <span className="max-w-[140px] truncate">
@@ -289,7 +289,7 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
                     e.stopPropagation();
                     setLightboxImage(topic.image!);
                   }}
-                  className="inline-flex items-center gap-1 rounded-md bg-violet-500/15 px-1.5 py-0.5 text-[10.5px] font-medium text-violet-600 dark:text-violet-300"
+                  className="inline-flex items-center gap-1 rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[10.5px] font-medium text-indigo-600 dark:text-indigo-300"
                 >
                   <ImageIcon className="h-3 w-3" />
                   <span>{t('mobile.outliner.viewImage')}</span>

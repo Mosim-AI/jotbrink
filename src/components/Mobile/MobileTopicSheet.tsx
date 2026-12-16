@@ -170,7 +170,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             }}
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 disabled:opacity-40 ${btnCls}`}
           >
-            <GitBranchPlus className="h-4 w-4 text-sky-500" />
+            <GitBranchPlus className="h-4 w-4 text-indigo-500" />
             <span>{t('mobile.sheet.addSibling')}</span>
           </button>
 
@@ -180,7 +180,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             onClick={() => cameraInputRef.current?.click()}
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 ${btnCls}`}
           >
-            <Camera className="h-4 w-4 text-violet-500" />
+            <Camera className="h-4 w-4 text-indigo-500" />
             <span>{t('mobile.sheet.photo')}</span>
           </button>
 
@@ -193,7 +193,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             }}
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 ${btnCls}`}
           >
-            <Link2 className="h-4 w-4 text-blue-500" />
+            <Link2 className="h-4 w-4 text-indigo-500" />
             <span>{t('mobile.sheet.pasteLink')}</span>
           </button>
 
@@ -231,7 +231,7 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
             }}
             className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 ${btnCls}`}
           >
-            <StickyNote className="h-4 w-4 text-amber-500" />
+            <StickyNote className="h-4 w-4 text-indigo-500" />
             <span>{t('mobile.sheet.writeNote')}</span>
           </button>
 

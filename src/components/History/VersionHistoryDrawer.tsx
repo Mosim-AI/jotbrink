@@ -224,7 +224,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
       case 'indigo':
         return isDark ? 'bg-indigo-500/20 text-indigo-300' : 'bg-indigo-100 text-indigo-800';
       case 'violet':
-        return isDark ? 'bg-violet-500/20 text-violet-300' : 'bg-violet-100 text-violet-800';
+        return isDark ? 'bg-indigo-500/20 text-indigo-300' : 'bg-indigo-100 text-indigo-800';
       case 'rose':
         return isDark ? 'bg-rose-500/20 text-rose-300' : 'bg-rose-100 text-rose-800';
       case 'emerald':
@@ -551,11 +551,11 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                     <div
                       className={`rounded-lg border px-2.5 py-1.5 ${
                         isDark
-                          ? 'border-sky-500/30 bg-sky-500/10'
-                          : 'border-sky-200 bg-sky-50/90'
+                          ? 'border-indigo-500/30 bg-indigo-500/10'
+                          : 'border-indigo-200 bg-indigo-50/90'
                       }`}
                     >
-                      <div className={`font-bold ${isDark ? 'text-sky-300' : 'text-sky-800'}`}>
+                      <div className={`font-bold ${isDark ? 'text-indigo-300' : 'text-indigo-800'}`}>
                         {t('history.diff.modifiedHeading', { count: diff.modifiedTitles.length })}
                       </div>
                       <div className="mt-0.5 space-y-0.5 opacity-85">

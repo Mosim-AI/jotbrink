@@ -548,7 +548,7 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
                         ) : topic.link.mediaType === 'video' ? (
                           <Video className="h-3.5 w-3.5 shrink-0 text-rose-500" />
                         ) : (
-                          <Globe className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+                          <Globe className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
                         )
                       )}
 

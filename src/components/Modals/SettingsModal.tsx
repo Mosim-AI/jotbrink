@@ -440,7 +440,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {isVideo ? (
               <Video className="h-3 w-3 text-rose-500" />
             ) : (
-              <Globe className="h-3 w-3 text-sky-500" />
+              <Globe className="h-3 w-3 text-indigo-500" />
             )}
             {isVideo ? t('settings.preview.videoLabel') : t('settings.preview.webLabel')}
           </span>
@@ -455,8 +455,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div
                 className={`relative flex h-[36px] w-[64px] shrink-0 items-center justify-center rounded-md ${
                   isVideo
-                    ? 'bg-gradient-to-br from-rose-500/30 via-indigo-500/25 to-slate-900/50'
-                    : 'bg-gradient-to-br from-sky-500/25 via-indigo-500/20 to-emerald-500/20'
+                    ? 'bg-gradient-to-br from-indigo-500/35 via-indigo-500/20 to-slate-900/50'
+                    : 'bg-gradient-to-br from-indigo-500/25 via-indigo-400/15 to-slate-500/20'
                 }`}
               >
                 {isVideo ? (
@@ -477,8 +477,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div
                 className={`relative mb-1.5 flex h-16 items-center justify-center rounded-md ${
                   isVideo
-                    ? 'bg-gradient-to-br from-rose-500/30 via-indigo-500/25 to-slate-900/50'
-                    : 'bg-gradient-to-br from-sky-500/25 via-indigo-500/20 to-emerald-500/20'
+                    ? 'bg-gradient-to-br from-indigo-500/35 via-indigo-500/20 to-slate-900/50'
+                    : 'bg-gradient-to-br from-indigo-500/25 via-indigo-400/15 to-slate-500/20'
                 }`}
               >
                 {isVideo ? (
@@ -503,8 +503,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               previewThumbSize === 'xs' ? 'h-[40px] w-[68px]' : 'h-20'
             } ${
               isVideo
-                ? 'bg-gradient-to-br from-rose-500/35 via-indigo-500/25 to-slate-900/50'
-                : 'bg-gradient-to-br from-sky-500/25 via-indigo-500/20 to-emerald-500/20'
+                ? 'bg-gradient-to-br from-indigo-500/35 via-indigo-500/20 to-slate-900/50'
+                : 'bg-gradient-to-br from-indigo-500/25 via-indigo-400/15 to-slate-500/20'
             }`}
           >
             {isVideo ? (
@@ -522,7 +522,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {isVideo ? (
               <Video className="h-3.5 w-3.5 shrink-0 text-rose-500" />
             ) : (
-              <Globe className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+              <Globe className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
             )}
             <span className="line-clamp-1 text-xs font-medium">{title}</span>
           </div>
@@ -1274,7 +1274,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                           <div>
                             <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">
-                              <Globe className="h-3.5 w-3.5 text-sky-500" />
+                              <Globe className="h-3.5 w-3.5 text-indigo-500" />
                               <span>{t('settings.links.webpageDefault')}</span>
                             </label>
                             <select
@@ -1560,7 +1560,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                             runtimeStatus.lanMode
-                              ? 'bg-sky-500/15 text-sky-500'
+                              ? 'bg-indigo-500/20 text-indigo-500'
                               : 'bg-indigo-500/15 text-indigo-500'
                           }`}
                         >

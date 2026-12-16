@@ -2954,7 +2954,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               title={t('canvas.mode.drawTitle')}
               className={`flex items-center gap-1 rounded-lg px-2 py-1 transition ${
                 inkTool !== 'off'
-                  ? 'bg-rose-600 text-white shadow-xs'
+                  ? 'bg-indigo-600 text-white shadow-xs'
                   : 'opacity-75 hover:opacity-100'
               }`}
             >
@@ -2963,7 +2963,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
               {inkLayers.length > 0 && (
                 <span
                   className={`rounded-full px-1 text-[9.5px] font-bold ${
-                    inkTool !== 'off' ? 'bg-white/25 text-white' : 'bg-rose-500/15 text-rose-500'
+                    inkTool !== 'off' ? 'bg-white/25 text-white' : 'bg-indigo-500/15 text-indigo-500'
                   }`}
                 >
                   {inkLayers.length}
@@ -3076,8 +3076,8 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                     className={`flex items-center gap-1 rounded-lg px-2 py-1 transition ${
                       hasBranchSelected
                         ? theme.isDark
-                          ? 'bg-sky-500/20 text-sky-300 hover:bg-sky-500/30'
-                          : 'bg-sky-50 text-sky-700 hover:bg-sky-100'
+                          ? 'bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30'
+                          : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
                         : 'opacity-55 hover:opacity-90'
                     }`}
                   >
@@ -3109,8 +3109,8 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                     className={`flex items-center gap-1 rounded-lg px-2 py-1 transition ${
                       (sheet.logicLineStyle ?? 'elbow') === 'curve'
                         ? theme.isDark
-                          ? 'bg-purple-500/20 text-purple-300 hover:bg-purple-500/30'
-                          : 'bg-purple-50 text-purple-700 hover:bg-purple-100'
+                          ? 'bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30'
+                          : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
                         : 'opacity-80 hover:bg-slate-500/10 hover:opacity-100'
                     }`}
                   >
@@ -3246,7 +3246,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         {linkingSourceId && (
           <div
             data-linking-banner
-            className="absolute left-1/2 top-3 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full bg-pink-600 px-4 py-1.5 text-xs font-semibold text-white shadow-lg"
+            className="absolute left-1/2 top-3 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-lg"
           >
             <span>{t('canvas.linking.banner')}</span>
             <button

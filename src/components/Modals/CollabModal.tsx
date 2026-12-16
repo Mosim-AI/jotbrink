@@ -283,7 +283,7 @@ export const CollabModal: React.FC<CollabModalProps> = ({ open, theme, onClose }
             </div>
 
             <div className="mt-2.5 flex items-center gap-1.5 text-[11px] opacity-70">
-              <Bot className="h-3.5 w-3.5 shrink-0 text-purple-500" />
+              <Bot className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
               <span>{t('collab.peers.agentPresenceHint')}</span>
             </div>
           </section>
@@ -291,7 +291,7 @@ export const CollabModal: React.FC<CollabModalProps> = ({ open, theme, onClose }
           {/* Section 3: LAN / Tailscale / Cloudflare Quick Tunnel Sharing Guide */}
           <section className={`space-y-3 rounded-xl border p-4 ${cardCls}`}>
             <div className="flex items-center gap-2 text-xs font-bold">
-              <Globe className="h-4 w-4 text-sky-500" />
+              <Globe className="h-4 w-4 text-indigo-500" />
               <span>{t('collab.share.title')}</span>
             </div>
 
@@ -328,7 +328,7 @@ export const CollabModal: React.FC<CollabModalProps> = ({ open, theme, onClose }
             {/* Local LAN URLs */}
             <div className="space-y-1.5">
               <div className="flex items-center gap-1.5 text-[11px] font-bold">
-                <Wifi className="h-3.5 w-3.5 text-sky-500" />
+                <Wifi className="h-3.5 w-3.5 text-indigo-500" />
                 <span>{t('collab.share.lanTitle')}</span>
               </div>
               {networkInfo && networkInfo.lanUrls.length > 0 ? (

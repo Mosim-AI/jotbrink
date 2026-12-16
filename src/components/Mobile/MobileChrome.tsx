@@ -259,7 +259,7 @@ export const MobileThumbBar: React.FC<MobileThumbBarProps> = ({
         onClick={onAddSiblingAndEdit}
         className="flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10.5px] font-semibold active:bg-slate-500/15 disabled:opacity-35"
       >
-        <GitBranchPlus className="h-4 w-4 text-sky-500" />
+        <GitBranchPlus className="h-4 w-4 text-indigo-500" />
         <span>{t('mobile.thumb.addSibling')}</span>
       </button>
 
@@ -279,7 +279,7 @@ export const MobileThumbBar: React.FC<MobileThumbBarProps> = ({
         onClick={() => cameraRef.current?.click()}
         className="flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10.5px] font-semibold active:bg-slate-500/15"
       >
-        <Camera className="h-4 w-4 text-violet-500" />
+        <Camera className="h-4 w-4 text-indigo-500" />
         <span>{t('mobile.thumb.photo')}</span>
       </button>
 

@@ -463,9 +463,9 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
 
         {/* Compact Indicator Icons */}
         <div className="flex shrink-0 items-center gap-1 opacity-55">
-          {topic.link && <Link2 className="h-3 w-3 text-sky-500" />}
-          {topic.image && <ImageIcon className="h-3 w-3 text-violet-500" />}
-          {topic.note && <FileText className="h-3 w-3 text-amber-500" />}
+          {topic.link && <Link2 className="h-3 w-3 text-indigo-500" />}
+          {topic.image && <ImageIcon className="h-3 w-3 text-indigo-500" />}
+          {topic.note && <FileText className="h-3 w-3 text-indigo-500" />}
           {topic.collapsed && hasChildren && (
             <span className="rounded bg-slate-500/20 px-1 font-mono text-[9.5px] font-bold">
               {topic.childrenIds.length}

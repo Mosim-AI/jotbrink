@@ -109,7 +109,7 @@ export const TopicInlineBadges: React.FC<TopicInlineBadgesProps> = ({
             onClickNote?.();
           }}
           title={topic.note}
-          className="inline-flex h-4 w-4 items-center justify-center rounded text-amber-500 transition hover:bg-amber-500/15"
+          className="inline-flex h-4 w-4 items-center justify-center rounded text-indigo-500 transition hover:bg-indigo-500/15"
         >
           <StickyNote className="h-3.5 w-3.5" />
         </button>

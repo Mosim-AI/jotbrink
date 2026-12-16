@@ -206,7 +206,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               group: t('palette.group.visual'),
               label: t('palette.cmd.summary'),
               keywords: t('palette.kw.summary'),
-              icon: <Braces className="h-4 w-4 text-emerald-500" />,
+              icon: <Braces className="h-4 w-4 text-indigo-500" />,
               run: () => addSummaryForTopic(activeId),
             },
             {
@@ -215,7 +215,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               label: t('palette.cmd.relationship'),
               keywords: t('palette.kw.relationship'),
               shortcut: sc('topic.startRelationship'),
-              icon: <ArrowRightLeft className="h-4 w-4 text-pink-500" />,
+              icon: <ArrowRightLeft className="h-4 w-4 text-indigo-500" />,
               run: () => startRelationshipLinking(activeId),
             },
             {
@@ -223,7 +223,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               group: t('palette.group.visual'),
               label: t('palette.cmd.callout'),
               keywords: t('palette.kw.callout'),
-              icon: <MessageSquarePlus className="h-4 w-4 text-amber-500" />,
+              icon: <MessageSquarePlus className="h-4 w-4 text-indigo-500" />,
               run: () =>
                 setTopicCallout(
                   activeId,
@@ -237,7 +237,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.visual'),
         label: sheet.handDrawn ? t('palette.cmd.handDrawnOff') : t('palette.cmd.handDrawnOn'),
         keywords: t('palette.kw.handDrawn'),
-        icon: <PenTool className="h-4 w-4 text-amber-500" />,
+        icon: <PenTool className="h-4 w-4 text-indigo-500" />,
         run: () => toggleHandDrawn(),
       },
       {
@@ -245,7 +245,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.linksAndTools'),
         label: t('palette.cmd.batchRefreshLinks'),
         keywords: t('palette.kw.batchRefreshLinks'),
-        icon: <RefreshCw className="h-4 w-4 text-emerald-500" />,
+        icon: <RefreshCw className="h-4 w-4 text-indigo-500" />,
         run: () => refreshAllLinksInSheet(),
       },
       ...(activeId
@@ -256,7 +256,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               label: t('palette.cmd.detachFloating'),
               keywords: t('palette.kw.detachFloating'),
               shortcut: sc('topic.detachFloating'),
-              icon: <ArrowRightLeft className="h-4 w-4 text-amber-500" />,
+              icon: <ArrowRightLeft className="h-4 w-4 text-indigo-500" />,
               run: () => detachTopicAction(activeId),
             },
           ]
@@ -276,7 +276,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               group: t('palette.group.structure'),
               label: t('palette.cmd.selectSubtree'),
               keywords: t('palette.kw.selectSubtree'),
-              icon: <ListTree className="h-4 w-4 text-sky-500" />,
+              icon: <ListTree className="h-4 w-4 text-indigo-500" />,
               run: () => selectSubtree(activeId),
             },
             {
@@ -284,7 +284,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               group: t('palette.group.structure'),
               label: t('palette.cmd.selectSiblings'),
               keywords: t('palette.kw.selectSiblings'),
-              icon: <Network className="h-4 w-4 text-sky-500" />,
+              icon: <Network className="h-4 w-4 text-indigo-500" />,
               run: () => selectSiblings(activeId),
             },
           ]
@@ -321,7 +321,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: t('palette.cmd.flipLogicBranch'),
         keywords: t('palette.kw.flipLogicBranch'),
         shortcut: sc('topic.flipLogicSide'),
-        icon: <ArrowRightLeft className="h-4 w-4 text-sky-500" />,
+        icon: <ArrowRightLeft className="h-4 w-4 text-indigo-500" />,
         run: () => flipLogicBranchSide(),
       },
       {
@@ -338,7 +338,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.structure'),
         label: t('palette.cmd.toggleLogicLine'),
         keywords: t('palette.kw.toggleLogicLine'),
-        icon: <Sparkles className="h-4 w-4 text-purple-500" />,
+        icon: <Sparkles className="h-4 w-4 text-indigo-500" />,
         run: () => toggleLogicLineStyle(),
       },
       {
@@ -362,7 +362,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.structure'),
         label: t('palette.cmd.viewOutliner'),
         keywords: t('palette.kw.viewOutliner'),
-        icon: <AlignLeft className="h-4 w-4 text-emerald-500" />,
+        icon: <AlignLeft className="h-4 w-4 text-indigo-500" />,
         run: () => setViewMode('outliner'),
       },
 
@@ -373,7 +373,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: t('palette.cmd.pitchMode'),
         keywords: t('palette.kw.pitchMode'),
         shortcut: sc('app.togglePitch'),
-        icon: <Presentation className="h-4 w-4 text-rose-500" />,
+        icon: <Presentation className="h-4 w-4 text-indigo-500" />,
         run: () => onStartPitch(),
       },
       {
@@ -391,7 +391,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: t('palette.cmd.splitNote'),
         keywords: t('palette.kw.splitNote'),
         shortcut: sc('app.toggleSplitNote'),
-        icon: <StickyNote className="h-4 w-4 text-amber-500" />,
+        icon: <StickyNote className="h-4 w-4 text-indigo-500" />,
         run: () => openNoteInSplit(activeId ?? undefined, false),
       },
       {
@@ -408,7 +408,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.split'),
         label: t('palette.cmd.splitView'),
         keywords: t('palette.kw.splitView'),
-        icon: <LayoutPanelLeft className="h-4 w-4 text-emerald-500" />,
+        icon: <LayoutPanelLeft className="h-4 w-4 text-indigo-500" />,
         run: () => void setSplitMode('view'),
       },
       {
@@ -425,7 +425,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.history'),
         label: t('palette.cmd.createMilestone'),
         keywords: t('palette.kw.createMilestone'),
-        icon: <Sparkles className="h-4 w-4 text-amber-500" />,
+        icon: <Sparkles className="h-4 w-4 text-indigo-500" />,
         run: () => {
           const ts = formatTime(Date.now(), { hour: '2-digit', minute: '2-digit' });
           void createSafetySnapshot('manual', t('palette.milestoneTitle', { time: ts }), {
@@ -439,7 +439,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: t('palette.cmd.zen'),
         keywords: t('palette.kw.zen'),
         shortcut: sc('app.toggleZen'),
-        icon: <Maximize className="h-4 w-4 text-emerald-500" />,
+        icon: <Maximize className="h-4 w-4 text-indigo-500" />,
         run: () => toggleZenMode(),
       },
       {
@@ -466,7 +466,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: t('palette.cmd.expandDepth1'),
         keywords: t('palette.kw.expandDepth1'),
         shortcut: 'Alt+1',
-        icon: <ChevronsUpDown className="h-4 w-4 text-sky-500" />,
+        icon: <ChevronsUpDown className="h-4 w-4 text-indigo-500" />,
         run: () => expandToDepthAction(1),
       },
       {
@@ -475,7 +475,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: t('palette.cmd.expandDepth2'),
         keywords: t('palette.kw.expandDepth2'),
         shortcut: 'Alt+2',
-        icon: <ChevronsUpDown className="h-4 w-4 text-sky-500" />,
+        icon: <ChevronsUpDown className="h-4 w-4 text-indigo-500" />,
         run: () => expandToDepthAction(2),
       },
       {
@@ -492,7 +492,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.focusNav'),
         label: t('palette.cmd.minimap'),
         keywords: t('palette.kw.minimap'),
-        icon: <Map className="h-4 w-4 text-sky-500" />,
+        icon: <Map className="h-4 w-4 text-indigo-500" />,
         run: () => toggleMinimap(),
       },
       {
@@ -527,7 +527,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.linksAndFiles'),
         label: t('palette.cmd.linkBoth'),
         keywords: t('palette.kw.linkBoth'),
-        icon: <Link2 className="h-4 w-4 text-emerald-500" />,
+        icon: <Link2 className="h-4 w-4 text-indigo-500" />,
         run: () => setWorkbookLinkDisplayMode('both'),
       },
       {
@@ -535,7 +535,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.linksAndFiles'),
         label: t('palette.cmd.linkTitle'),
         keywords: t('palette.kw.linkTitle'),
-        icon: <Link2 className="h-4 w-4 text-sky-500" />,
+        icon: <Link2 className="h-4 w-4 text-indigo-500" />,
         run: () => setWorkbookLinkDisplayMode('title-only'),
       },
       {
@@ -543,7 +543,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.linksAndFiles'),
         label: t('palette.cmd.linkThumb'),
         keywords: t('palette.kw.linkThumb'),
-        icon: <Link2 className="h-4 w-4 text-amber-500" />,
+        icon: <Link2 className="h-4 w-4 text-indigo-500" />,
         run: () => setWorkbookLinkDisplayMode('thumbnail-only'),
       },
       {
@@ -551,7 +551,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.linksAndFiles'),
         label: t('palette.cmd.templates'),
         keywords: t('palette.kw.templates'),
-        icon: <LayoutTemplate className="h-4 w-4 text-violet-500" />,
+        icon: <LayoutTemplate className="h-4 w-4 text-indigo-500" />,
         run: () => onOpenTemplates(),
       },
       {
@@ -586,7 +586,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               group: t('palette.group.focusPitch'),
               label: t('palette.cmd.openCollab'),
               keywords: t('palette.kw.openCollab'),
-              icon: <Users className="h-4 w-4 text-emerald-500" />,
+              icon: <Users className="h-4 w-4 text-indigo-500" />,
               run: () => onOpenCollab(),
             },
           ]
@@ -606,7 +606,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.language'),
         label: t('palette.cmd.langZhTW'),
         keywords: t('palette.kw.langZhTW'),
-        icon: <Languages className="h-4 w-4 text-emerald-500" />,
+        icon: <Languages className="h-4 w-4 text-indigo-500" />,
         run: () => switchLanguage('zh-TW'),
       },
       {
@@ -614,7 +614,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.language'),
         label: t('palette.cmd.langZhCN'),
         keywords: t('palette.kw.langZhCN'),
-        icon: <Languages className="h-4 w-4 text-teal-500" />,
+        icon: <Languages className="h-4 w-4 text-indigo-500" />,
         run: () => switchLanguage('zh-CN'),
       },
       ...registeredLocales
@@ -628,7 +628,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             name: loc.name,
             englishName: loc.englishName,
           }),
-          icon: <Languages className="h-4 w-4 text-violet-500" />,
+          icon: <Languages className="h-4 w-4 text-indigo-500" />,
           run: () => switchLanguage(loc.code),
         })),
       {
@@ -636,7 +636,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.language'),
         label: t('palette.cmd.langAuto'),
         keywords: t('palette.kw.langAuto'),
-        icon: <Languages className="h-4 w-4 text-sky-500" />,
+        icon: <Languages className="h-4 w-4 text-indigo-500" />,
         run: () => switchLanguage('auto'),
       },
 
@@ -646,7 +646,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.group.themes'),
         label: t('palette.cmd.openCustomTheme'),
         keywords: t('palette.kw.openCustomTheme'),
-        icon: <Sparkles className="h-4 w-4 text-purple-500" />,
+        icon: <Sparkles className="h-4 w-4 text-indigo-500" />,
         run: () => onOpenCustomTheme(),
       },
       ...allThemes.map((th) => {

@@ -765,7 +765,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
               {p.kind === 'cli' ? (
                 <Terminal className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
               ) : p.kind === 'http-openai' ? (
-                <Globe className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+                <Globe className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
               ) : (
                 <Cpu className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
               )}
@@ -1515,13 +1515,13 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
             <div
               className={`rounded-xl border px-3 py-2.5 text-[11px] leading-relaxed ${
                 isDark
-                  ? 'border-sky-500/30 bg-sky-500/10 text-sky-100'
-                  : 'border-sky-200 bg-sky-50/80 text-sky-950'
+                  ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-100'
+                  : 'border-indigo-200 bg-indigo-50/80 text-indigo-950'
               }`}
             >
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 font-bold">
-                  <BookOpen className="h-3.5 w-3.5 text-sky-500" />
+                  <BookOpen className="h-3.5 w-3.5 text-indigo-500" />
                   {t('agent.profiles.guideTitle')}
                 </span>
                 <button

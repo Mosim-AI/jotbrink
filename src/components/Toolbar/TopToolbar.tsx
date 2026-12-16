@@ -212,7 +212,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title={t('toolbar.templates.title')}
           className={`hidden h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-semibold transition 2xl:flex ${subtleBtnCls}`}
         >
-          <LayoutTemplate className="h-3.5 w-3.5 shrink-0 text-violet-500" />
+          <LayoutTemplate className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
           <span>{t('toolbar.templates.label')}</span>
         </button>
 
@@ -369,8 +369,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold transition 2xl:px-2 ${
               viewMode === 'outliner'
                 ? isDark
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-white text-emerald-600 shadow-xs'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-white text-indigo-600 shadow-xs'
                 : subtleBtnCls
             }`}
           >
@@ -512,7 +512,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                     : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                <RefreshCw className="h-3.5 w-3.5 text-emerald-500" />
+                <RefreshCw className="h-3.5 w-3.5 text-indigo-500" />
                 <span>{t('toolbar.link.batchRefresh')}</span>
               </button>
 
@@ -797,14 +797,14 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 }}
                 className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
                   sheet.handDrawn
-                    ? 'bg-amber-500/15 text-amber-600'
+                    ? 'bg-indigo-500/15 text-indigo-600'
                     : isDark
                       ? 'hover:bg-slate-800'
                       : 'hover:bg-slate-100'
                 }`}
               >
                 <div className="flex items-center gap-2">
-                  <PenTool className="h-3.5 w-3.5 text-amber-500" />
+                  <PenTool className="h-3.5 w-3.5 text-indigo-500" />
                   <span>{t('toolbar.theme.handDrawn')}</span>
                 </div>
                 <span className="text-[10px] font-bold">
@@ -855,7 +855,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title={t('toolbar.pitch.title')}
           className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${subtleBtnCls}`}
         >
-          <Presentation className="h-4 w-4 text-rose-500" />
+          <Presentation className="h-4 w-4 text-indigo-500" />
         </button>
 
         <button
