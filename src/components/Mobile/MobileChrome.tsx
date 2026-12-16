@@ -17,7 +17,7 @@ import {
 import { compressImageFileToAttachment } from '../../core/imageUtils';
 import { usePwaStore } from '../../core/pwaSupport';
 import type { MindMapTheme } from '../../core/themes';
-import { getActiveSheet } from '../../core/treeOps';
+import { getActiveSheet, getFallbackTopicId, hasRootTopic } from '../../core/treeOps';
 import { useI18n } from '../../i18n';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
@@ -206,8 +206,9 @@ export const MobileThumbBar: React.FC<MobileThumbBarProps> = ({
 
   const cameraRef = useRef<HTMLInputElement>(null);
   const sheet = getActiveSheet(workbook);
-  const targetId = selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : sheet.rootTopicId;
-  const isRoot = targetId === sheet.rootTopicId;
+  const targetId =
+    selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : getFallbackTopicId(sheet);
+  const isRoot = !targetId || (hasRootTopic(sheet) && targetId === sheet.rootTopicId);
   const isDark = theme.isDark;
 
   const handlePhotoPicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -216,7 +217,7 @@ export const MobileThumbBar: React.FC<MobileThumbBarProps> = ({
     if (!file) return;
     try {
       const att = await compressImageFileToAttachment(file);
-      pasteImageAttachment(att, targetId);
+      pasteImageAttachment(att, targetId ?? undefined);
     } catch {
       showToast(t('mobile.thumb.photoFailedToast'));
     }

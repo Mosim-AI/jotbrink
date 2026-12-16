@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { MindMapTheme } from '../../core/themes';
-import { getActiveSheet, topicMatchesFilter } from '../../core/treeOps';
+import { getActiveSheet, hasRootTopic, topicMatchesFilter } from '../../core/treeOps';
 import type { TopicNode } from '../../core/types';
 import { useI18n } from '../../i18n';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
@@ -113,7 +113,9 @@ export const MobileOutlinerView: React.FC<MobileOutlinerViewProps> = ({
       });
     };
 
-    walk(sheet.rootTopicId, 0, theme.rootBg, main, true, false);
+    if (hasRootTopic(sheet)) {
+      walk(sheet.rootTopicId, 0, theme.rootBg, main, true, false);
+    }
     (sheet.floatingTopics ?? []).forEach((ft, idx) => {
       walk(
         ft.topicId,

@@ -24,6 +24,7 @@ import {
   Palette,
   PanelRight,
   PenTool,
+  Plus,
   Presentation,
   RefreshCw,
   Search,
@@ -32,6 +33,7 @@ import {
   SquareDashed,
   StickyNote,
   Table2,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -42,7 +44,7 @@ import {
 } from '../../core/extensions';
 import { getShortcutDisplayForAction } from '../../core/shortcuts';
 import { getThemeDisplayName, type MindMapTheme } from '../../core/themes';
-import { getActiveSheet } from '../../core/treeOps';
+import { getActiveSheet, getFallbackTopicId, hasRootTopic } from '../../core/treeOps';
 import {
   getLocaleMeta,
   resolveLocale,
@@ -101,6 +103,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const commandExtensions = useCommandExtensions();
   const focusedTopicId = useWorkbookStore((s) => s.focusedTopicId);
 
+  const createRootTopicAction = useWorkbookStore((s) => s.createRootTopicAction);
+  const clearCanvasTopics = useWorkbookStore((s) => s.clearCanvasTopics);
   const setStructure = useWorkbookStore((s) => s.setStructure);
   const toggleLogicDirection = useWorkbookStore((s) => s.toggleLogicDirection);
   const flipLogicBranchSide = useWorkbookStore((s) => s.flipLogicBranchSide);
@@ -136,7 +140,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [activeIdx, setActiveIdx] = useState(0);
 
   const sheet = getActiveSheet(workbook);
-  const activeId = selectedTopicId ?? sheet.rootTopicId;
+  const activeId =
+    selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : getFallbackTopicId(sheet);
 
   useEffect(() => {
     if (open) {
@@ -160,44 +165,73 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       );
     };
     const items: CommandItem[] = [
+      // Empty Canvas / Clear Canvas
+      ...(!hasRootTopic(sheet)
+        ? [
+            {
+              id: 'create-root-topic',
+              group: t('palette.group.structure'),
+              label: t('palette.cmd.createRootTopic'),
+              keywords: t('palette.kw.createRootTopic'),
+              icon: <Plus className="h-4 w-4 text-indigo-500" />,
+              run: () => createRootTopicAction(undefined, true),
+            },
+          ]
+        : []),
+      ...(Object.keys(sheet.topics).length > 0
+        ? [
+            {
+              id: 'clear-canvas-topics',
+              group: t('palette.group.structure'),
+              label: t('palette.cmd.clearCanvas'),
+              keywords: t('palette.kw.clearCanvas'),
+              icon: <Trash2 className="h-4 w-4 text-rose-500" />,
+              run: () => clearCanvasTopics(),
+            },
+          ]
+        : []),
       // Visual Elements
-      {
-        id: 'boundary',
-        group: t('palette.group.visual'),
-        label: t('palette.cmd.boundary'),
-        keywords: t('palette.kw.boundary'),
-        icon: <SquareDashed className="h-4 w-4 text-indigo-500" />,
-        run: () => toggleBoundary(activeId),
-      },
-      {
-        id: 'summary',
-        group: t('palette.group.visual'),
-        label: t('palette.cmd.summary'),
-        keywords: t('palette.kw.summary'),
-        icon: <Braces className="h-4 w-4 text-emerald-500" />,
-        run: () => addSummaryForTopic(activeId),
-      },
-      {
-        id: 'relationship',
-        group: t('palette.group.visual'),
-        label: t('palette.cmd.relationship'),
-        keywords: t('palette.kw.relationship'),
-        shortcut: sc('topic.startRelationship'),
-        icon: <ArrowRightLeft className="h-4 w-4 text-pink-500" />,
-        run: () => startRelationshipLinking(activeId),
-      },
-      {
-        id: 'callout',
-        group: t('palette.group.visual'),
-        label: t('palette.cmd.callout'),
-        keywords: t('palette.kw.callout'),
-        icon: <MessageSquarePlus className="h-4 w-4 text-amber-500" />,
-        run: () =>
-          setTopicCallout(
-            activeId,
-            sheet.topics[activeId]?.callout?.text || t('palette.calloutDefault')
-          ),
-      },
+      ...(activeId
+        ? [
+            {
+              id: 'boundary',
+              group: t('palette.group.visual'),
+              label: t('palette.cmd.boundary'),
+              keywords: t('palette.kw.boundary'),
+              icon: <SquareDashed className="h-4 w-4 text-indigo-500" />,
+              run: () => toggleBoundary(activeId),
+            },
+            {
+              id: 'summary',
+              group: t('palette.group.visual'),
+              label: t('palette.cmd.summary'),
+              keywords: t('palette.kw.summary'),
+              icon: <Braces className="h-4 w-4 text-emerald-500" />,
+              run: () => addSummaryForTopic(activeId),
+            },
+            {
+              id: 'relationship',
+              group: t('palette.group.visual'),
+              label: t('palette.cmd.relationship'),
+              keywords: t('palette.kw.relationship'),
+              shortcut: sc('topic.startRelationship'),
+              icon: <ArrowRightLeft className="h-4 w-4 text-pink-500" />,
+              run: () => startRelationshipLinking(activeId),
+            },
+            {
+              id: 'callout',
+              group: t('palette.group.visual'),
+              label: t('palette.cmd.callout'),
+              keywords: t('palette.kw.callout'),
+              icon: <MessageSquarePlus className="h-4 w-4 text-amber-500" />,
+              run: () =>
+                setTopicCallout(
+                  activeId,
+                  sheet.topics[activeId]?.callout?.text || t('palette.calloutDefault')
+                ),
+            },
+          ]
+        : []),
       {
         id: 'hand-drawn',
         group: t('palette.group.visual'),
@@ -214,15 +248,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: <RefreshCw className="h-4 w-4 text-emerald-500" />,
         run: () => refreshAllLinksInSheet(),
       },
-      {
-        id: 'detach-floating',
-        group: t('palette.group.visual'),
-        label: t('palette.cmd.detachFloating'),
-        keywords: t('palette.kw.detachFloating'),
-        shortcut: sc('topic.detachFloating'),
-        icon: <ArrowRightLeft className="h-4 w-4 text-amber-500" />,
-        run: () => detachTopicAction(activeId),
-      },
+      ...(activeId
+        ? [
+            {
+              id: 'detach-floating',
+              group: t('palette.group.visual'),
+              label: t('palette.cmd.detachFloating'),
+              keywords: t('palette.kw.detachFloating'),
+              shortcut: sc('topic.detachFloating'),
+              icon: <ArrowRightLeft className="h-4 w-4 text-amber-500" />,
+              run: () => detachTopicAction(activeId),
+            },
+          ]
+        : []),
       {
         id: 'reset-branch-offsets',
         group: t('palette.group.visual'),
@@ -231,22 +269,26 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: <Sparkles className="h-4 w-4 text-indigo-500" />,
         run: () => resetAllBranchOffsets(),
       },
-      {
-        id: 'select-subtree',
-        group: t('palette.group.structure'),
-        label: t('palette.cmd.selectSubtree'),
-        keywords: t('palette.kw.selectSubtree'),
-        icon: <ListTree className="h-4 w-4 text-sky-500" />,
-        run: () => selectSubtree(activeId),
-      },
-      {
-        id: 'select-siblings',
-        group: t('palette.group.structure'),
-        label: t('palette.cmd.selectSiblings'),
-        keywords: t('palette.kw.selectSiblings'),
-        icon: <Network className="h-4 w-4 text-sky-500" />,
-        run: () => selectSiblings(activeId),
-      },
+      ...(activeId
+        ? [
+            {
+              id: 'select-subtree',
+              group: t('palette.group.structure'),
+              label: t('palette.cmd.selectSubtree'),
+              keywords: t('palette.kw.selectSubtree'),
+              icon: <ListTree className="h-4 w-4 text-sky-500" />,
+              run: () => selectSubtree(activeId),
+            },
+            {
+              id: 'select-siblings',
+              group: t('palette.group.structure'),
+              label: t('palette.cmd.selectSiblings'),
+              keywords: t('palette.kw.selectSiblings'),
+              icon: <Network className="h-4 w-4 text-sky-500" />,
+              run: () => selectSiblings(activeId),
+            },
+          ]
+        : []),
 
       // Views & Structures
       {
@@ -350,7 +392,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         keywords: t('palette.kw.splitNote'),
         shortcut: sc('app.toggleSplitNote'),
         icon: <StickyNote className="h-4 w-4 text-amber-500" />,
-        run: () => openNoteInSplit(activeId, false),
+        run: () => openNoteInSplit(activeId ?? undefined, false),
       },
       {
         id: 'split-workbook',
@@ -443,7 +485,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         keywords: t('palette.kw.drillDown'),
         shortcut: sc('app.drillDown'),
         icon: <Focus className="h-4 w-4 text-indigo-500" />,
-        run: () => (focusedTopicId ? exitDrillDown() : drillDownTopic(activeId)),
+        run: () => (focusedTopicId ? exitDrillDown() : activeId ? drillDownTopic(activeId) : undefined),
       },
       {
         id: 'minimap',
@@ -676,6 +718,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     resetAllBranchOffsets,
     selectSubtree,
     selectSiblings,
+    createRootTopicAction,
+    clearCanvasTopics,
     setStructure,
     toggleLogicDirection,
     flipLogicBranchSide,

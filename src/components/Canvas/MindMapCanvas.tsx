@@ -62,6 +62,8 @@ import {
   filterTopLevelTopicIds,
   findSpatialNeighbor,
   getActiveSheet,
+  getFallbackTopicId,
+  hasRootTopic,
   isFloatingRoot,
   isLogicStructure,
   projectFocusedSheet,
@@ -191,6 +193,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
     const updateTopicTitle = useWorkbookStore((s) => s.updateTopicTitle);
     const addChild = useWorkbookStore((s) => s.addChild);
     const addSibling = useWorkbookStore((s) => s.addSibling);
+    const createRootTopicAction = useWorkbookStore((s) => s.createRootTopicAction);
     const removeTopic = useWorkbookStore((s) => s.removeTopic);
     const moveTopicAction = useWorkbookStore((s) => s.moveTopicAction);
     const batchMoveTopicsToTarget = useWorkbookStore((s) => s.batchMoveTopicsToTarget);
@@ -947,13 +950,21 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
 
         if (matchesShortcutEvent(e, 'topic.addChild', kb)) {
           e.preventDefault();
-          if (currentId) addChild(currentId, true);
+          if (currentId) {
+            addChild(currentId, true);
+          } else if (!hasRootTopic(sheet)) {
+            createRootTopicAction(undefined, true);
+          }
           return;
         }
 
         if (matchesShortcutEvent(e, 'topic.addSibling', kb, { allowExtraShift: true })) {
           e.preventDefault();
-          if (currentId) addSibling(currentId, e.shiftKey ? 'before' : 'after', true);
+          if (currentId) {
+            addSibling(currentId, e.shiftKey ? 'before' : 'after', true);
+          } else if (!hasRootTopic(sheet)) {
+            createRootTopicAction(undefined, true);
+          }
           return;
         }
 
@@ -996,7 +1007,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
             batchRemoveTopics(selectedTopicIds);
             return;
           }
-          if (currentId && currentId !== sheet.rootTopicId) {
+          if (currentId) {
             e.preventDefault();
             removeTopic(currentId);
           }
@@ -1022,7 +1033,8 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         ) {
           e.preventDefault();
           if (!currentId) {
-            selectTopic(sheet.rootTopicId);
+            const fallback = getFallbackTopicId(sheet);
+            if (fallback) selectTopic(fallback);
             return;
           }
           const dir =
@@ -1103,6 +1115,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       layout.nodes,
       addChild,
       addSibling,
+      createRootTopicAction,
       startEditing,
       removeTopic,
       batchRemoveTopics,
@@ -1143,15 +1156,23 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         }
         if (editingTopicId) return;
 
-        // 1. Clipboard Images (Ctrl+V -> default child node; Ctrl+Shift+V -> attach directly to selected node)
+        const explicitSelectedId =
+          selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : null;
+        const sheetHasRoot = hasRootTopic(sheet);
+        const isRootExplicitlySelected = Boolean(
+          explicitSelectedId && sheetHasRoot && explicitSelectedId === sheet.rootTopicId
+        );
+        const fallbackTargetId = explicitSelectedId ?? (sheetHasRoot ? sheet.rootTopicId : undefined);
+
+        // 1. Clipboard Images (Ctrl+V -> default child node or root on empty canvas; Ctrl+Shift+V -> attach directly to selected node)
         const pastedImages = extractImagesFromDataTransfer(e.clipboardData);
         if (pastedImages.length > 0) {
           e.preventDefault();
-          const targetId = selectedTopicId ?? sheet.rootTopicId;
           const attachToSelected = shiftHeldRef.current;
           void (async () => {
             const seenDataUrls = new Set<string>();
             let pastedCount = 0;
+            let activeTargetId = fallbackTargetId;
             for (let idx = 0; idx < pastedImages.length; idx++) {
               try {
                 const attachment = await compressImageFileToAttachment(pastedImages[idx]);
@@ -1171,10 +1192,13 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
                 }
                 lastImagePasteRef.current = { sig, ts: now };
 
-                pasteImageAttachment(attachment, targetId, {
+                const createdId = pasteImageAttachment(attachment, activeTargetId, {
                   replaceExisting: attachToSelected && pastedCount === 0,
                   forceChild: !attachToSelected && pastedCount > 0,
                 });
+                if (!activeTargetId && createdId) {
+                  activeTargetId = createdId;
+                }
                 pastedCount += 1;
               } catch {
                 showToast(t('canvas.toast.clipboardImageFailed'));
@@ -1188,23 +1212,32 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         const urls = extractUrlsFromPaste(text);
         if (urls && urls.length > 0) {
           e.preventDefault();
-          const targetId = selectedTopicId ?? sheet.rootTopicId;
-          // Ctrl+V always inserts as child node(s); Ctrl+Shift+V with single URL attaches directly to selected node
-          if (shiftHeldRef.current && urls.length === 1) {
-            attachLinkToTopic(targetId, urls[0]);
+          // Ctrl+V always inserts as child node(s) (or creates root on empty canvas); Ctrl+Shift+V with single URL attaches directly to selected node
+          if (shiftHeldRef.current && urls.length === 1 && fallbackTargetId) {
+            attachLinkToTopic(fallbackTargetId, urls[0]);
           } else {
-            pasteUrls(urls, targetId);
+            pasteUrls(urls, fallbackTargetId);
           }
           return;
         }
-        if (useWorkbookStore.getState().clipboardSubtree && text.trim().startsWith('#')) {
+
+        const storeSnap = useWorkbookStore.getState();
+        const trimmedText = text.trim();
+        const matchesInternalSubtree =
+          Boolean(storeSnap.clipboardSubtree) &&
+          (trimmedText === '' ||
+            (storeSnap.clipboardSubtreeMarkdown !== null &&
+              trimmedText === storeSnap.clipboardSubtreeMarkdown.trim()) ||
+            (storeSnap.clipboardSubtreeMarkdown === null && trimmedText.startsWith('#')));
+
+        if (matchesInternalSubtree) {
           e.preventDefault();
-          pasteSubtree(selectedTopicId ?? sheet.rootTopicId);
+          pasteSubtree(fallbackTargetId, { replaceRoot: isRootExplicitlySelected });
           return;
         }
-        if (text.includes('\n')) {
+        if (text.includes('\n') || (!sheetHasRoot && trimmedText.length > 0)) {
           e.preventDefault();
-          pasteStructuredText(text, selectedTopicId ?? sheet.rootTopicId);
+          pasteStructuredText(text, fallbackTargetId, { replaceRoot: isRootExplicitlySelected });
         }
       };
 
@@ -1214,7 +1247,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       isActivePane,
       editingTopicId,
       selectedTopicId,
-      sheet.rootTopicId,
+      sheet,
       pasteImageAttachment,
       attachLinkToTopic,
       showToast,
@@ -2067,6 +2100,10 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         onRequestActivatePane?.();
         return;
       }
+      if (!hasRootTopic(sheet)) {
+        createRootTopicAction(undefined, true);
+        return;
+      }
       const el = viewportRef.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
@@ -2400,7 +2437,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
     const culled = useMemo(() => {
       const visibleRect = computeVisibleWorldRect(camera, viewportSize, 300);
       return cullLayoutForViewport(layout, visibleRect, [
-        sheet.rootTopicId,
+        hasRootTopic(sheet) ? sheet.rootTopicId : null,
         selectedTopicId,
         editingTopicId,
         draggedTopicId,
@@ -2410,7 +2447,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       layout,
       camera,
       viewportSize,
-      sheet.rootTopicId,
+      sheet,
       selectedTopicId,
       editingTopicId,
       draggedTopicId,
@@ -3455,6 +3492,44 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
             );
           })}
         </div>
+
+        {isActivePane && Object.keys(sheet.topics).length === 0 && inkTool === 'off' && (
+          <div
+            data-empty-canvas-overlay
+            className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-6"
+          >
+            <div
+              onMouseDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className={`pointer-events-auto flex max-w-sm flex-col items-center gap-3 rounded-2xl border px-7 py-6 text-center shadow-lg backdrop-blur-md ${
+                theme.isDark
+                  ? 'border-slate-700/80 bg-slate-900/85 text-slate-200'
+                  : 'border-slate-200/90 bg-white/90 text-slate-700'
+              }`}
+            >
+              <div
+                className={`flex h-11 w-11 items-center justify-center rounded-xl ${
+                  theme.isDark ? 'bg-indigo-500/20 text-indigo-300' : 'bg-indigo-50 text-indigo-600'
+                }`}
+              >
+                <GitBranch className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-semibold">{t('canvas.empty.title')}</p>
+                <p className="text-xs leading-relaxed opacity-70">{t('canvas.empty.hint')}</p>
+              </div>
+              <button
+                type="button"
+                data-empty-canvas-create-root
+                onClick={() => createRootTopicAction(undefined, true)}
+                className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-500 active:scale-[0.98]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{t('canvas.empty.createRootBtn')}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {isActivePane && minimapOpen && (
           <Minimap

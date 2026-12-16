@@ -253,12 +253,36 @@ export const storeMessages = {
     'zh-TW': '已刪除塗鴉圖層（可按 Ctrl+Z 復原）',
   },
 
+  'store.canvas.cleared': {
+    en: 'Cleared {count} topic(s) from canvas (Ctrl+Z to undo)',
+    'zh-TW': '已清空畫布（移除 {count} 個節點，可按 Ctrl+Z 復原）',
+  },
+  'store.canvas.preClearLabel': {
+    en: 'Before clearing canvas ({count} topics)',
+    'zh-TW': '清空畫布前自動備份（{count} 個節點）',
+  },
   'store.clipboard.copiedSubtree': { en: 'Copied subtree "{title}"', 'zh-TW': '已複製子樹「{title}」' },
   'store.clipboard.cutBranch': { en: 'Cut branch', 'zh-TW': '已剪下分支' },
   'store.clipboard.pastedSubtree': { en: 'Pasted subtree branch', 'zh-TW': '已貼上子樹分支' },
+  'store.clipboard.pastedAsRoot': {
+    en: 'Pasted subtree as new central topic',
+    'zh-TW': '已將子樹貼上為新主節點',
+  },
+  'store.clipboard.replacedRootSubtree': {
+    en: 'Replaced central topic with pasted subtree (Ctrl+Z to undo)',
+    'zh-TW': '已將複製的子樹覆蓋為主節點（可按 Ctrl+Z 復原）',
+  },
   'store.clipboard.pastedOutline': {
     en: 'Pasted {count} branch(es) from text outline',
     'zh-TW': '已從文字大綱貼上 {count} 個分支',
+  },
+  'store.clipboard.pastedOutlineAsRoot': {
+    en: 'Created central topic from pasted outline ({count} topics)',
+    'zh-TW': '已從貼上內容建立主節點（共 {count} 個節點）',
+  },
+  'store.clipboard.replacedRootOutline': {
+    en: 'Replaced central topic with pasted outline ({count} topics)',
+    'zh-TW': '已將大綱覆蓋為主節點（共 {count} 個節點）',
   },
   'store.link.pastedSingle': {
     en: 'Link pasted — fetching title & thumbnail…',

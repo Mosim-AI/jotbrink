@@ -8,8 +8,11 @@ import { downloadTextFile } from './exportSvg';
  * 將單張畫布匯出為結構化 Markdown（保留超連結、任務核取方塊、標籤與備註）。
  */
 export function exportSheetToMarkdown(sheet: Sheet): string {
-  const root = sheet.topics[sheet.rootTopicId];
-  if (!root) return '';
+  const root = sheet.rootTopicId ? sheet.topics[sheet.rootTopicId] : undefined;
+  const hasFloatings = Boolean(
+    sheet.floatingTopics?.some((ft) => Boolean(sheet.topics[ft.topicId]))
+  );
+  if (!root && !hasFloatings) return '';
 
   const lines: string[] = [];
 
@@ -81,10 +84,14 @@ export function exportSheetToMarkdown(sheet: Sheet): string {
     }
   };
 
-  emitTree(root.id, 0);
+  if (root) {
+    emitTree(root.id, 0);
+  }
 
   if (sheet.floatingTopics && sheet.floatingTopics.length > 0) {
-    lines.push('---', '', t('io.markdownFloatingHeading'));
+    if (root) {
+      lines.push('---', '', t('io.markdownFloatingHeading'));
+    }
     for (const ft of sheet.floatingTopics) {
       if (sheet.topics[ft.topicId]) {
         emitTree(ft.topicId, 2);

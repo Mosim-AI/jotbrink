@@ -174,19 +174,26 @@ export function buildAgentPrompts(params: BuildAgentPromptsInput): {
     snapshotImagePath,
   } = params;
   const resolvedLocale = detectPromptLocale(params);
-  const topic = sheet.topics[selectedTopicId] ?? sheet.topics[sheet.rootTopicId];
-  const breadcrumb = getBreadcrumbPath(sheet, topic.id)
-    .map((n) => n.title)
-    .join(' › ');
+  const topic =
+    (selectedTopicId ? sheet.topics[selectedTopicId] : undefined) ??
+    (sheet.rootTopicId ? sheet.topics[sheet.rootTopicId] : undefined) ??
+    Object.values(sheet.topics)[0];
+  const topicTitle = topic?.title || sheet.title || t('topic.central', undefined, resolvedLocale);
+  const breadcrumb = topic
+    ? getBreadcrumbPath(sheet, topic.id)
+        .map((n) => n.title)
+        .join(' › ')
+    : topicTitle;
 
   // For full-map reorganization, provide the entire sheet Markdown; otherwise focused subtree
   const fullSheetMd = exportSheetToMarkdown(sheet).slice(0, 6500);
-  const subSheet: Sheet = {
-    ...sheet,
-    rootTopicId: topic.id,
-    floatingTopics: [],
-  };
-  const subtreeMd = exportSheetToMarkdown(subSheet).slice(0, 3500);
+  const subtreeMd = topic
+    ? exportSheetToMarkdown({
+        ...sheet,
+        rootTopicId: topic.id,
+        floatingTopics: [],
+      }).slice(0, 3500)
+    : '';
 
   if (resolvedLocale === 'zh-TW') {
     const systemPrompt =
@@ -223,15 +230,15 @@ export function buildAgentPrompts(params: BuildAgentPromptsInput): {
     if (task === 'organize-to-new-file') {
       instruction = `請整合下方整張畫布的原始心智圖結構與手繪塗鴉批註，重新梳理並輸出一份結構優雅、重點突出的全新心智圖 Markdown（第一行以 # 開頭命名新主題，底下以多層 - 條列呈現）。${userInput.trim() ? `\n額外整理要求：${userInput.trim()}` : ''}`;
     } else if (task === 'expand') {
-      instruction = `請針對目前選取的主題「${topic.title}」，發散出 4 到 6 個不重複且有洞察的子主題，每個子主題可延伸 2 到 3 個具體細項。${userInput.trim() ? `\n額外方向：${userInput.trim()}` : ''}`;
+      instruction = `請針對目前選取的主題「${topicTitle}」，發散出 4 到 6 個不重複且有洞察的子主題，每個子主題可延伸 2 到 3 個具體細項。${userInput.trim() ? `\n額外方向：${userInput.trim()}` : ''}`;
     } else if (task === 'action-plan') {
-      instruction = `請將主題「${topic.title}」拆解成具體、有順序性的執行階段與可勾選的待辦任務（每項任務加上 [ ] 與適合的 #標籤）。${userInput.trim() ? `\n限制與條件：${userInput.trim()}` : ''}`;
+      instruction = `請將主題「${topicTitle}」拆解成具體、有順序性的執行階段與可勾選的待辦任務（每項任務加上 [ ] 與適合的 #標籤）。${userInput.trim() ? `\n限制與條件：${userInput.trim()}` : ''}`;
     } else if (task === 'summarize') {
       instruction = `請閱讀以下分支結構與內容，提煉出 3 到 5 條最核心的重點結論與建議行動。${userInput.trim() ? `\n摘要要求：${userInput.trim()}` : ''}`;
     } else if (task === 'text-to-map') {
       instruction = `請將以下原始素材整理成結構清晰、2 到 3 層深度的心智圖 Markdown 清單：\n\n${userInput.trim() || '（請提供欲轉換的文字內容）'}`;
     } else {
-      instruction = userInput.trim() || `請針對「${topic.title}」延伸相關思維分支。`;
+      instruction = userInput.trim() || `請針對「${topicTitle}」延伸相關思維分支。`;
     }
 
     const userPrompt =
@@ -253,9 +260,9 @@ export function buildAgentPrompts(params: BuildAgentPromptsInput): {
             .join('\n')
         : [
             `【心智圖路徑】${breadcrumb}`,
-            `【目前選取節點】${topic.title}`,
-            topic.note?.trim() ? `【節點備註】${topic.note.trim()}` : '',
-            topic.link?.url ? `【節點連結】${topic.link.url}` : '',
+            `【目前選取節點】${topicTitle}`,
+            topic?.note?.trim() ? `【節點備註】${topic.note.trim()}` : '',
+            topic?.link?.url ? `【節點連結】${topic.link.url}` : '',
             '',
             '【目前分支現有內容】',
             subtreeMd,
@@ -305,15 +312,15 @@ export function buildAgentPrompts(params: BuildAgentPromptsInput): {
     if (task === 'organize-to-new-file') {
       instruction = `请整合下方整张画布的原始思维导图结构与手绘涂鸦批注，重新梳理并输出一份结构清晰、重点突出的全新思维导图 Markdown（第一行以 # 开头命名新主题，下方以多层 - 列表呈现）。${userInput.trim() ? `\n额外整理要求：${userInput.trim()}` : ''}`;
     } else if (task === 'expand') {
-      instruction = `请针对当前选中的主题“${topic.title}”，发散出 4 到 6 个不重复且有洞察的子主题，每个子主题可延伸 2 到 3 个具体细项。${userInput.trim() ? `\n额外方向：${userInput.trim()}` : ''}`;
+      instruction = `请针对当前选中的主题“${topicTitle}”，发散出 4 到 6 个不重复且有洞察的子主题，每个子主题可延伸 2 到 3 个具体细项。${userInput.trim() ? `\n额外方向：${userInput.trim()}` : ''}`;
     } else if (task === 'action-plan') {
-      instruction = `请将主题“${topic.title}”拆解成具体、有先后顺序的执行阶段与可勾选的待办任务（每项任务加上 [ ] 与合适的 #标签）。${userInput.trim() ? `\n限制与条件：${userInput.trim()}` : ''}`;
+      instruction = `请将主题“${topicTitle}”拆解成具体、有先后顺序的执行阶段与可勾选的待办任务（每项任务加上 [ ] 与合适的 #标签）。${userInput.trim() ? `\n限制与条件：${userInput.trim()}` : ''}`;
     } else if (task === 'summarize') {
       instruction = `请阅读以下分支结构与内容，提炼出 3 到 5 条最核心的重点结论与建议行动。${userInput.trim() ? `\n摘要要求：${userInput.trim()}` : ''}`;
     } else if (task === 'text-to-map') {
       instruction = `请将以下原始素材整理成结构清晰、2 到 3 层深度的思维导图 Markdown 列表：\n\n${userInput.trim() || '（请提供待转换的文字内容）'}`;
     } else {
-      instruction = userInput.trim() || `请针对“${topic.title}”延伸相关思维分支。`;
+      instruction = userInput.trim() || `请针对“${topicTitle}”延伸相关思维分支。`;
     }
 
     const userPrompt =
@@ -335,9 +342,9 @@ export function buildAgentPrompts(params: BuildAgentPromptsInput): {
             .join('\n')
         : [
             `【思维导图路径】${breadcrumb}`,
-            `【当前选中节点】${topic.title}`,
-            topic.note?.trim() ? `【节点备注】${topic.note.trim()}` : '',
-            topic.link?.url ? `【节点链接】${topic.link.url}` : '',
+            `【当前选中节点】${topicTitle}`,
+            topic?.note?.trim() ? `【节点备注】${topic.note.trim()}` : '',
+            topic?.link?.url ? `【节点链接】${topic.link.url}` : '',
             '',
             '【当前分支现有内容】',
             subtreeMd,
@@ -386,15 +393,15 @@ export function buildAgentPrompts(params: BuildAgentPromptsInput): {
   if (task === 'organize-to-new-file') {
     instruction = `Synthesize the full mind map outline and hand-drawn ink annotations below into a clean, well-structured new mind map in Markdown (start line 1 with \`# New Title\`, then multi-level \`-\` bullets).${userInput.trim() ? `\nAdditional organizing goal: ${userInput.trim()}` : ''}`;
   } else if (task === 'expand') {
-    instruction = `Brainstorm 4 to 6 distinct, insightful subtopics for the selected topic "${topic.title}", each with 2 to 3 concrete supporting points.${userInput.trim() ? `\nDirection: ${userInput.trim()}` : ''}`;
+    instruction = `Brainstorm 4 to 6 distinct, insightful subtopics for the selected topic "${topicTitle}", each with 2 to 3 concrete supporting points.${userInput.trim() ? `\nDirection: ${userInput.trim()}` : ''}`;
   } else if (task === 'action-plan') {
-    instruction = `Break "${topic.title}" down into ordered execution phases and concrete checkable tasks (prefix tasks with \`[ ] \` and relevant \`#tags\`).${userInput.trim() ? `\nConstraints: ${userInput.trim()}` : ''}`;
+    instruction = `Break "${topicTitle}" down into ordered execution phases and concrete checkable tasks (prefix tasks with \`[ ] \` and relevant \`#tags\`).${userInput.trim() ? `\nConstraints: ${userInput.trim()}` : ''}`;
   } else if (task === 'summarize') {
     instruction = `Read the branch structure and content below and distill 3 to 5 crisp key takeaways and recommended next steps.${userInput.trim() ? `\nSummary style: ${userInput.trim()}` : ''}`;
   } else if (task === 'text-to-map') {
     instruction = `Structure the raw source material below into a clear 2–3 level mind map Markdown list:\n\n${userInput.trim() || '(Please provide source text to convert)'}`;
   } else {
-    instruction = userInput.trim() || `Expand related ideas and subtopics for "${topic.title}".`;
+    instruction = userInput.trim() || `Expand related ideas and subtopics for "${topicTitle}".`;
   }
 
   const userPrompt =
@@ -416,9 +423,9 @@ export function buildAgentPrompts(params: BuildAgentPromptsInput): {
           .join('\n')
       : [
           `[Mind Map Path] ${breadcrumb}`,
-          `[Selected Topic] ${topic.title}`,
-          topic.note?.trim() ? `[Topic Note] ${topic.note.trim()}` : '',
-          topic.link?.url ? `[Topic Link] ${topic.link.url}` : '',
+          `[Selected Topic] ${topicTitle}`,
+          topic?.note?.trim() ? `[Topic Note] ${topic.note.trim()}` : '',
+          topic?.link?.url ? `[Topic Link] ${topic.link.url}` : '',
           '',
           '[Current Branch Content]',
           subtreeMd,

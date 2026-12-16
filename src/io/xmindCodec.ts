@@ -154,9 +154,26 @@ export async function exportWorkbookToXmindBlob(workbook: Workbook): Promise<Blo
     }
 
     const serializeTopic = (topicId: string, isRoot: boolean): XMindTopicJson => {
-      const node = sheet.topics[topicId];
+      const node = topicId ? sheet.topics[topicId] : undefined;
       if (!node) {
-        return { id: topicId, class: 'topic', title: '' };
+        const emptyRoot: XMindTopicJson = {
+          id: topicId || `${sheet.id}_empty_root`,
+          class: 'topic',
+          title: isRoot ? sheet.title || '' : '',
+          ...(isRoot ? { structureClass: STRUCTURE_TO_XMIND[sheet.structure] } : {}),
+        };
+        if (isRoot && sheet.floatingTopics && sheet.floatingTopics.length > 0) {
+          const detached = sheet.floatingTopics
+            .filter((ft) => Boolean(sheet.topics[ft.topicId]))
+            .map((ft) => ({
+              ...serializeTopic(ft.topicId, false),
+              position: { x: ft.x, y: ft.y },
+            }));
+          if (detached.length > 0) {
+            emptyRoot.children = { detached };
+          }
+        }
+        return emptyRoot;
       }
 
       const out: XMindTopicJson = {

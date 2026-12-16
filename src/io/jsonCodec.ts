@@ -15,8 +15,9 @@ export function parseWorkbookFromJson(raw: string): Workbook {
     typeof parsed !== 'object' ||
     !Array.isArray(parsed.sheets) ||
     parsed.sheets.length === 0 ||
-    !parsed.sheets[0].rootTopicId ||
-    !parsed.sheets[0].topics
+    typeof parsed.sheets[0].rootTopicId !== 'string' ||
+    !parsed.sheets[0].topics ||
+    typeof parsed.sheets[0].topics !== 'object'
   ) {
     throw new Error(t('io.jsonInvalid'));
   }

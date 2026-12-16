@@ -98,7 +98,10 @@ export function generateHtmlString(
     }
   );
 
-  const rootOutline = renderOutlineNodeHtml(sheet, sheet.rootTopicId, 0);
+  const rootOutline =
+    sheet.rootTopicId && sheet.topics[sheet.rootTopicId]
+      ? renderOutlineNodeHtml(sheet, sheet.rootTopicId, 0)
+      : '';
   const floatingOutline = (sheet.floatingTopics ?? [])
     .map((ft) => renderOutlineNodeHtml(sheet, ft.topicId, 0))
     .filter(Boolean)

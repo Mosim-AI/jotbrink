@@ -285,20 +285,18 @@ export const MobileTopicSheet: React.FC<MobileTopicSheetProps> = ({
         </form>
 
         {/* Delete Button */}
-        {!isRoot && (
-          <button
-            type="button"
-            data-mobile-sheet-delete
-            onClick={() => {
-              removeTopic(topic.id);
-              onClose();
-            }}
-            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-2xl border border-rose-500/30 bg-rose-500/10 py-2.5 text-xs font-semibold text-rose-500 active:bg-rose-500/20"
-          >
-            <Trash2 className="h-4 w-4" />
-            <span>{t('mobile.sheet.deleteBranch')}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          data-mobile-sheet-delete
+          onClick={() => {
+            removeTopic(topic.id);
+            onClose();
+          }}
+          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-2xl border border-rose-500/30 bg-rose-500/10 py-2.5 text-xs font-semibold text-rose-500 active:bg-rose-500/20"
+        >
+          <Trash2 className="h-4 w-4" />
+          <span>{t('mobile.sheet.deleteBranch')}</span>
+        </button>
       </div>
     </div>
   );

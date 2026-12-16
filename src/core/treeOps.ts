@@ -527,6 +527,49 @@ export function getActiveSheet(workbook: Workbook): Sheet {
   return workbook.sheets.find((s) => s.id === workbook.activeSheetId) ?? workbook.sheets[0];
 }
 
+export function hasRootTopic(sheet: Sheet): boolean {
+  return Boolean(sheet.rootTopicId && sheet.topics[sheet.rootTopicId]);
+}
+
+export function getRootTopic(sheet: Sheet): TopicNode | null {
+  return hasRootTopic(sheet) ? sheet.topics[sheet.rootTopicId] : null;
+}
+
+export function getFallbackTopicId(sheet: Sheet): string | null {
+  if (hasRootTopic(sheet)) return sheet.rootTopicId;
+  const firstFloating = sheet.floatingTopics?.find((f) => Boolean(sheet.topics[f.topicId]))?.topicId;
+  if (firstFloating) return firstFloating;
+  return Object.keys(sheet.topics)[0] ?? null;
+}
+
+export function isSheetEmpty(sheet: Sheet): boolean {
+  return Object.keys(sheet.topics).length === 0;
+}
+
+export function createRootTopic(sheet: Sheet, options: AddTopicOptions = {}): string {
+  const id = createTopicId();
+  sheet.topics[id] = {
+    id,
+    title: options.title ?? t('topic.central'),
+    parentId: null,
+    childrenIds: [],
+    link: options.link,
+  };
+  sheet.rootTopicId = id;
+  return id;
+}
+
+export function clearSheetTopics(sheet: Sheet): number {
+  const removedCount = Object.keys(sheet.topics).length;
+  sheet.rootTopicId = '';
+  sheet.topics = {};
+  sheet.floatingTopics = [];
+  sheet.boundaries = [];
+  sheet.summaries = [];
+  sheet.relationships = [];
+  return removedCount;
+}
+
 export function isFloatingRoot(sheet: Sheet, topicId: string): boolean {
   return Boolean(sheet.floatingTopics?.some((f) => f.topicId === topicId));
 }
@@ -634,14 +677,20 @@ export function addFloatingTopic(
   return id;
 }
 
-export function deleteTopic(sheet: Sheet, topicId: string): { nextSelectedId: string } | null {
-  if (topicId === sheet.rootTopicId) return null;
+export function deleteTopic(sheet: Sheet, topicId: string): { nextSelectedId: string | null } | null {
   const target = sheet.topics[topicId];
   if (!target) return null;
 
-  let nextSelectedId = sheet.rootTopicId;
+  const isDeletingRoot = Boolean(sheet.rootTopicId && topicId === sheet.rootTopicId);
+  let nextSelectedId: string | null = isDeletingRoot
+    ? null
+    : hasRootTopic(sheet)
+      ? sheet.rootTopicId
+      : null;
 
-  if (target.parentId && sheet.topics[target.parentId]) {
+  if (isDeletingRoot) {
+    sheet.rootTopicId = '';
+  } else if (target.parentId && sheet.topics[target.parentId]) {
     const parent = sheet.topics[target.parentId];
     const idx = parent.childrenIds.indexOf(topicId);
     nextSelectedId = parent.childrenIds[idx - 1] ?? parent.childrenIds[idx + 1] ?? parent.id;
@@ -666,7 +715,10 @@ export function deleteTopic(sheet: Sheet, topicId: string): { nextSelectedId: st
     delete sheet.topics[currId];
   }
 
-  // Clean up dangling boundaries, summaries, and relationships
+  // Clean up dangling floating refs, boundaries, summaries, and relationships
+  if (sheet.floatingTopics) {
+    sheet.floatingTopics = sheet.floatingTopics.filter((f) => !deletedIds.has(f.topicId));
+  }
   if (sheet.boundaries) {
     sheet.boundaries = sheet.boundaries.filter((b) => !deletedIds.has(b.topicId));
   }
@@ -700,7 +752,7 @@ export function moveTopic(
   placement: 'child' | 'before' | 'after',
   preferredSide?: 'left' | 'right'
 ): boolean {
-  if (sourceId === sheet.rootTopicId || sourceId === targetId) return false;
+  if ((sheet.rootTopicId && sourceId === sheet.rootTopicId) || sourceId === targetId) return false;
   const source = sheet.topics[sourceId];
   const target = sheet.topics[targetId];
   if (!source || !target) return false;
@@ -774,7 +826,7 @@ export function detachTopicToFloating(
   x: number,
   y: number
 ): boolean {
-  if (topicId === sheet.rootTopicId) return false;
+  if (sheet.rootTopicId && topicId === sheet.rootTopicId) return false;
   const topic = sheet.topics[topicId];
   if (!topic) return false;
 
@@ -911,7 +963,7 @@ export function reorderSibling(
 }
 
 export function toggleCollapse(sheet: Sheet, topicId: string): boolean {
-  if (topicId === sheet.rootTopicId) return false;
+  if (sheet.rootTopicId && topicId === sheet.rootTopicId) return false;
   const topic = sheet.topics[topicId];
   if (!topic || topic.childrenIds.length === 0) return false;
   topic.collapsed = !topic.collapsed;
@@ -977,7 +1029,9 @@ export function expandTopicsToDepth(sheet: Sheet, maxDepth: number): number {
       walk(cid, depth + 1);
     }
   };
-  walk(sheet.rootTopicId, 0);
+  if (hasRootTopic(sheet)) {
+    walk(sheet.rootTopicId, 0);
+  }
   for (const ft of sheet.floatingTopics ?? []) {
     walk(ft.topicId, 1);
   }
@@ -1066,6 +1120,126 @@ export function insertSubtreeUnder(
   parent.collapsed = false;
   parent.childrenIds.push(newRootId);
   return newRootId;
+}
+
+/**
+ * 將複製的子樹直接設為畫布新的中心根節點（若原本已有根節點則連同舊主樹一併覆蓋清除，保留獨立自由節點）。
+ */
+export function replaceRootWithSubtree(
+  sheet: Sheet,
+  subtree: SerializedSubtree
+): string | null {
+  if (!subtree.topics[subtree.rootId]) return null;
+
+  if (hasRootTopic(sheet)) {
+    deleteTopic(sheet, sheet.rootTopicId);
+  }
+
+  const idMap = new Map<string, string>();
+  for (const oldId of Object.keys(subtree.topics)) {
+    idMap.set(oldId, createTopicId());
+  }
+
+  const newRootId = idMap.get(subtree.rootId)!;
+  const oldRoot = subtree.topics[subtree.rootId];
+  const directChildSideMap = new Map<string, 'left' | 'right'>();
+  let rightCount = 0;
+  let leftCount = 0;
+  for (const oldChildId of oldRoot.childrenIds) {
+    const oldChild = subtree.topics[oldChildId];
+    if (!oldChild) continue;
+    let side: 'left' | 'right';
+    if (oldChild.side === 'left' || oldChild.side === 'right') {
+      side = oldChild.side;
+    } else {
+      side = rightCount <= leftCount ? 'right' : 'left';
+    }
+    if (side === 'left') leftCount += 1;
+    else rightCount += 1;
+    directChildSideMap.set(oldChildId, side);
+  }
+
+  for (const [oldId, oldNode] of Object.entries(subtree.topics)) {
+    const newId = idMap.get(oldId)!;
+    const isNewRoot = oldId === subtree.rootId;
+    const isDirectChild = oldNode.parentId === subtree.rootId;
+    const newParentId = isNewRoot
+      ? null
+      : oldNode.parentId
+        ? (idMap.get(oldNode.parentId) ?? newRootId)
+        : newRootId;
+    const cloned = structuredClone(oldNode);
+    sheet.topics[newId] = {
+      ...cloned,
+      id: newId,
+      parentId: newParentId,
+      collapsed: isNewRoot ? false : cloned.collapsed,
+      freeOffset: isNewRoot ? undefined : cloned.freeOffset,
+      childrenIds: oldNode.childrenIds
+        .map((cid) => idMap.get(cid))
+        .filter((cid): cid is string => Boolean(cid)),
+      side: isNewRoot
+        ? undefined
+        : isDirectChild
+          ? (directChildSideMap.get(oldId) ?? 'right')
+          : undefined,
+    };
+  }
+
+  sheet.rootTopicId = newRootId;
+  return newRootId;
+}
+
+/**
+ * 將單一結構化 Markdown 分支（例如外部複製的子樹或單一標題大綱）直接覆蓋設為新的中心根節點。
+ */
+export function replaceRootWithParsedBranch(
+  sheet: Sheet,
+  branch: ParsedBranchNode,
+  autoFetchLinks: boolean
+): { rootId: string; createdIds: string[]; linkPairs: Array<{ topicId: string; url: string }> } {
+  if (hasRootTopic(sheet)) {
+    deleteTopic(sheet, sheet.rootTopicId);
+  }
+
+  const link: LinkAttachment | undefined = branch.linkUrl
+    ? {
+        url: branch.linkUrl,
+        mediaType: detectPreliminaryMediaType(branch.linkUrl),
+        fetchedTitle: branch.title !== branch.linkUrl ? branch.title : undefined,
+        status: autoFetchLinks ? 'loading' : 'ready',
+        displayModeOverride: 'inherit',
+      }
+    : undefined;
+
+  const rootId = createRootTopic(sheet, {
+    title: branch.title,
+    link,
+  });
+  const rootNode = sheet.topics[rootId];
+  if (branch.taskStatus) rootNode.taskStatus = branch.taskStatus;
+  if (branch.labels) rootNode.labels = branch.labels;
+  if (branch.noteLines.length > 0) rootNode.note = branch.noteLines.join('\n');
+  if (branch.linkUrl && branch.title !== branch.linkUrl) {
+    rootNode.titleManuallyEdited = true;
+  }
+
+  const linkPairs: Array<{ topicId: string; url: string }> = [];
+  if (branch.linkUrl) {
+    linkPairs.push({ topicId: rootId, url: branch.linkUrl });
+  }
+
+  const childRes =
+    branch.children.length > 0
+      ? insertParsedForestUnder(sheet, rootId, branch.children, autoFetchLinks)
+      : { createdIds: [], linkPairs: [] };
+
+  linkPairs.push(...childRes.linkPairs);
+  return {
+    rootId,
+    createdIds: [rootId, ...childRes.createdIds],
+    linkPairs,
+  };
 }
 
 export function insertParsedForestUnder(
@@ -1200,7 +1374,9 @@ export function searchWorkbookMatches(
       for (const cid of node.childrenIds) walk(cid);
     };
 
-    walk(sheet.rootTopicId);
+    if (hasRootTopic(sheet)) {
+      walk(sheet.rootTopicId);
+    }
     for (const ft of sheet.floatingTopics ?? []) {
       walk(ft.topicId);
     }
@@ -1272,7 +1448,9 @@ export function collectWorkbookLabelStats(workbook: Workbook): WorkbookLabelStat
       for (const cid of topic.childrenIds) visit(cid);
     };
 
-    visit(sheet.rootTopicId);
+    if (hasRootTopic(sheet)) {
+      visit(sheet.rootTopicId);
+    }
     for (const ft of sheet.floatingTopics ?? []) {
       visit(ft.topicId);
     }
@@ -1304,7 +1482,11 @@ export function getBreadcrumbPath(sheet: Sheet, targetTopicId: string): TopicNod
  * 聚焦分支（Drill Down）：不更動底層資料，產生以 focusedTopicId 為暫時根節點的投影畫布。
  */
 export function projectFocusedSheet(sheet: Sheet, focusedTopicId: string | null): Sheet {
-  if (!focusedTopicId || focusedTopicId === sheet.rootTopicId || !sheet.topics[focusedTopicId]) {
+  if (
+    !focusedTopicId ||
+    (sheet.rootTopicId && focusedTopicId === sheet.rootTopicId) ||
+    !sheet.topics[focusedTopicId]
+  ) {
     return sheet;
   }
   return {
@@ -1325,15 +1507,21 @@ export function isLogicStructure(structure: StructureType): boolean {
  * - 中心根節點回傳 null。
  */
 export function resolveLogicBranchOwnerId(sheet: Sheet, topicId: string): string | null {
-  if (!topicId || topicId === sheet.rootTopicId || !sheet.topics[topicId]) return null;
+  if (
+    !topicId ||
+    (sheet.rootTopicId && topicId === sheet.rootTopicId) ||
+    !sheet.topics[topicId]
+  ) {
+    return null;
+  }
   let cursor: string | null = topicId;
   const visited = new Set<string>();
   while (cursor && !visited.has(cursor)) {
     visited.add(cursor);
     const node: TopicNode | undefined = sheet.topics[cursor];
     if (!node) return null;
-    if (node.parentId === sheet.rootTopicId || node.parentId === null) {
-      return cursor === sheet.rootTopicId ? null : cursor;
+    if ((sheet.rootTopicId && node.parentId === sheet.rootTopicId) || node.parentId === null) {
+      return sheet.rootTopicId && cursor === sheet.rootTopicId ? null : cursor;
     }
     cursor = node.parentId;
   }
@@ -1346,7 +1534,7 @@ export function resolveLogicBranchOwnerId(sheet: Sheet, topicId: string): string
  */
 export function filterTopLevelTopicIds(sheet: Sheet, topicIds: string[]): string[] {
   const unique = Array.from(new Set(topicIds)).filter(
-    (id) => id !== sheet.rootTopicId && Boolean(sheet.topics[id])
+    (id) => (!sheet.rootTopicId || id !== sheet.rootTopicId) && Boolean(sheet.topics[id])
   );
   const selectedSet = new Set(unique);
 

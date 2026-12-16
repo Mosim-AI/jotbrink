@@ -34,7 +34,7 @@ import {
 } from './core/extensions';
 import { usePwaStore } from './core/pwaSupport';
 import { matchesShortcutEvent } from './core/shortcuts';
-import { getActiveSheet } from './core/treeOps';
+import { getActiveSheet, getFallbackTopicId } from './core/treeOps';
 import { useViewportMode } from './core/useViewportMode';
 import { t as translateGlobal, useI18n } from './i18n';
 import { useMcpBridgeSync } from './store/useMcpBridgeSync';
@@ -139,7 +139,8 @@ export const App: React.FC = () => {
     const handleOpenTopicSheet = (ev: Event) => {
       const detail = (ev as CustomEvent<{ topicId?: string }>).detail;
       const activeSheet = getActiveSheet(useWorkbookStore.getState().workbook);
-      setMobileTopicSheetId(detail?.topicId ?? activeSheet.rootTopicId);
+      const resolved = detail?.topicId ?? getFallbackTopicId(activeSheet);
+      if (resolved) setMobileTopicSheetId(resolved);
     };
     window.addEventListener('jotbrink:open-topic-sheet', handleOpenTopicSheet);
     return () => window.removeEventListener('jotbrink:open-topic-sheet', handleOpenTopicSheet);
@@ -385,7 +386,9 @@ export const App: React.FC = () => {
   const isCanvasView = viewMode === 'canvas' && sheet.structure !== 'tree-table';
   const isSplitActive = !zenMode && !viewport.isPhone && splitMode !== 'off';
   const resolvedMobileTargetId =
-    selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : sheet.rootTopicId;
+    selectedTopicId && sheet.topics[selectedTopicId]
+      ? selectedTopicId
+      : getFallbackTopicId(sheet) ?? undefined;
 
   const requestEditTopicResponsive = (topicId: string) => {
     if (viewport.isPhone && mobileMode === 'mobile-outliner') {
@@ -678,7 +681,9 @@ export const App: React.FC = () => {
               if (created) requestEditTopicResponsive(created);
             }}
             onOpenInsertLink={() => setInsertLinkOpen(true)}
-            onOpenTopicSheet={() => setMobileTopicSheetId(resolvedMobileTargetId)}
+            onOpenTopicSheet={() => {
+              if (resolvedMobileTargetId) setMobileTopicSheetId(resolvedMobileTargetId);
+            }}
           />
         ) : (
           <SheetBar theme={theme} />

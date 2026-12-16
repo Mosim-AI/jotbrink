@@ -13,7 +13,7 @@ import {
   resolveLinkDisplayMode,
 } from '../../core/linkDisplay';
 import { computeDescendantTaskRollup } from '../../core/markers';
-import { getActiveSheet, topicMatchesFilter } from '../../core/treeOps';
+import { getActiveSheet, hasRootTopic, topicMatchesFilter } from '../../core/treeOps';
 import type { TopicNode, Workbook } from '../../core/types';
 import { useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/useSettingsStore';
@@ -58,7 +58,11 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
   const updateTopicTitle = useWorkbookStore((s) => s.updateTopicTitle);
   const addChild = useWorkbookStore((s) => s.addChild);
   const addSibling = useWorkbookStore((s) => s.addSibling);
+  const createRootTopicAction = useWorkbookStore((s) => s.createRootTopicAction);
   const removeTopic = useWorkbookStore((s) => s.removeTopic);
+  const copySubtree = useWorkbookStore((s) => s.copySubtree);
+  const cutSubtree = useWorkbookStore((s) => s.cutSubtree);
+  const pasteSubtree = useWorkbookStore((s) => s.pasteSubtree);
   const indentTopicAction = useWorkbookStore((s) => s.indentTopicAction);
   const outdentTopicAction = useWorkbookStore((s) => s.outdentTopicAction);
   const reorderTopic = useWorkbookStore((s) => s.reorderTopic);
@@ -78,7 +82,8 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
   const sheet = getActiveSheet(workbook);
   const theme = useResolvedTheme(sheet.themeId);
   const isDark = theme.isDark;
-  const rootTopic = sheet.topics[sheet.rootTopicId];
+  const sheetHasRoot = hasRootTopic(sheet);
+  const rootTopic = sheetHasRoot ? sheet.topics[sheet.rootTopicId] : undefined;
 
   const isFilterActive =
     isSameWorkbookAsStore &&
@@ -97,7 +102,7 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
       });
     };
 
-    const root = sheet.topics[sheet.rootTopicId];
+    const root = hasRootTopic(sheet) ? sheet.topics[sheet.rootTopicId] : undefined;
     if (root) {
       root.childrenIds.forEach((cid, idx) => walk(cid, 1, idx, false));
     }
@@ -148,7 +153,13 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
       }
       if (editingTopicId) return;
 
-      const currentId = selectedTopicId ?? sheet.rootTopicId;
+      const isMod = e.ctrlKey || e.metaKey;
+      const currentId =
+        selectedTopicId && sheet.topics[selectedTopicId]
+          ? selectedTopicId
+          : hasRootTopic(sheet)
+            ? sheet.rootTopicId
+            : null;
       const kb = useSettingsStore.getState().settings.customKeybindings;
 
       if (matchesShortcutEvent(e, 'app.search', kb)) {
@@ -166,45 +177,72 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
         undo();
         return;
       }
+      if (isMod && e.key.toLowerCase() === 'c') {
+        if (!currentId) return;
+        const md = copySubtree(currentId);
+        if (md) void navigator.clipboard?.writeText(md).catch(() => {});
+        return;
+      }
+      if (isMod && e.key.toLowerCase() === 'x') {
+        if (!currentId) return;
+        const md = cutSubtree(currentId);
+        if (md) void navigator.clipboard?.writeText(md).catch(() => {});
+        return;
+      }
 
       if (e.key === 'Tab') {
         e.preventDefault();
+        if (!currentId) {
+          if (!hasRootTopic(sheet)) createRootTopicAction(undefined, true);
+          return;
+        }
         if (e.shiftKey) outdentTopicAction(currentId);
         else indentTopicAction(currentId);
         return;
       }
       if (matchesShortcutEvent(e, 'topic.addSibling', kb, { allowExtraShift: true })) {
         e.preventDefault();
+        if (!currentId) {
+          if (!hasRootTopic(sheet)) createRootTopicAction(undefined, true);
+          return;
+        }
         addSibling(currentId, e.shiftKey ? 'before' : 'after', true);
         return;
       }
       if (e.key === ' ' || matchesShortcutEvent(e, 'topic.edit', kb)) {
+        if (!currentId) return;
         e.preventDefault();
         startEditing(currentId);
         return;
       }
       if (matchesShortcutEvent(e, 'topic.delete', kb)) {
-        if (currentId !== sheet.rootTopicId) {
+        if (currentId) {
           e.preventDefault();
           removeTopic(currentId);
         }
         return;
       }
       if (matchesShortcutEvent(e, 'topic.reorderUp', kb)) {
+        if (!currentId) return;
         e.preventDefault();
         reorderTopic(currentId, 'up');
         return;
       }
       if (matchesShortcutEvent(e, 'topic.reorderDown', kb)) {
+        if (!currentId) return;
         e.preventDefault();
         reorderTopic(currentId, 'down');
         return;
       }
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
-        const allIds = [sheet.rootTopicId, ...flatRows.map((r) => r.topicId)];
-        const idx = allIds.indexOf(currentId);
-        const nextIdx = e.key === 'ArrowDown' ? idx + 1 : idx - 1;
+        const allIds = [
+          ...(hasRootTopic(sheet) ? [sheet.rootTopicId] : []),
+          ...flatRows.map((r) => r.topicId),
+        ];
+        if (allIds.length === 0) return;
+        const idx = currentId ? allIds.indexOf(currentId) : -1;
+        const nextIdx = idx === -1 ? 0 : e.key === 'ArrowDown' ? idx + 1 : idx - 1;
         if (nextIdx >= 0 && nextIdx < allIds.length) {
           selectTopic(allIds[nextIdx]);
         }
@@ -217,11 +255,14 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
     isActivePane,
     editingTopicId,
     selectedTopicId,
-    sheet.rootTopicId,
+    sheet,
     flatRows,
     openSearch,
     undo,
     redo,
+    copySubtree,
+    cutSubtree,
+    createRootTopicAction,
     indentTopicAction,
     outdentTopicAction,
     addSibling,
@@ -245,19 +286,49 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
         return;
       }
       if (editingTopicId) return;
+      const explicitSelectedId =
+        selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : null;
+      const hasRoot = hasRootTopic(sheet);
+      const isRootSelected = Boolean(
+        explicitSelectedId && hasRoot && explicitSelectedId === sheet.rootTopicId
+      );
+      const fallbackTargetId = explicitSelectedId ?? (hasRoot ? sheet.rootTopicId : undefined);
       const text = e.clipboardData?.getData('text/plain') ?? '';
       const urls = extractUrlsFromPaste(text);
       if (urls && urls.length > 0) {
         e.preventDefault();
-        pasteUrls(urls, selectedTopicId ?? sheet.rootTopicId);
-      } else if (text.includes('\n')) {
+        pasteUrls(urls, fallbackTargetId);
+        return;
+      }
+      const storeSnap = useWorkbookStore.getState();
+      const trimmedText = text.trim();
+      const matchesInternalSubtree =
+        Boolean(storeSnap.clipboardSubtree) &&
+        (trimmedText === '' ||
+          (storeSnap.clipboardSubtreeMarkdown !== null &&
+            trimmedText === storeSnap.clipboardSubtreeMarkdown.trim()) ||
+          (storeSnap.clipboardSubtreeMarkdown === null && trimmedText.startsWith('#')));
+      if (matchesInternalSubtree) {
         e.preventDefault();
-        pasteStructuredText(text, selectedTopicId ?? sheet.rootTopicId);
+        pasteSubtree(fallbackTargetId, { replaceRoot: isRootSelected });
+        return;
+      }
+      if (text.includes('\n') || (!hasRoot && trimmedText.length > 0)) {
+        e.preventDefault();
+        pasteStructuredText(text, fallbackTargetId, { replaceRoot: isRootSelected });
       }
     };
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [isActivePane, editingTopicId, selectedTopicId, sheet.rootTopicId, pasteUrls, pasteStructuredText]);
+  }, [
+    isActivePane,
+    editingTopicId,
+    selectedTopicId,
+    sheet,
+    pasteUrls,
+    pasteSubtree,
+    pasteStructuredText,
+  ]);
 
   const handleSelectRow = (topicId: string) => {
     if (!isActivePane) {
@@ -343,8 +414,8 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
           isDark ? 'border-slate-800 bg-slate-900/90' : 'border-slate-200 bg-white'
         }`}
       >
-        {/* Document H1 Root Header */}
-        {rootTopic && (
+        {/* Document H1 Root Header or Empty State */}
+        {rootTopic ? (
           <div
             data-outline-topic-id={rootTopic.id}
             onClick={() => handleSelectRow(rootTopic.id)}
@@ -378,6 +449,19 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
             <p className="mt-1.5 text-xs opacity-60">
               {t('outliner.subtitle')}
             </p>
+          </div>
+        ) : (
+          <div className="mb-6 flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-400/35 px-6 py-10 text-center">
+            <p className="text-sm font-semibold">{t('canvas.empty.title')}</p>
+            <p className="max-w-md text-xs opacity-65">{t('canvas.empty.hint')}</p>
+            <button
+              type="button"
+              onClick={() => createRootTopicAction(undefined, true)}
+              className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{t('canvas.empty.createRootBtn')}</span>
+            </button>
           </div>
         )}
 

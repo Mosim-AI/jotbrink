@@ -26,6 +26,7 @@ import { computeDescendantTaskRollup } from '../../core/markers';
 import {
   countDescendants,
   getActiveSheet,
+  hasRootTopic,
   projectFocusedSheet,
   topicMatchesFilter,
 } from '../../core/treeOps';
@@ -67,6 +68,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
   const updateTopicTitle = useWorkbookStore((s) => s.updateTopicTitle);
   const addChild = useWorkbookStore((s) => s.addChild);
   const addSibling = useWorkbookStore((s) => s.addSibling);
+  const createRootTopicAction = useWorkbookStore((s) => s.createRootTopicAction);
   const removeTopic = useWorkbookStore((s) => s.removeTopic);
   const moveTopicAction = useWorkbookStore((s) => s.moveTopicAction);
   const reorderTopic = useWorkbookStore((s) => s.reorderTopic);
@@ -100,7 +102,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
   const isDark = theme.isDark;
 
   const model = useMemo(() => buildTreeTableModel(sheet), [sheet]);
-  const rootTopic = sheet.topics[sheet.rootTopicId];
+  const rootTopic = hasRootTopic(sheet) ? sheet.topics[sheet.rootTopicId] : undefined;
 
   const isFilterActive =
     isSameWorkbookAsStore &&
@@ -155,7 +157,12 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
       if (editingTopicId) return;
 
       const isMod = e.ctrlKey || e.metaKey;
-      const currentId = selectedTopicId ?? sheet.rootTopicId;
+      const currentId =
+        selectedTopicId && sheet.topics[selectedTopicId]
+          ? selectedTopicId
+          : hasRootTopic(sheet)
+            ? sheet.rootTopicId
+            : null;
       const kb = useSettingsStore.getState().settings.customKeybindings;
 
       if (matchesShortcutEvent(e, 'app.search', kb)) {
@@ -174,11 +181,13 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
         return;
       }
       if (isMod && e.key.toLowerCase() === 'c') {
+        if (!currentId) return;
         const md = copySubtree(currentId);
         if (md) void navigator.clipboard?.writeText(md).catch(() => {});
         return;
       }
       if (isMod && e.key.toLowerCase() === 'x') {
+        if (!currentId) return;
         const md = cutSubtree(currentId);
         if (md) void navigator.clipboard?.writeText(md).catch(() => {});
         return;
@@ -186,45 +195,51 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
 
       if (matchesShortcutEvent(e, 'topic.addChild', kb)) {
         e.preventDefault();
-        addChild(currentId, true);
+        if (currentId) addChild(currentId, true);
+        else if (!hasRootTopic(sheet)) createRootTopicAction(undefined, true);
         return;
       }
       if (matchesShortcutEvent(e, 'topic.addSibling', kb, { allowExtraShift: true })) {
         e.preventDefault();
-        addSibling(currentId, e.shiftKey ? 'before' : 'after', true);
+        if (currentId) addSibling(currentId, e.shiftKey ? 'before' : 'after', true);
+        else if (!hasRootTopic(sheet)) createRootTopicAction(undefined, true);
         return;
       }
       if (e.key === ' ' || matchesShortcutEvent(e, 'topic.edit', kb)) {
+        if (!currentId) return;
         e.preventDefault();
         startEditing(currentId);
         return;
       }
       if (matchesShortcutEvent(e, 'topic.delete', kb)) {
-        if (currentId !== sheet.rootTopicId) {
+        if (currentId) {
           e.preventDefault();
           removeTopic(currentId);
         }
         return;
       }
       if (matchesShortcutEvent(e, 'topic.reorderUp', kb)) {
+        if (!currentId) return;
         e.preventDefault();
         reorderTopic(currentId, 'up');
         return;
       }
       if (matchesShortcutEvent(e, 'topic.reorderDown', kb)) {
+        if (!currentId) return;
         e.preventDefault();
         reorderTopic(currentId, 'down');
         return;
       }
       if (matchesShortcutEvent(e, 'topic.toggleCollapse', kb)) {
+        if (!currentId) return;
         e.preventDefault();
         toggleTopicCollapse(currentId);
         return;
       }
 
       // Directional navigation across Tree Table cells
-      const currTopic = sheet.topics[currentId];
-      if (!currTopic) return;
+      const currTopic = currentId ? sheet.topics[currentId] : undefined;
+      if (!currTopic || !currentId) return;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         if (currTopic.parentId) selectTopic(currTopic.parentId);
@@ -249,7 +264,9 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
         const nextCell =
           e.key === 'ArrowDown' ? sameDepthCells[idx + 1] : sameDepthCells[idx - 1];
         if (nextCell) selectTopic(nextCell.topicId);
-        else if (e.key === 'ArrowUp' && currCell.depth === 1) selectTopic(sheet.rootTopicId);
+        else if (e.key === 'ArrowUp' && currCell.depth === 1 && hasRootTopic(sheet)) {
+          selectTopic(sheet.rootTopicId);
+        }
       }
     };
 
@@ -268,6 +285,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
     cutSubtree,
     addChild,
     addSibling,
+    createRootTopicAction,
     startEditing,
     removeTopic,
     reorderTopic,
@@ -290,13 +308,20 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
       }
       if (editingTopicId) return;
 
+      const explicitSelectedId =
+        selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : null;
+      const sheetHasRoot = hasRootTopic(sheet);
+      const isRootSelected = Boolean(
+        explicitSelectedId && sheetHasRoot && explicitSelectedId === sheet.rootTopicId
+      );
+      const fallbackTargetId = explicitSelectedId ?? (sheetHasRoot ? sheet.rootTopicId : undefined);
+
       const pastedImages = extractImagesFromDataTransfer(e.clipboardData);
       if (pastedImages.length > 0) {
         e.preventDefault();
-        const targetId = selectedTopicId ?? sheet.rootTopicId;
         void compressImageFileToAttachment(pastedImages[0])
           .then((att) => {
-            pasteImageAttachment(att, targetId);
+            pasteImageAttachment(att, fallbackTargetId);
           })
           .catch(() => {
             showToast(t('treetable.toast.clipboardImageFailed'));
@@ -308,19 +333,28 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
       const urls = extractUrlsFromPaste(text);
       if (urls && urls.length > 0) {
         e.preventDefault();
-        pasteUrls(urls, selectedTopicId ?? sheet.rootTopicId);
+        pasteUrls(urls, fallbackTargetId);
         return;
       }
 
-      if (useWorkbookStore.getState().clipboardSubtree && text.trim().startsWith('#')) {
+      const storeSnap = useWorkbookStore.getState();
+      const trimmedText = text.trim();
+      const matchesInternalSubtree =
+        Boolean(storeSnap.clipboardSubtree) &&
+        (trimmedText === '' ||
+          (storeSnap.clipboardSubtreeMarkdown !== null &&
+            trimmedText === storeSnap.clipboardSubtreeMarkdown.trim()) ||
+          (storeSnap.clipboardSubtreeMarkdown === null && trimmedText.startsWith('#')));
+
+      if (matchesInternalSubtree) {
         e.preventDefault();
-        pasteSubtree(selectedTopicId ?? sheet.rootTopicId);
+        pasteSubtree(fallbackTargetId, { replaceRoot: isRootSelected });
         return;
       }
 
-      if (text.includes('\n')) {
+      if (text.includes('\n') || (!sheetHasRoot && trimmedText.length > 0)) {
         e.preventDefault();
-        pasteStructuredText(text, selectedTopicId ?? sheet.rootTopicId);
+        pasteStructuredText(text, fallbackTargetId, { replaceRoot: isRootSelected });
       }
     };
 
@@ -330,7 +364,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
     isActivePane,
     editingTopicId,
     selectedTopicId,
-    sheet.rootTopicId,
+    sheet,
     pasteUrls,
     pasteSubtree,
     pasteStructuredText,
@@ -852,12 +886,16 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        addChild(sheet.rootTopicId, true);
+                        if (rootTopic) {
+                          addChild(rootTopic.id, true);
+                        } else {
+                          createRootTopicAction(undefined, true);
+                        }
                       }}
                       className="flex shrink-0 items-center gap-1 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/25"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      <span>{t('treetable.addMainRow')}</span>
+                      <span>{rootTopic ? t('treetable.addMainRow') : t('canvas.empty.createRootBtn')}</span>
                     </button>
                   </div>
                 </th>
@@ -1072,19 +1110,21 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                                 <Plus className="h-3 w-3" />
                                 <span>{t('treetable.addSubRow')}</span>
                               </button>
-                              <button
-                                type="button"
-                                data-reattach-floating={ft.id}
-                                onMouseDown={(e) => e.stopPropagation()}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  moveTopicAction(ft.id, sheet.rootTopicId, 'child');
-                                }}
-                                title={t('treetable.reattachTitle')}
-                                className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
-                              >
-                                {t('treetable.reattachBtn')}
-                              </button>
+                              {hasRootTopic(sheet) && (
+                                <button
+                                  type="button"
+                                  data-reattach-floating={ft.id}
+                                  onMouseDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    moveTopicAction(ft.id, sheet.rootTopicId, 'child');
+                                  }}
+                                  title={t('treetable.reattachTitle')}
+                                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
+                                >
+                                  {t('treetable.reattachBtn')}
+                                </button>
+                              )}
                             </div>
                           </div>
                         </th>

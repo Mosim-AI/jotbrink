@@ -268,6 +268,12 @@ export const canvasMessages = {
   'canvas.node.editTitleTooltip': { en: 'Edit title manually', 'zh-TW': '手動編輯標題' },
   'canvas.node.detachLinkTitle': { en: 'Unlink (keep text)', 'zh-TW': '解除連結（保留文字）' },
   'canvas.node.deleteTopicTitle': { en: 'Delete topic (Delete)', 'zh-TW': '刪除節點 (Delete)' },
+  'canvas.empty.title': { en: 'Canvas is empty', 'zh-TW': '畫布目前為空' },
+  'canvas.empty.hint': {
+    en: 'Press Ctrl+V to paste a topic or outline as the central topic, or double-click / press Enter to start.',
+    'zh-TW': '按 Ctrl+V 直接將複製的節點或大綱貼上為主節點，或雙擊畫布／按 Enter 開始。',
+  },
+  'canvas.empty.createRootBtn': { en: 'Add Central Topic', 'zh-TW': '新增主節點' },
   'canvas.node.expandDescendantsTitle': {
     en: 'Expand {count} subtopic(s)',
     'zh-TW': '展開 {count} 個子主題',

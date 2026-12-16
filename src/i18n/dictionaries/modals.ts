@@ -992,6 +992,22 @@ export const modalsMessages = {
     en: 'reset align offset branch 重置 對齊 主分支',
     'zh-TW': 'reset align offset branch 重置 對齊 主分支',
   },
+  'palette.cmd.createRootTopic': {
+    en: 'Create Central Topic',
+    'zh-TW': '建立主節點',
+  },
+  'palette.kw.createRootTopic': {
+    en: 'create add central root topic empty canvas',
+    'zh-TW': 'create add 新增 建立 中心 主節點 空畫布',
+  },
+  'palette.cmd.clearCanvas': {
+    en: 'Clear All Topics on Canvas',
+    'zh-TW': '清空畫布所有節點',
+  },
+  'palette.kw.clearCanvas': {
+    en: 'clear empty delete all topics reset canvas 0 nodes',
+    'zh-TW': 'clear empty 清空 清除 刪除 全部 0 節點 空畫布',
+  },
   'palette.cmd.selectSubtree': {
     en: 'Multi-Select: Select Entire Subtree',
     'zh-TW': '多選：選取目前節點的整棵子樹',

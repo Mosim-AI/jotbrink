@@ -17,12 +17,14 @@ import {
   addChildTopic,
   addFloatingTopic,
   addSiblingTopic,
+  clearSheetTopics,
   cloneSubtreeData,
   collapseAllTopics,
   collectSiblingIds,
   collectSubtreeIds,
   createBlankWorkbook,
   createNewSheet,
+  createRootTopic,
   createSheetId,
   createWelcomeWorkbook,
   createWorkbookId,
@@ -33,7 +35,9 @@ import {
   expandTopicsToDepth,
   filterTopLevelTopicIds,
   getActiveSheet,
+  getFallbackTopicId,
   hasAnyCollapsedTopic,
+  hasRootTopic,
   indentTopic,
   insertParsedForestUnder,
   insertSubtreeUnder,
@@ -41,6 +45,8 @@ import {
   moveTopic,
   outdentTopic,
   reorderSibling,
+  replaceRootWithParsedBranch,
+  replaceRootWithSubtree,
   resolveLogicBranchOwnerId,
   searchWorkbookMatches,
   toggleCollapse,
@@ -245,6 +251,7 @@ interface WorkbookState {
   focusInkLayerSignal: { layerId: string; seq: number } | null;
   editInkLayerSignal: { layerId: string; seq: number } | null;
   clipboardSubtree: SerializedSubtree | null;
+  clipboardSubtreeMarkdown: string | null;
   past: Workbook[];
   future: Workbook[];
   measuredSizes: Record<string, NodeSize>;
@@ -368,6 +375,8 @@ interface WorkbookState {
   updateTopicTitle: (id: string, title: string, manual?: boolean) => void;
   addChild: (parentId?: string, enterEdit?: boolean) => string | null;
   addSibling: (targetId?: string, position?: 'after' | 'before', enterEdit?: boolean) => string | null;
+  createRootTopicAction: (title?: string, enterEdit?: boolean) => string;
+  clearCanvasTopics: () => void;
   removeTopic: (topicId: string) => void;
   moveTopicAction: (
     sourceId: string,
@@ -476,8 +485,12 @@ interface WorkbookState {
   // Subtree Clipboard & Structured Text Paste
   copySubtree: (topicId?: string) => string | null;
   cutSubtree: (topicId?: string) => string | null;
-  pasteSubtree: (targetParentId?: string) => boolean;
-  pasteStructuredText: (text: string, targetParentId?: string) => boolean;
+  pasteSubtree: (targetParentId?: string | null, options?: { replaceRoot?: boolean }) => boolean;
+  pasteStructuredText: (
+    text: string,
+    targetParentId?: string | null,
+    options?: { replaceRoot?: boolean }
+  ) => boolean;
 
   // Search & Filter
   openSearch: () => void;
@@ -657,7 +670,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           ? options.selectTopicId
           : restoredRt?.selectedTopicId && activeSheet.topics[restoredRt.selectedTopicId]
             ? restoredRt.selectedTopicId
-            : activeSheet.rootTopicId;
+            : hasRootTopic(activeSheet)
+              ? activeSheet.rootTopicId
+              : null;
       const validFocused =
         restoredRt?.focusedTopicId && activeSheet.topics[restoredRt.focusedTopicId]
           ? restoredRt.focusedTopicId
@@ -689,6 +704,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         leftWorkbookId: nextLeftId,
         rightWorkbookId: nextRightId,
         selectedTopicId: validSelected,
+        selectedTopicIds: validSelected ? [validSelected] : [],
         focusedTopicId: validFocused,
         viewMode: restoredRt?.viewMode ?? 'canvas',
         past: restoredRt?.past ?? [],
@@ -788,8 +804,12 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     rightWorkbookId: null,
     secondaryViewKind: 'tree-table',
     notePinnedTarget: null,
-    selectedTopicId: getActiveSheet(initialWb).rootTopicId,
-    selectedTopicIds: [getActiveSheet(initialWb).rootTopicId],
+    selectedTopicId: hasRootTopic(getActiveSheet(initialWb))
+      ? getActiveSheet(initialWb).rootTopicId
+      : null,
+    selectedTopicIds: hasRootTopic(getActiveSheet(initialWb))
+      ? [getActiveSheet(initialWb).rootTopicId]
+      : [],
     editingTopicId: null,
     lightboxImage: null,
     viewMode: 'canvas',
@@ -807,6 +827,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     focusInkLayerSignal: null,
     editInkLayerSignal: null,
     clipboardSubtree: null,
+    clipboardSubtreeMarkdown: null,
     past: [],
     future: [],
     measuredSizes: {},
@@ -868,7 +889,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           s.selectedTopicId &&
           nextActiveSheet.topics[s.selectedTopicId]
             ? s.selectedTopicId
-            : nextActiveSheet.rootTopicId;
+            : hasRootTopic(nextActiveSheet)
+              ? nextActiveSheet.rootTopicId
+              : null;
 
         return {
           workbook: isCurrentActive ? adoptedWb : s.workbook,
@@ -882,7 +905,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
             ? {
                 selectedTopicId: validSelected,
                 ...(sheetSwitched
-                  ? { selectedTopicIds: [validSelected], measuredSizes: {} }
+                  ? { selectedTopicIds: validSelected ? [validSelected] : [], measuredSizes: {} }
                   : {}),
                 past: options.isAgentOp
                   ? [...s.past.slice(-(MAX_HISTORY - 1)), s.workbook]
@@ -996,12 +1019,14 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       };
       const targetSheet = getActiveSheet(restored);
 
+      const restoredSelectedId = hasRootTopic(targetSheet) ? targetSheet.rootTopicId : null;
       set((state) => ({
         workbook: restored,
         openWorkbooks: { ...state.openWorkbooks, [restored.id]: restored },
         past: [...state.past.slice(-(MAX_HISTORY - 1)), currentWb],
         future: [],
-        selectedTopicId: targetSheet.rootTopicId,
+        selectedTopicId: restoredSelectedId,
+        selectedTopicIds: restoredSelectedId ? [restoredSelectedId] : [],
         editingTopicId: null,
         focusedTopicId: null,
         linkingSourceId: null,
@@ -1101,6 +1126,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
       await saveLastWorkbookId(active.id);
       await saveOpenWorkbookIds(restoredOpenIds);
+      const initSelectedId = hasRootTopic(getActiveSheet(active))
+        ? getActiveSheet(active).rootTopicId
+        : null;
       set({
         initialized: true,
         workbook: active,
@@ -1112,7 +1140,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         leftWorkbookId: active.id,
         rightWorkbookId: null,
         activePane: 'left',
-        selectedTopicId: getActiveSheet(active).rootTopicId,
+        selectedTopicId: initSelectedId,
+        selectedTopicIds: initSelectedId ? [initSelectedId] : [],
         editingTopicId: null,
         past: [],
         future: [],
@@ -1238,7 +1267,18 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           selectedTopicId:
             rt?.selectedTopicId && sheet.topics[rt.selectedTopicId]
               ? rt.selectedTopicId
-              : sheet.rootTopicId,
+              : hasRootTopic(sheet)
+                ? sheet.rootTopicId
+                : null,
+          selectedTopicIds: (() => {
+            const sel =
+              rt?.selectedTopicId && sheet.topics[rt.selectedTopicId]
+                ? rt.selectedTopicId
+                : hasRootTopic(sheet)
+                  ? sheet.rootTopicId
+                  : null;
+            return sel ? [sel] : [];
+          })(),
           focusedTopicId:
             rt?.focusedTopicId && sheet.topics[rt.focusedTopicId] ? rt.focusedTopicId : null,
           viewMode: rt?.viewMode ?? 'canvas',
@@ -1356,17 +1396,19 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           ? topicId
           : state.selectedTopicId && sheet.topics[state.selectedTopicId]
             ? state.selectedTopicId
-            : sheet.rootTopicId;
+            : getFallbackTopicId(sheet);
 
       set({
         selectedTopicId: targetId,
+        selectedTopicIds: targetId ? [targetId] : [],
         splitMode: 'note',
         activePane: 'left',
         leftWorkbookId: state.workbook.id,
         inspectorOpen: false,
-        notePinnedTarget: pin
-          ? { workbookId: state.workbook.id, sheetId: sheet.id, topicId: targetId }
-          : null,
+        notePinnedTarget:
+          pin && targetId
+            ? { workbookId: state.workbook.id, sheetId: sheet.id, topicId: targetId }
+            : null,
       });
     },
 
@@ -1469,9 +1511,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       }
 
       const sourceSheet = getActiveSheet(sourceWb);
-      const sourceTopicId = state.selectedTopicId ?? sourceSheet.rootTopicId;
-      const sourceTopic = sourceSheet.topics[sourceTopicId];
-      if (!sourceTopic) return false;
+      const sourceTopicId = state.selectedTopicId ?? getFallbackTopicId(sourceSheet);
+      const sourceTopic = sourceTopicId ? sourceSheet.topics[sourceTopicId] : undefined;
+      if (!sourceTopic || !sourceTopicId) return false;
 
       const subtree = cloneSubtreeData(sourceSheet, sourceTopicId);
       if (!subtree) return false;
@@ -1485,8 +1527,14 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         const parentId =
           targetRt?.selectedTopicId && tSheet.topics[targetRt.selectedTopicId]
             ? targetRt.selectedTopicId
-            : tSheet.rootTopicId;
-        insertSubtreeUnder(tSheet, parentId, subtree);
+            : hasRootTopic(tSheet)
+              ? tSheet.rootTopicId
+              : null;
+        if (!parentId) {
+          replaceRootWithSubtree(tSheet, subtree);
+        } else {
+          insertSubtreeUnder(tSheet, parentId, subtree);
+        }
         draft.updatedAt = Date.now();
       });
 
@@ -1494,6 +1542,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         const prevRt = s.workbookRuntimes[targetWbId];
         const summary = summarizeWorkbook(nextTarget);
         const others = s.workbookList.filter((item) => item.id !== nextTarget.id);
+        const nextTargetSheet = getActiveSheet(nextTarget);
         return {
           openWorkbooks: { ...s.openWorkbooks, [nextTarget.id]: nextTarget },
           workbookRuntimes: {
@@ -1501,7 +1550,12 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
             [targetWbId]: {
               past: [...(prevRt?.past ?? []).slice(-(MAX_HISTORY - 1)), targetWb],
               future: [],
-              selectedTopicId: prevRt?.selectedTopicId ?? getActiveSheet(nextTarget).rootTopicId,
+              selectedTopicId:
+                prevRt?.selectedTopicId && nextTargetSheet.topics[prevRt.selectedTopicId]
+                  ? prevRt.selectedTopicId
+                  : hasRootTopic(nextTargetSheet)
+                    ? nextTargetSheet.rootTopicId
+                    : null,
               focusedTopicId: prevRt?.focusedTopicId ?? null,
               viewMode: prevRt?.viewMode ?? 'canvas',
             },
@@ -1587,6 +1641,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         await saveLastWorkbookId(next.id);
         const ensuredIds = nextOpenIds.includes(next.id) ? nextOpenIds : [next.id, ...nextOpenIds];
         await saveOpenWorkbookIds(ensuredIds);
+        const nextSelectedId = hasRootTopic(getActiveSheet(next))
+          ? getActiveSheet(next).rootTopicId
+          : null;
         set((state) => ({
           workbook: next,
           workbookList: remaining.map(summarizeWorkbook),
@@ -1597,7 +1654,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           leftWorkbookId: next.id,
           rightWorkbookId: state.rightWorkbookId === id ? null : state.rightWorkbookId,
           activePane: 'left',
-          selectedTopicId: getActiveSheet(next).rootTopicId,
+          selectedTopicId: nextSelectedId,
+          selectedTopicIds: nextSelectedId ? [nextSelectedId] : [],
           editingTopicId: null,
           past: [],
           future: [],
@@ -1735,7 +1793,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         {
           recordHistory: false,
           extraState: {
-            selectedTopicId: target.rootTopicId,
+            selectedTopicId: hasRootTopic(target) ? target.rootTopicId : null,
+            selectedTopicIds: hasRootTopic(target) ? [target.rootTopicId] : [],
             editingTopicId: null,
             focusedTopicId: null,
             linkingSourceId: null,
@@ -1795,7 +1854,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         },
         {
           extraState: {
-            selectedTopicId: copy.rootTopicId,
+            selectedTopicId: hasRootTopic(copy) ? copy.rootTopicId : null,
+            selectedTopicIds: hasRootTopic(copy) ? [copy.rootTopicId] : [],
             editingTopicId: null,
             measuredSizes: {},
             measureEpoch: get().measureEpoch + 1,
@@ -1824,7 +1884,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         },
         {
           extraState: {
-            selectedTopicId: nextActive.rootTopicId,
+            selectedTopicId: hasRootTopic(nextActive) ? nextActive.rootTopicId : null,
+            selectedTopicIds: hasRootTopic(nextActive) ? [nextActive.rootTopicId] : [],
             editingTopicId: null,
             measuredSizes: {},
             measureEpoch: get().measureEpoch + 1,
@@ -2122,9 +2183,13 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const sheet = getActiveSheet(get().workbook);
       const ids = Object.keys(sheet.topics);
       if (ids.length === 0) return;
+      const primarySel =
+        get().selectedTopicId && sheet.topics[get().selectedTopicId!]
+          ? get().selectedTopicId
+          : getFallbackTopicId(sheet);
       set({
         selectedTopicIds: ids,
-        selectedTopicId: get().selectedTopicId ?? sheet.rootTopicId,
+        selectedTopicId: primarySel,
         editingTopicId: null,
       });
       get().showToast(t('store.select.all', { count: ids.length }));
@@ -2215,10 +2280,11 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     batchRemoveTopics: (ids) => {
       const wb = get().workbook;
       const sheet = getActiveSheet(wb);
-      const deletable = ids.filter((id) => id !== sheet.rootTopicId && Boolean(sheet.topics[id]));
+      const deletable = ids.filter((id) => Boolean(sheet.topics[id]));
       if (deletable.length === 0) return;
 
-      if (deletable.length >= 2) {
+      const totalImpacted = deletable.reduce((acc, id) => acc + countSubtreeTopics(sheet, id), 0);
+      if (deletable.length >= 2 || totalImpacted >= 3) {
         void get().createSafetySnapshot(
           'pre-bulk-delete',
           t('store.batch.preDeleteLabel', { count: deletable.length }),
@@ -2226,23 +2292,29 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         );
       }
 
-      commit(
-        (draft) => {
-          const s = getActiveSheet(draft);
-          for (const id of deletable) {
-            if (s.topics[id]) {
-              deleteTopic(s, id);
-            }
+      let nextSelected: string | null = null;
+      let clearFocused = false;
+      const currFocused = get().focusedTopicId;
+      commit((draft) => {
+        const s = getActiveSheet(draft);
+        for (const id of deletable) {
+          if (s.topics[id]) {
+            deleteTopic(s, id);
           }
-        },
-        {
-          extraState: {
-            selectedTopicId: sheet.rootTopicId,
-            selectedTopicIds: [sheet.rootTopicId],
-            editingTopicId: null,
-          },
         }
-      );
+        nextSelected = hasRootTopic(s) ? s.rootTopicId : null;
+        if (currFocused && !s.topics[currFocused]) {
+          clearFocused = true;
+        }
+      });
+      set((state) => ({
+        selectedTopicId: nextSelected,
+        selectedTopicIds: nextSelected ? [nextSelected] : [],
+        editingTopicId: null,
+        focusedTopicId: clearFocused ? null : state.focusedTopicId,
+        measuredSizes: {},
+        measureEpoch: state.measureEpoch + 1,
+      }));
       get().showToast(t('store.batch.deleted', { count: deletable.length }));
     },
 
@@ -2268,7 +2340,17 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
     addChild: (parentId, enterEdit = true) => {
       const activeSheet = getActiveSheet(get().workbook);
-      const targetParentId = parentId ?? get().selectedTopicId ?? activeSheet.rootTopicId;
+      const targetParentId =
+        parentId && activeSheet.topics[parentId]
+          ? parentId
+          : get().selectedTopicId && activeSheet.topics[get().selectedTopicId!]
+            ? get().selectedTopicId!
+            : hasRootTopic(activeSheet)
+              ? activeSheet.rootTopicId
+              : null;
+      if (!targetParentId) {
+        return get().createRootTopicAction(undefined, enterEdit);
+      }
       let createdId: string | null = null;
       commit((draft) => {
         const sheet = getActiveSheet(draft);
@@ -2277,6 +2359,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       if (createdId) {
         set({
           selectedTopicId: createdId,
+          selectedTopicIds: [createdId],
           editingTopicId: enterEdit ? createdId : null,
         });
       }
@@ -2285,7 +2368,17 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
     addSibling: (targetId, position = 'after', enterEdit = true) => {
       const activeSheet = getActiveSheet(get().workbook);
-      const refId = targetId ?? get().selectedTopicId ?? activeSheet.rootTopicId;
+      const refId =
+        targetId && activeSheet.topics[targetId]
+          ? targetId
+          : get().selectedTopicId && activeSheet.topics[get().selectedTopicId!]
+            ? get().selectedTopicId!
+            : hasRootTopic(activeSheet)
+              ? activeSheet.rootTopicId
+              : null;
+      if (!refId) {
+        return get().createRootTopicAction(undefined, enterEdit);
+      }
       let createdId: string | null = null;
       commit((draft) => {
         const sheet = getActiveSheet(draft);
@@ -2294,39 +2387,100 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       if (createdId) {
         set({
           selectedTopicId: createdId,
+          selectedTopicIds: [createdId],
           editingTopicId: enterEdit ? createdId : null,
         });
       }
       return createdId;
     },
 
+    createRootTopicAction: (title, enterEdit = true) => {
+      let createdId = '';
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        createdId = createRootTopic(sheet, { title: title ?? t('topic.central') });
+      });
+      set((state) => ({
+        selectedTopicId: createdId,
+        selectedTopicIds: [createdId],
+        editingTopicId: enterEdit ? createdId : null,
+        measuredSizes: {},
+        measureEpoch: state.measureEpoch + 1,
+      }));
+      return createdId;
+    },
+
+    clearCanvasTopics: () => {
+      const currWb = get().workbook;
+      const currSheet = getActiveSheet(currWb);
+      const total = Object.keys(currSheet.topics).length;
+      if (total === 0) return;
+
+      if (total >= 3) {
+        void get().createSafetySnapshot(
+          'pre-bulk-delete',
+          t('store.canvas.preClearLabel', { count: total }),
+          { silent: true, workbookOverride: currWb }
+        );
+      }
+
+      commit((draft) => {
+        const sheet = getActiveSheet(draft);
+        clearSheetTopics(sheet);
+      });
+      set((state) => ({
+        selectedTopicId: null,
+        selectedTopicIds: [],
+        editingTopicId: null,
+        focusedTopicId: null,
+        linkingSourceId: null,
+        measuredSizes: {},
+        measureEpoch: state.measureEpoch + 1,
+      }));
+      get().showToast(t('store.canvas.cleared', { count: total }));
+    },
+
     removeTopic: (topicId) => {
       const currWb = get().workbook;
       const currSheet = getActiveSheet(currWb);
       const targetTopic = currSheet.topics[topicId];
-      if (targetTopic && topicId !== currSheet.rootTopicId) {
-        const subtreeCount = countSubtreeTopics(currSheet, topicId);
-        if (subtreeCount >= 3) {
-          void get().createSafetySnapshot(
-            'pre-bulk-delete',
-            t('store.topic.preDeleteSubtreeLabel', {
-              title: targetTopic.title.slice(0, 18) || t('topic.branchFallback'),
-              count: subtreeCount,
-            }),
-            { silent: true, workbookOverride: currWb }
-          );
-        }
+      if (!targetTopic) return;
+
+      const subtreeCount = countSubtreeTopics(currSheet, topicId);
+      if (subtreeCount >= 3) {
+        void get().createSafetySnapshot(
+          'pre-bulk-delete',
+          t('store.topic.preDeleteSubtreeLabel', {
+            title: targetTopic.title.slice(0, 18) || t('topic.branchFallback'),
+            count: subtreeCount,
+          }),
+          { silent: true, workbookOverride: currWb }
+        );
       }
+
+      let deleted = false;
       let nextSelected: string | null = null;
+      let clearFocused = false;
+      const currFocused = get().focusedTopicId;
       commit((draft) => {
         const sheet = getActiveSheet(draft);
         const res = deleteTopic(sheet, topicId);
         if (res) {
+          deleted = true;
           nextSelected = res.nextSelectedId;
+          if (currFocused && !sheet.topics[currFocused]) {
+            clearFocused = true;
+          }
         }
       });
-      if (nextSelected) {
-        set({ selectedTopicId: nextSelected, editingTopicId: null });
+      if (deleted) {
+        set((state) => ({
+          selectedTopicId: nextSelected,
+          selectedTopicIds: nextSelected ? [nextSelected] : [],
+          editingTopicId: null,
+          focusedTopicId: clearFocused ? null : state.focusedTopicId,
+          linkingSourceId: state.linkingSourceId === topicId ? null : state.linkingSourceId,
+        }));
       }
     },
 
@@ -2888,34 +3042,49 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
             ? targetTopicId
             : get().selectedTopicId && sheet.topics[get().selectedTopicId!]
               ? get().selectedTopicId!
-              : sheet.rootTopicId;
-        const targetNode = sheet.topics[resolvedTargetId];
-        const defaultBehavior = useSettingsStore.getState().settings.imagePasteBehavior ?? 'child';
-        const shouldCreateChild =
-          options.forceChild ||
-          (!options.replaceExisting &&
-            (defaultBehavior === 'child' ||
-              resolvedTargetId === sheet.rootTopicId ||
-              Boolean(targetNode?.image?.dataUrl)));
-
-        if (shouldCreateChild) {
+              : hasRootTopic(sheet)
+                ? sheet.rootTopicId
+                : null;
+        if (!resolvedTargetId) {
           const cleanTitle =
             image.name?.replace(/\.[^.]+$/, '').slice(0, 32) || t('topic.imageNode');
           commit((draft) => {
             const s = getActiveSheet(draft);
-            const newId = addChildTopic(s, resolvedTargetId, { title: cleanTitle });
-            if (newId && s.topics[newId]) {
+            const newId = createRootTopic(s, { title: cleanTitle });
+            if (s.topics[newId]) {
               s.topics[newId].image = image;
               resultingId = newId;
             }
           });
         } else {
-          commit((draft) => {
-            const node = getActiveSheet(draft).topics[resolvedTargetId];
-            if (!node) return;
-            node.image = image;
-            resultingId = resolvedTargetId;
-          });
+          const targetNode = sheet.topics[resolvedTargetId];
+          const defaultBehavior = useSettingsStore.getState().settings.imagePasteBehavior ?? 'child';
+          const shouldCreateChild =
+            options.forceChild ||
+            (!options.replaceExisting &&
+              (defaultBehavior === 'child' ||
+                resolvedTargetId === sheet.rootTopicId ||
+                Boolean(targetNode?.image?.dataUrl)));
+
+          if (shouldCreateChild) {
+            const cleanTitle =
+              image.name?.replace(/\.[^.]+$/, '').slice(0, 32) || t('topic.imageNode');
+            commit((draft) => {
+              const s = getActiveSheet(draft);
+              const newId = addChildTopic(s, resolvedTargetId, { title: cleanTitle });
+              if (newId && s.topics[newId]) {
+                s.topics[newId].image = image;
+                resultingId = newId;
+              }
+            });
+          } else {
+            commit((draft) => {
+              const node = getActiveSheet(draft).topics[resolvedTargetId];
+              if (!node) return;
+              node.image = image;
+              resultingId = resolvedTargetId;
+            });
+          }
         }
       }
 
@@ -3596,7 +3765,6 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       if (!id || !sheet.topics[id]) return null;
       const cloned = cloneSubtreeData(sheet, id);
       if (!cloned) return null;
-      set({ clipboardSubtree: cloned });
 
       // Generate plain Markdown string for system clipboard interoperability
       const tempSheet = {
@@ -3606,6 +3774,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         floatingTopics: [],
       };
       const md = exportSheetToMarkdown(tempSheet);
+      set({ clipboardSubtree: cloned, clipboardSubtreeMarkdown: md });
       get().showToast(t('store.clipboard.copiedSubtree', { title: sheet.topics[id].title }));
       return md;
     },
@@ -3613,7 +3782,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     cutSubtree: (topicId) => {
       const sheet = getActiveSheet(get().workbook);
       const id = topicId ?? get().selectedTopicId;
-      if (!id || id === sheet.rootTopicId || !sheet.topics[id]) return null;
+      if (!id || !sheet.topics[id]) return null;
       const md = get().copySubtree(id);
       if (md !== null) {
         get().removeTopic(id);
@@ -3622,48 +3791,150 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       return md;
     },
 
-    pasteSubtree: (targetParentId) => {
+    pasteSubtree: (targetParentId, options = {}) => {
       const sub = get().clipboardSubtree;
       if (!sub) return false;
-      const sheet = getActiveSheet(get().workbook);
-      const parentId = targetParentId ?? get().selectedTopicId ?? sheet.rootTopicId;
+      const wb = get().workbook;
+      const sheet = getActiveSheet(wb);
+      const hadRoot = hasRootTopic(sheet);
+      const explicitTargetId =
+        targetParentId && sheet.topics[targetParentId]
+          ? targetParentId
+          : get().selectedTopicId && sheet.topics[get().selectedTopicId!]
+            ? get().selectedTopicId!
+            : hadRoot
+              ? sheet.rootTopicId
+              : null;
+
+      const shouldReplaceRoot =
+        !hadRoot ||
+        Boolean(options.replaceRoot && explicitTargetId && explicitTargetId === sheet.rootTopicId);
+
+      if (shouldReplaceRoot && hadRoot) {
+        const oldRootCount = countSubtreeTopics(sheet, sheet.rootTopicId);
+        if (oldRootCount >= 3) {
+          void get().createSafetySnapshot(
+            'pre-bulk-delete',
+            t('store.topic.preDeleteSubtreeLabel', {
+              title: sheet.topics[sheet.rootTopicId]?.title.slice(0, 18) || t('topic.central'),
+              count: oldRootCount,
+            }),
+            { silent: true, workbookOverride: wb }
+          );
+        }
+      }
+
       let newRootId: string | null = null;
       commit((draft) => {
         const draftSheet = getActiveSheet(draft);
-        newRootId = insertSubtreeUnder(draftSheet, parentId, sub);
+        if (shouldReplaceRoot) {
+          newRootId = replaceRootWithSubtree(draftSheet, sub);
+        } else if (explicitTargetId) {
+          newRootId = insertSubtreeUnder(draftSheet, explicitTargetId, sub);
+        }
       });
       if (newRootId) {
-        set({ selectedTopicId: newRootId, editingTopicId: null });
-        get().showToast(t('store.clipboard.pastedSubtree'));
+        set((state) => ({
+          selectedTopicId: newRootId,
+          selectedTopicIds: [newRootId!],
+          editingTopicId: null,
+          ...(shouldReplaceRoot
+            ? { focusedTopicId: null, measuredSizes: {}, measureEpoch: state.measureEpoch + 1 }
+            : {}),
+        }));
+        get().showToast(
+          !hadRoot
+            ? t('store.clipboard.pastedAsRoot')
+            : shouldReplaceRoot
+              ? t('store.clipboard.replacedRootSubtree')
+              : t('store.clipboard.pastedSubtree')
+        );
         return true;
       }
       return false;
     },
 
-    pasteStructuredText: (text, targetParentId) => {
+    pasteStructuredText: (text, targetParentId, options = {}) => {
       const forest = parseMarkdownToForest(text);
       if (forest.length === 0) return false;
       const wb = get().workbook;
       const sheet = getActiveSheet(wb);
-      const parentId = targetParentId ?? get().selectedTopicId ?? sheet.rootTopicId;
+      const hadRoot = hasRootTopic(sheet);
+      const explicitTargetId =
+        targetParentId && sheet.topics[targetParentId]
+          ? targetParentId
+          : get().selectedTopicId && sheet.topics[get().selectedTopicId!]
+            ? get().selectedTopicId!
+            : hadRoot
+              ? sheet.rootTopicId
+              : null;
       const autoFetch = useSettingsStore.getState().settings.autoFetchLinkOnPaste;
+
+      const shouldReplaceRootWithSingle =
+        forest.length === 1 &&
+        (!hadRoot ||
+          Boolean(options.replaceRoot && explicitTargetId && explicitTargetId === sheet.rootTopicId));
+
+      if (shouldReplaceRootWithSingle && hadRoot) {
+        const oldRootCount = countSubtreeTopics(sheet, sheet.rootTopicId);
+        if (oldRootCount >= 3) {
+          void get().createSafetySnapshot(
+            'pre-bulk-delete',
+            t('store.topic.preDeleteSubtreeLabel', {
+              title: sheet.topics[sheet.rootTopicId]?.title.slice(0, 18) || t('topic.central'),
+              count: oldRootCount,
+            }),
+            { silent: true, workbookOverride: wb }
+          );
+        }
+      }
 
       let result: { createdIds: string[]; linkPairs: Array<{ topicId: string; url: string }> } = {
         createdIds: [],
         linkPairs: [],
       };
+      let nextSelectedId: string | null = null;
 
       commit((draft) => {
         const draftSheet = getActiveSheet(draft);
-        result = insertParsedForestUnder(draftSheet, parentId, forest, autoFetch);
+        if (shouldReplaceRootWithSingle) {
+          const replaced = replaceRootWithParsedBranch(draftSheet, forest[0], autoFetch);
+          result = { createdIds: replaced.createdIds, linkPairs: replaced.linkPairs };
+          nextSelectedId = replaced.rootId;
+        } else if (!hadRoot) {
+          const rootId = createRootTopic(draftSheet, {
+            title: draftSheet.title || t('topic.central'),
+          });
+          const inserted = insertParsedForestUnder(draftSheet, rootId, forest, autoFetch);
+          result = {
+            createdIds: [rootId, ...inserted.createdIds],
+            linkPairs: inserted.linkPairs,
+          };
+          nextSelectedId = rootId;
+        } else if (explicitTargetId) {
+          result = insertParsedForestUnder(draftSheet, explicitTargetId, forest, autoFetch);
+          nextSelectedId =
+            result.createdIds.length > 0 ? result.createdIds[result.createdIds.length - 1] : null;
+        }
       });
 
-      if (result.createdIds.length > 0) {
-        set({
-          selectedTopicId: result.createdIds[result.createdIds.length - 1],
+      if (result.createdIds.length > 0 && nextSelectedId) {
+        const createdAsRoot = !hadRoot || shouldReplaceRootWithSingle;
+        set((state) => ({
+          selectedTopicId: nextSelectedId,
+          selectedTopicIds: [nextSelectedId!],
           editingTopicId: null,
-        });
-        get().showToast(t('store.clipboard.pastedOutline', { count: result.createdIds.length }));
+          ...(createdAsRoot
+            ? { focusedTopicId: null, measuredSizes: {}, measureEpoch: state.measureEpoch + 1 }
+            : {}),
+        }));
+        get().showToast(
+          !hadRoot
+            ? t('store.clipboard.pastedOutlineAsRoot', { count: result.createdIds.length })
+            : shouldReplaceRootWithSingle
+              ? t('store.clipboard.replacedRootOutline', { count: result.createdIds.length })
+              : t('store.clipboard.pastedOutline', { count: result.createdIds.length })
+        );
         if (autoFetch) {
           for (const pair of result.linkPairs) {
             triggerMetadataFetch(wb.id, sheet.id, pair.topicId, pair.url);
@@ -3768,19 +4039,67 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     },
 
     // Smart Link Paste & Card Controls
-    // Always inserts pasted URL(s) as child node(s) under the selected topic (never overwrites selected node).
+    // Inserts pasted URL(s) as child node(s) under the selected topic (or creates root on an empty canvas).
     pasteUrls: (urls, targetTopicId) => {
       if (urls.length === 0) return;
       const autoFetch = useSettingsStore.getState().settings.autoFetchLinkOnPaste;
       const wb = get().workbook;
       const activeSheet = getActiveSheet(wb);
-      const selectedId = targetTopicId ?? get().selectedTopicId ?? activeSheet.rootTopicId;
+      const selectedId =
+        targetTopicId && activeSheet.topics[targetTopicId]
+          ? targetTopicId
+          : get().selectedTopicId && activeSheet.topics[get().selectedTopicId!]
+            ? get().selectedTopicId!
+            : hasRootTopic(activeSheet)
+              ? activeSheet.rootTopicId
+              : null;
 
       const createdPairs: { topicId: string; url: string }[] = [];
 
       commit((draft) => {
         const sheet = getActiveSheet(draft);
-        const parentId = sheet.topics[selectedId] ? selectedId : sheet.rootTopicId;
+        const parentId =
+          selectedId && sheet.topics[selectedId]
+            ? selectedId
+            : hasRootTopic(sheet)
+              ? sheet.rootTopicId
+              : null;
+
+        if (!parentId) {
+          if (urls.length === 1) {
+            const url = urls[0];
+            const rootId = createRootTopic(sheet, {
+              title: formatUrlFallbackTitle(url),
+              link: {
+                url,
+                mediaType: detectPreliminaryMediaType(url),
+                status: autoFetch ? 'loading' : 'ready',
+                displayModeOverride: 'inherit',
+              },
+            });
+            createdPairs.push({ topicId: rootId, url });
+            return;
+          }
+          const rootId = createRootTopic(sheet, {
+            title: sheet.title || t('topic.central'),
+          });
+          for (const url of urls) {
+            const newId = addChildTopic(sheet, rootId, {
+              title: formatUrlFallbackTitle(url),
+              link: {
+                url,
+                mediaType: detectPreliminaryMediaType(url),
+                status: autoFetch ? 'loading' : 'ready',
+                displayModeOverride: 'inherit',
+              },
+            });
+            if (newId) {
+              createdPairs.push({ topicId: newId, url });
+            }
+          }
+          return;
+        }
+
         for (const url of urls) {
           const newId = addChildTopic(sheet, parentId, {
             title: formatUrlFallbackTitle(url),
@@ -3799,7 +4118,11 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
       if (createdPairs.length > 0) {
         const last = createdPairs[createdPairs.length - 1];
-        set({ selectedTopicId: last.topicId, editingTopicId: null });
+        set({
+          selectedTopicId: last.topicId,
+          selectedTopicIds: [last.topicId],
+          editingTopicId: null,
+        });
         if (autoFetch) {
           get().showToast(
             createdPairs.length === 1
@@ -3817,9 +4140,14 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const wb = get().workbook;
       const activeSheet = getActiveSheet(wb);
       const autoFetch = useSettingsStore.getState().settings.autoFetchLinkOnPaste;
+      let resolvedTopicId = topicId;
       commit((draft) => {
         const sheet = getActiveSheet(draft);
-        const node = sheet.topics[topicId];
+        let node = resolvedTopicId ? sheet.topics[resolvedTopicId] : undefined;
+        if (!node && !hasRootTopic(sheet)) {
+          resolvedTopicId = createRootTopic(sheet, { title: formatUrlFallbackTitle(url) });
+          node = sheet.topics[resolvedTopicId];
+        }
         if (!node) return;
         const isPlaceholder = PLACEHOLDER_TITLES.has(node.title.trim());
         if (isPlaceholder) {
@@ -3833,8 +4161,11 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           displayModeOverride: 'inherit',
         };
       });
-      if (autoFetch) {
-        triggerMetadataFetch(wb.id, activeSheet.id, topicId, url);
+      if (resolvedTopicId && !activeSheet.topics[resolvedTopicId]) {
+        set({ selectedTopicId: resolvedTopicId, selectedTopicIds: [resolvedTopicId] });
+      }
+      if (autoFetch && resolvedTopicId) {
+        triggerMetadataFetch(wb.id, activeSheet.id, resolvedTopicId, url);
       }
     },
 
@@ -4022,14 +4353,25 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
     // History & Layout Measurement
     undo: () => {
-      const { past, workbook, future, measureEpoch, openWorkbooks } = get();
+      const { past, workbook, future, measureEpoch, openWorkbooks, selectedTopicId, focusedTopicId } =
+        get();
       if (past.length === 0) return;
       const previous = past[past.length - 1];
+      const prevSheet = getActiveSheet(previous);
+      const nextSelected =
+        selectedTopicId && prevSheet.topics[selectedTopicId]
+          ? selectedTopicId
+          : hasRootTopic(prevSheet)
+            ? prevSheet.rootTopicId
+            : null;
       set({
         workbook: previous,
         openWorkbooks: { ...openWorkbooks, [previous.id]: previous },
         past: past.slice(0, -1),
         future: [workbook, ...future.slice(0, MAX_HISTORY - 1)],
+        selectedTopicId: nextSelected,
+        selectedTopicIds: nextSelected ? [nextSelected] : [],
+        focusedTopicId: focusedTopicId && prevSheet.topics[focusedTopicId] ? focusedTopicId : null,
         editingTopicId: null,
         measuredSizes: {},
         measureEpoch: measureEpoch + 1,
@@ -4038,14 +4380,25 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     },
 
     redo: () => {
-      const { past, workbook, future, measureEpoch, openWorkbooks } = get();
+      const { past, workbook, future, measureEpoch, openWorkbooks, selectedTopicId, focusedTopicId } =
+        get();
       if (future.length === 0) return;
       const next = future[0];
+      const nextSheet = getActiveSheet(next);
+      const nextSelected =
+        selectedTopicId && nextSheet.topics[selectedTopicId]
+          ? selectedTopicId
+          : hasRootTopic(nextSheet)
+            ? nextSheet.rootTopicId
+            : null;
       set({
         workbook: next,
         openWorkbooks: { ...openWorkbooks, [next.id]: next },
         past: [...past.slice(-(MAX_HISTORY - 1)), workbook],
         future: future.slice(1),
+        selectedTopicId: nextSelected,
+        selectedTopicIds: nextSelected ? [nextSelected] : [],
+        focusedTopicId: focusedTopicId && nextSheet.topics[focusedTopicId] ? focusedTopicId : null,
         editingTopicId: null,
         measuredSizes: {},
         measureEpoch: measureEpoch + 1,

@@ -235,7 +235,11 @@ function buildSnapshotFromWorkbook(
     (options.sheetId ? wb.sheets.find((s) => s.id === options.sheetId) : undefined) ??
     getActiveSheet(wb);
   const resolvedSelected =
-    selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : sheet.rootTopicId;
+    selectedTopicId && sheet.topics[selectedTopicId]
+      ? selectedTopicId
+      : sheet.rootTopicId && sheet.topics[sheet.rootTopicId]
+        ? sheet.rootTopicId
+        : null;
   const floatingSet = new Set((sheet.floatingTopics ?? []).map((f) => f.topicId));
   const includeDetails = options.includeDetails ?? false;
 
@@ -250,7 +254,7 @@ function buildSnapshotFromWorkbook(
     handDrawn: Boolean(sheet.handDrawn),
     linkDisplayMode: wb.linkSettings.displayMode,
     selectedTopicId: resolvedSelected,
-    selectedTopicTitle: sheet.topics[resolvedSelected]?.title ?? null,
+    selectedTopicTitle: resolvedSelected ? sheet.topics[resolvedSelected]?.title ?? null : null,
     markdown: exportSheetToMarkdown(sheet),
     topics: Object.values(sheet.topics).map((t) => ({
       id: t.id,
@@ -568,8 +572,8 @@ export async function listOpenWorkbooksStatus(
         revision: authoritativeWorkbooks.get(wb.id)?.revision ?? wb.revision ?? 1,
         isActive: wb.id === activeId,
         openInWindows: subs,
-        selectedTopicId: sheet.rootTopicId,
-        selectedTopicTitle: sheet.topics[sheet.rootTopicId]?.title ?? null,
+        selectedTopicId: sheet.rootTopicId && sheet.topics[sheet.rootTopicId] ? sheet.rootTopicId : null,
+        selectedTopicTitle: sheet.rootTopicId ? sheet.topics[sheet.rootTopicId]?.title ?? null : null,
         sheetCount: wb.sheets.length,
         inkLayerCount: totalInkLayers,
         labelCount,
@@ -790,7 +794,7 @@ export async function executeAuthoritativeAgentCommand(
                 ? firstBatchTopicId
                 : typeof params.payload.parentTopicId === 'string'
                   ? params.payload.parentTopicId
-                  : fallbackSelected ?? activeSheetForPulse.rootTopicId;
+                  : fallbackSelected ?? (activeSheetForPulse.rootTopicId || null);
         const actionLabelMap: Partial<Record<BridgeCommandType, string>> = {
           add_markdown_branches: 'Writing branches…',
           add_links: 'Adding links…',

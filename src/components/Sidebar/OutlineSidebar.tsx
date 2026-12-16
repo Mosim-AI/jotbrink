@@ -38,6 +38,7 @@ import {
   collectSheetTags,
   collectWorkbookLabelStats,
   getActiveSheet,
+  hasRootTopic,
   searchWorkbookMatches,
   topicMatchesFilter,
 } from '../../core/treeOps';
@@ -236,7 +237,9 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
       });
     };
 
-    walk(sheet.rootTopicId, 0, theme.rootBg, main, true, false);
+    if (hasRootTopic(sheet)) {
+      walk(sheet.rootTopicId, 0, theme.rootBg, main, true, false);
+    }
     (sheet.floatingTopics ?? []).forEach((ft, idx) => {
       walk(
         ft.topicId,
@@ -741,6 +744,12 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
               </div>
             )}
 
+            {!isFiltering && mainRows.length === 0 && floatingRows.length === 0 && (
+              <div className="px-3 py-6 text-center text-xs opacity-65">
+                {t('canvas.empty.title')}
+              </div>
+            )}
+
             {isFiltering && allMatches.length === 0 && (
               <div className="px-3 py-6 text-center text-xs opacity-55">
                 {t('sidebar.outline.noMatches')}
@@ -753,11 +762,18 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({ theme }) => {
             <button
               type="button"
               data-outline-add-child
-              onClick={() => addChild(selectedTopicId ?? sheet.rootTopicId, true)}
+              onClick={() =>
+                addChild(
+                  selectedTopicId ?? (hasRootTopic(sheet) ? sheet.rootTopicId : undefined),
+                  true
+                )
+              }
               className="flex items-center gap-1 rounded-lg px-2 py-1 font-semibold text-indigo-500 transition hover:bg-indigo-500/15"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>{t('sidebar.outline.addChild')}</span>
+              <span>
+                {hasRootTopic(sheet) ? t('sidebar.outline.addChild') : t('canvas.empty.createRootBtn')}
+              </span>
             </button>
             <span className="opacity-50">Ctrl+F · Alt+O</span>
           </div>

@@ -209,8 +209,9 @@ function computeMindMapLayout(
   workbookSettings: WorkbookLinkSettings,
   globalSettings: GlobalSettings
 ): LayoutResult {
-  const root = sheet.topics[sheet.rootTopicId];
-  if (!root) {
+  const root = sheet.rootTopicId ? sheet.topics[sheet.rootTopicId] : undefined;
+  const floatings = sheet.floatingTopics ?? [];
+  if (!root && floatings.length === 0) {
     return { nodes: {}, nodeList: [], edges: [], bounds: computeBounds([]) };
   }
 
@@ -247,38 +248,8 @@ function computeMindMapLayout(
     return total;
   };
 
-  // Measure root and both sides separately
-  const rootSize = getSize(root, 0, measuredSizes, workbookSettings, globalSettings);
-  sizeCache.set(root.id, rootSize);
-
-  const rootX = -rootSize.width / 2;
-  const rootY = -rootSize.height / 2;
-
-  nodes[root.id] = {
-    id: root.id,
-    x: rootX,
-    y: rootY,
-    width: rootSize.width,
-    height: rootSize.height,
-    depth: 0,
-    side: 'center',
-    branchColorIndex: -1,
-    parentId: null,
-  };
-
   const rightMainIds: { id: string; colorIndex: number }[] = [];
   const leftMainIds: { id: string; colorIndex: number }[] = [];
-
-  root.childrenIds.forEach((childId, idx) => {
-    const child = sheet.topics[childId];
-    if (!child) return;
-    measureSubtree(childId, 1);
-    if (child.side === 'left') {
-      leftMainIds.push({ id: childId, colorIndex: idx });
-    } else {
-      rightMainIds.push({ id: childId, colorIndex: idx });
-    }
-  });
 
   const placeSubtree = (
     id: string,
@@ -350,58 +321,89 @@ function computeMindMapLayout(
     }
   };
 
-  const placeSideGroup = (
-    items: { id: string; colorIndex: number }[],
-    side: 'left' | 'right'
-  ) => {
-    if (items.length === 0) return;
-    let totalHeight = 0;
-    for (const item of items) {
-      totalHeight += subtreeHeights.get(item.id) ?? 40;
-    }
-    totalHeight += MIND_MAP_V_GAP_MAIN * (items.length - 1);
+  if (root) {
+    // Measure root and both sides separately
+    const rootSize = getSize(root, 0, measuredSizes, workbookSettings, globalSettings);
+    sizeCache.set(root.id, rootSize);
 
-    let cursorY = -totalHeight / 2;
-    const anchorX =
-      side === 'right'
-        ? rootX + rootSize.width + MIND_MAP_H_GAP_ROOT
-        : rootX - MIND_MAP_H_GAP_ROOT;
+    const rootX = -rootSize.width / 2;
+    const rootY = -rootSize.height / 2;
 
-    for (const item of items) {
-      const blockH = subtreeHeights.get(item.id) ?? 40;
-      const mainTopic = sheet.topics[item.id];
-      const offsetX = mainTopic?.freeOffset?.dx ?? 0;
-      const offsetY = mainTopic?.freeOffset?.dy ?? 0;
-      placeSubtree(item.id, 1, side, item.colorIndex, anchorX + offsetX, cursorY + offsetY);
+    nodes[root.id] = {
+      id: root.id,
+      x: rootX,
+      y: rootY,
+      width: rootSize.width,
+      height: rootSize.height,
+      depth: 0,
+      side: 'center',
+      branchColorIndex: -1,
+      parentId: null,
+    };
 
-      const childLayout = nodes[item.id];
-      if (childLayout) {
-        const fromX = side === 'right' ? rootX + rootSize.width - 6 : rootX + 6;
-        const fromY = rootY + rootSize.height / 2;
-        const toX = side === 'right' ? childLayout.x + 2 : childLayout.x + childLayout.width - 2;
-        const toY = childLayout.y + childLayout.height / 2;
-
-        edges.push({
-          id: `${root.id}->${item.id}`,
-          fromId: root.id,
-          toId: item.id,
-          fromDepth: 0,
-          side,
-          branchColorIndex: item.colorIndex,
-          kind: 'tapered',
-          path: buildTaperedBranchPath(fromX, fromY, toX, toY),
-        });
+    root.childrenIds.forEach((childId, idx) => {
+      const child = sheet.topics[childId];
+      if (!child) return;
+      measureSubtree(childId, 1);
+      if (child.side === 'left') {
+        leftMainIds.push({ id: childId, colorIndex: idx });
+      } else {
+        rightMainIds.push({ id: childId, colorIndex: idx });
       }
+    });
 
-      cursorY += blockH + MIND_MAP_V_GAP_MAIN;
-    }
-  };
+    const placeSideGroup = (
+      items: { id: string; colorIndex: number }[],
+      side: 'left' | 'right'
+    ) => {
+      if (items.length === 0) return;
+      let totalHeight = 0;
+      for (const item of items) {
+        totalHeight += subtreeHeights.get(item.id) ?? 40;
+      }
+      totalHeight += MIND_MAP_V_GAP_MAIN * (items.length - 1);
 
-  placeSideGroup(rightMainIds, 'right');
-  placeSideGroup(leftMainIds, 'left');
+      let cursorY = -totalHeight / 2;
+      const anchorX =
+        side === 'right'
+          ? rootX + rootSize.width + MIND_MAP_H_GAP_ROOT
+          : rootX - MIND_MAP_H_GAP_ROOT;
 
-  // Floating topics & their mini subtrees
-  const floatings = sheet.floatingTopics ?? [];
+      for (const item of items) {
+        const blockH = subtreeHeights.get(item.id) ?? 40;
+        const mainTopic = sheet.topics[item.id];
+        const offsetX = mainTopic?.freeOffset?.dx ?? 0;
+        const offsetY = mainTopic?.freeOffset?.dy ?? 0;
+        placeSubtree(item.id, 1, side, item.colorIndex, anchorX + offsetX, cursorY + offsetY);
+
+        const childLayout = nodes[item.id];
+        if (childLayout) {
+          const fromX = side === 'right' ? rootX + rootSize.width - 6 : rootX + 6;
+          const fromY = rootY + rootSize.height / 2;
+          const toX = side === 'right' ? childLayout.x + 2 : childLayout.x + childLayout.width - 2;
+          const toY = childLayout.y + childLayout.height / 2;
+
+          edges.push({
+            id: `${root.id}->${item.id}`,
+            fromId: root.id,
+            toId: item.id,
+            fromDepth: 0,
+            side,
+            branchColorIndex: item.colorIndex,
+            kind: 'tapered',
+            path: buildTaperedBranchPath(fromX, fromY, toX, toY),
+          });
+        }
+
+        cursorY += blockH + MIND_MAP_V_GAP_MAIN;
+      }
+    };
+
+    placeSideGroup(rightMainIds, 'right');
+    placeSideGroup(leftMainIds, 'left');
+  }
+
+  // Floating topics & their mini subtrees (still rendered even on rootless canvas)
   floatings.forEach((ft, fIdx) => {
     const fTopic = sheet.topics[ft.topicId];
     if (!fTopic) return;
@@ -473,8 +475,9 @@ function computeTreeChartLayout(
   workbookSettings: WorkbookLinkSettings,
   globalSettings: GlobalSettings
 ): LayoutResult {
-  const root = sheet.topics[sheet.rootTopicId];
-  if (!root) {
+  const root = sheet.rootTopicId ? sheet.topics[sheet.rootTopicId] : undefined;
+  const floatings = sheet.floatingTopics ?? [];
+  if (!root && floatings.length === 0) {
     return { nodes: {}, nodeList: [], edges: [], bounds: computeBounds([]) };
   }
 
@@ -542,13 +545,15 @@ function computeTreeChartLayout(
     });
   };
 
-  visit(root.id, 0, -1, 0, false);
+  if (root) {
+    visit(root.id, 0, -1, 0, false);
+  }
 
   // Floating topics & their complete subtrees (preserved across Mind Map <-> Tree Chart!)
-  const floatings = sheet.floatingTopics ?? [];
+  const rootChildCount = root?.childrenIds.length ?? 0;
   floatings.forEach((ft, fIdx) => {
     if (!sheet.topics[ft.topicId] || nodes[ft.topicId]) return;
-    const colorIndex = (root.childrenIds.length + fIdx) % 6;
+    const colorIndex = (rootChildCount + fIdx) % 6;
     cursorY = ft.y;
     visit(ft.topicId, 1, colorIndex, ft.x - TREE_INDENT_STEP, true);
   });
@@ -569,8 +574,9 @@ function computeLogicChartLayout(
   globalSettings: GlobalSettings,
   defaultDirection: 'right' | 'left'
 ): LayoutResult {
-  const root = sheet.topics[sheet.rootTopicId];
-  if (!root) {
+  const root = sheet.rootTopicId ? sheet.topics[sheet.rootTopicId] : undefined;
+  const floatings = sheet.floatingTopics ?? [];
+  if (!root && floatings.length === 0) {
     return { nodes: {}, nodeList: [], edges: [], bounds: computeBounds([]) };
   }
 
@@ -613,39 +619,8 @@ function computeLogicChartLayout(
     return total;
   };
 
-  const rootSize = getSize(root, 0, measuredSizes, workbookSettings, globalSettings);
-  sizeCache.set(root.id, rootSize);
-
-  const rootX = -rootSize.width / 2;
-  const rootY = -rootSize.height / 2;
-
-  nodes[root.id] = {
-    id: root.id,
-    x: rootX,
-    y: rootY,
-    width: rootSize.width,
-    height: rootSize.height,
-    depth: 0,
-    side: 'center',
-    branchColorIndex: -1,
-    parentId: null,
-  };
-
-  // Partition level-1 main branches by per-branch logicSide override (falls back to sheet defaultDirection)
   const rightMainIds: { id: string; colorIndex: number }[] = [];
   const leftMainIds: { id: string; colorIndex: number }[] = [];
-
-  root.childrenIds.forEach((childId, idx) => {
-    const child = sheet.topics[childId];
-    if (!child) return;
-    measureSubtree(childId, 1);
-    const effectiveSide = child.logicSide ?? defaultDirection;
-    if (effectiveSide === 'left') {
-      leftMainIds.push({ id: childId, colorIndex: idx });
-    } else {
-      rightMainIds.push({ id: childId, colorIndex: idx });
-    }
-  });
 
   const buildLogicEdge = (
     fromId: string,
@@ -745,63 +720,95 @@ function computeLogicChartLayout(
     }
   };
 
-  const placeLogicSideGroup = (
-    items: { id: string; colorIndex: number }[],
-    side: 'left' | 'right'
-  ) => {
-    if (items.length === 0) return;
-    const dirSign = side === 'right' ? 1 : -1;
-    let totalHeight = 0;
-    for (const item of items) {
-      totalHeight += subtreeHeights.get(item.id) ?? 40;
-    }
-    totalHeight += vGapMain * (items.length - 1);
+  if (root) {
+    const rootSize = getSize(root, 0, measuredSizes, workbookSettings, globalSettings);
+    sizeCache.set(root.id, rootSize);
 
-    let cursorY = -totalHeight / 2;
-    const anchorX =
-      side === 'right' ? rootX + rootSize.width + hGapRoot : rootX - hGapRoot;
-    const rootFromX = side === 'right' ? rootX + rootSize.width : rootX;
-    const rootFromY = rootY + rootSize.height / 2;
-    const rootSpineX = rootFromX + dirSign * Math.round(hGapRoot * 0.44);
+    const rootX = -rootSize.width / 2;
+    const rootY = -rootSize.height / 2;
 
-    for (const item of items) {
-      const blockH = subtreeHeights.get(item.id) ?? 40;
-      const mainTopic = sheet.topics[item.id];
-      const offsetX = mainTopic?.freeOffset?.dx ?? 0;
-      const offsetY = mainTopic?.freeOffset?.dy ?? 0;
+    nodes[root.id] = {
+      id: root.id,
+      x: rootX,
+      y: rootY,
+      width: rootSize.width,
+      height: rootSize.height,
+      depth: 0,
+      side: 'center',
+      branchColorIndex: -1,
+      parentId: null,
+    };
 
-      placeSubtree(item.id, 1, side, item.colorIndex, anchorX + offsetX, cursorY + offsetY);
-
-      const childLayout = nodes[item.id];
-      if (childLayout) {
-        const toX = side === 'right' ? childLayout.x : childLayout.x + childLayout.width;
-        const toY = childLayout.y + childLayout.height / 2;
-        const localSpineX =
-          offsetX !== 0 ? rootFromX + (toX - rootFromX) * 0.44 : rootSpineX;
-        edges.push(
-          buildLogicEdge(
-            root.id,
-            item.id,
-            0,
-            side,
-            item.colorIndex,
-            rootFromX,
-            rootFromY,
-            toX,
-            toY,
-            localSpineX
-          )
-        );
+    // Partition level-1 main branches by per-branch logicSide override (falls back to sheet defaultDirection)
+    root.childrenIds.forEach((childId, idx) => {
+      const child = sheet.topics[childId];
+      if (!child) return;
+      measureSubtree(childId, 1);
+      const effectiveSide = child.logicSide ?? defaultDirection;
+      if (effectiveSide === 'left') {
+        leftMainIds.push({ id: childId, colorIndex: idx });
+      } else {
+        rightMainIds.push({ id: childId, colorIndex: idx });
       }
-      cursorY += blockH + vGapMain;
-    }
-  };
+    });
 
-  placeLogicSideGroup(rightMainIds, 'right');
-  placeLogicSideGroup(leftMainIds, 'left');
+    const placeLogicSideGroup = (
+      items: { id: string; colorIndex: number }[],
+      side: 'left' | 'right'
+    ) => {
+      if (items.length === 0) return;
+      const dirSign = side === 'right' ? 1 : -1;
+      let totalHeight = 0;
+      for (const item of items) {
+        totalHeight += subtreeHeights.get(item.id) ?? 40;
+      }
+      totalHeight += vGapMain * (items.length - 1);
+
+      let cursorY = -totalHeight / 2;
+      const anchorX =
+        side === 'right' ? rootX + rootSize.width + hGapRoot : rootX - hGapRoot;
+      const rootFromX = side === 'right' ? rootX + rootSize.width : rootX;
+      const rootFromY = rootY + rootSize.height / 2;
+      const rootSpineX = rootFromX + dirSign * Math.round(hGapRoot * 0.44);
+
+      for (const item of items) {
+        const blockH = subtreeHeights.get(item.id) ?? 40;
+        const mainTopic = sheet.topics[item.id];
+        const offsetX = mainTopic?.freeOffset?.dx ?? 0;
+        const offsetY = mainTopic?.freeOffset?.dy ?? 0;
+
+        placeSubtree(item.id, 1, side, item.colorIndex, anchorX + offsetX, cursorY + offsetY);
+
+        const childLayout = nodes[item.id];
+        if (childLayout) {
+          const toX = side === 'right' ? childLayout.x : childLayout.x + childLayout.width;
+          const toY = childLayout.y + childLayout.height / 2;
+          const localSpineX =
+            offsetX !== 0 ? rootFromX + (toX - rootFromX) * 0.44 : rootSpineX;
+          edges.push(
+            buildLogicEdge(
+              root.id,
+              item.id,
+              0,
+              side,
+              item.colorIndex,
+              rootFromX,
+              rootFromY,
+              toX,
+              toY,
+              localSpineX
+            )
+          );
+        }
+        cursorY += blockH + vGapMain;
+      }
+    };
+
+    placeLogicSideGroup(rightMainIds, 'right');
+    placeLogicSideGroup(leftMainIds, 'left');
+  }
 
   // Floating topics & their subtrees support per-floating-root logicSide override too!
-  const floatings = sheet.floatingTopics ?? [];
   const totalMainCount = rightMainIds.length + leftMainIds.length;
   floatings.forEach((ft, fIdx) => {
     const fTopic = sheet.topics[ft.topicId];

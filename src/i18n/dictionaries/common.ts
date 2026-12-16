@@ -602,6 +602,7 @@ export const commonMessages = {
   },
 
   // ── Topics, Sheets, Workbooks, Annotations ──
+  'topic.central': { en: 'Central Topic', 'zh-TW': '中心主題' },
   'topic.main': { en: 'Main Topic', 'zh-TW': '主要主題' },
   'topic.mainNumbered': { en: 'Main Topic {index}', 'zh-TW': '主要主題 {index}' },
   'topic.sub': { en: 'Subtopic', 'zh-TW': '子主題' },

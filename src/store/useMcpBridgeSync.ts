@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getActiveSheet } from '../core/treeOps';
+import { getActiveSheet, hasRootTopic } from '../core/treeOps';
 import { t } from '../i18n/messages';
 import type {
   LinkDisplayMode,
@@ -85,8 +85,9 @@ export function useMcpBridgeSync(): {
       activeSheetTitle: sheet.title,
       structure: sheet.structure,
       linkDisplayMode: wb.linkSettings.displayMode,
-      selectedTopicId: selected?.id ?? sheet.rootTopicId,
-      selectedTopicTitle: selected?.title ?? sheet.topics[sheet.rootTopicId]?.title ?? null,
+      selectedTopicId: selected?.id ?? (hasRootTopic(sheet) ? sheet.rootTopicId : null),
+      selectedTopicTitle:
+        selected?.title ?? (hasRootTopic(sheet) ? sheet.topics[sheet.rootTopicId]?.title ?? null : null),
       markdown: exportSheetToMarkdown(sheet),
       revision: wb.revision ?? 0,
       topics: Object.values(sheet.topics).map((topic) => ({
@@ -231,7 +232,7 @@ export function useMcpBridgeSync(): {
           agentName: data.source || 'MCP Agent',
           workbookId: data.workbookId,
           sheetId: activeSheet.id,
-          topicId: data.targetTopicId ?? activeSheet.rootTopicId,
+          topicId: data.targetTopicId ?? (hasRootTopic(activeSheet) ? activeSheet.rootTopicId : ''),
           actionLabel:
             data.type === 'add_markdown_branches'
               ? t('mcp.activity.writingBranches')
@@ -295,7 +296,7 @@ export function useMcpBridgeSync(): {
             typeof cmd.payload.parentTopicId === 'string' &&
             sheet.topics[cmd.payload.parentTopicId]
               ? cmd.payload.parentTopicId
-              : st.selectedTopicId ?? sheet.rootTopicId;
+              : st.selectedTopicId ?? (hasRootTopic(sheet) ? sheet.rootTopicId : undefined);
           if (md.trim()) {
             st.pasteStructuredText(md, targetId);
             st.showToast(t('mcp.toast.appendedBranches', { source: tag }));
@@ -308,7 +309,7 @@ export function useMcpBridgeSync(): {
             typeof cmd.payload.parentTopicId === 'string' &&
             sheet.topics[cmd.payload.parentTopicId]
               ? cmd.payload.parentTopicId
-              : st.selectedTopicId ?? sheet.rootTopicId;
+              : st.selectedTopicId ?? (hasRootTopic(sheet) ? sheet.rootTopicId : undefined);
           if (rawUrls.length > 0) {
             st.pasteUrls(rawUrls, targetId);
             st.showToast(t('mcp.toast.addedLinks', { source: tag, count: rawUrls.length }));
@@ -317,7 +318,8 @@ export function useMcpBridgeSync(): {
           const targetId =
             typeof cmd.payload.topicId === 'string' && sheet.topics[cmd.payload.topicId]
               ? cmd.payload.topicId
-              : st.selectedTopicId ?? sheet.rootTopicId;
+              : st.selectedTopicId ?? (hasRootTopic(sheet) ? sheet.rootTopicId : null);
+          if (!targetId || !sheet.topics[targetId]) return;
           if (typeof cmd.payload.title === 'string' && cmd.payload.title.trim()) {
             st.updateTopicTitle(targetId, cmd.payload.title.trim(), true);
           }
@@ -380,7 +382,7 @@ export function useMcpBridgeSync(): {
           agentName: sourceName,
           workbookId: data.workbook.id,
           sheetId: activeSheet.id,
-          topicId: data.rootTopicId ?? activeSheet.rootTopicId,
+          topicId: data.rootTopicId ?? (hasRootTopic(activeSheet) ? activeSheet.rootTopicId : ''),
           actionLabel: t('mcp.activity.creatingWorkbook'),
           color: '#8B5CF6',
           timestamp: now,

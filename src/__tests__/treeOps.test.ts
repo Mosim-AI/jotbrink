@@ -28,12 +28,10 @@ describe('core/treeOps', () => {
     expect(root.childrenIds[0]).toBe(sibBefore);
   });
 
-  it('protects root from deletion and recursively removes descendant subtrees', () => {
+  it('allows deleting root to empty canvas and recursively removes descendant subtrees', () => {
     const wb = createBlankWorkbook('測試');
     const sheet = getActiveSheet(wb);
     const rootId = sheet.rootTopicId;
-
-    expect(deleteTopic(sheet, rootId)).toBeNull();
 
     const mainId = sheet.topics[rootId].childrenIds[0];
     const childId = addChildTopic(sheet, mainId, { title: '子層' })!;
@@ -46,6 +44,12 @@ describe('core/treeOps', () => {
     expect(sheet.topics[mainId]).toBeUndefined();
     expect(sheet.topics[childId]).toBeUndefined();
     expect(sheet.topics[grandChildId]).toBeUndefined();
+
+    // B5: Deleting the root topic clears the main tree to a valid 0-node canvas
+    const rootDel = deleteTopic(sheet, rootId);
+    expect(rootDel).toEqual({ nextSelectedId: null });
+    expect(sheet.rootTopicId).toBe('');
+    expect(Object.keys(sheet.topics)).toHaveLength(0);
   });
 
   it('moves topics across parents and prevents cyclic reparenting', () => {

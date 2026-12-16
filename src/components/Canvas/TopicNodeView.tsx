@@ -939,16 +939,14 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
               <Unlink className="h-3.5 w-3.5" />
             </button>
 
-            {!isRoot && (
-              <button
-                type="button"
-                onClick={() => onDeleteTopic(topic.id)}
-                title={t('canvas.node.deleteTopicTitle')}
-                className="rounded p-1 text-rose-500 transition hover:bg-rose-500/15"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => onDeleteTopic(topic.id)}
+              title={t('canvas.node.deleteTopicTitle')}
+              className="rounded p-1 text-rose-500 transition hover:bg-rose-500/15"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
 

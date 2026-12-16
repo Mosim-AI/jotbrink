@@ -11,11 +11,14 @@ import {
   addChildTopic,
   addFloatingTopic,
   createNewSheet,
+  createRootTopic,
   deleteTopic,
   detachTopicToFloating,
   getActiveSheet,
+  hasRootTopic,
   insertParsedForestUnder,
   moveTopic,
+  replaceRootWithParsedBranch,
 } from './treeOps.ts';
 import type {
   BoundaryItem,
@@ -102,13 +105,13 @@ export function applyAtomicOpToWorkbook(
       getActiveSheet(draft);
 
     const resolveTargetId = (explicitId: unknown): string => {
-      if (typeof explicitId === 'string' && sheet.topics[explicitId]) {
+      if (typeof explicitId === 'string' && explicitId && sheet.topics[explicitId]) {
         return explicitId;
       }
       if (fallbackSelectedTopicId && sheet.topics[fallbackSelectedTopicId]) {
         return fallbackSelectedTopicId;
       }
-      return sheet.rootTopicId;
+      return hasRootTopic(sheet) ? sheet.rootTopicId : '';
     };
 
     if (op.type === 'add_markdown_branches') {
@@ -116,8 +119,28 @@ export function applyAtomicOpToWorkbook(
       if (!md.trim()) return;
       const forest = parseMarkdownToForest(md);
       if (forest.length === 0) return;
-      const targetId = resolveTargetId(op.payload.parentTopicId);
-      const { createdIds, linkPairs } = insertParsedForestUnder(sheet, targetId, forest, true);
+      let targetId = resolveTargetId(op.payload.parentTopicId);
+      let createdIds: string[] = [];
+      let linkPairs: Array<{ topicId: string; url: string }> = [];
+
+      if (!targetId || !sheet.topics[targetId]) {
+        if (forest.length === 1) {
+          const replaced = replaceRootWithParsedBranch(sheet, forest[0], true);
+          targetId = replaced.rootId;
+          createdIds = replaced.createdIds;
+          linkPairs = replaced.linkPairs;
+        } else {
+          targetId = createRootTopic(sheet, { title: sheet.title || t('topic.central') });
+          const inserted = insertParsedForestUnder(sheet, targetId, forest, true);
+          createdIds = [targetId, ...inserted.createdIds];
+          linkPairs = inserted.linkPairs;
+        }
+      } else {
+        const inserted = insertParsedForestUnder(sheet, targetId, forest, true);
+        createdIds = inserted.createdIds;
+        linkPairs = inserted.linkPairs;
+      }
+
       for (const lp of linkPairs) {
         addedLinks.push({ sheetId: sheet.id, topicId: lp.topicId, url: lp.url });
       }
@@ -137,22 +160,58 @@ export function applyAtomicOpToWorkbook(
         ? op.payload.urls.map(String).filter((u) => /^https?:\/\//i.test(u))
         : [];
       if (rawUrls.length === 0) return;
-      const targetId = resolveTargetId(op.payload.parentTopicId);
+      let targetId = resolveTargetId(op.payload.parentTopicId);
       const createdIds: string[] = [];
 
-      for (const url of rawUrls) {
-        const newId = addChildTopic(sheet, targetId, {
-          title: formatUrlFallbackTitle(url),
-        });
-        if (newId && sheet.topics[newId]) {
-          sheet.topics[newId].link = {
-            url,
-            mediaType: detectPreliminaryMediaType(url),
-            status: 'loading',
-            displayModeOverride: 'inherit',
-          };
-          createdIds.push(newId);
-          addedLinks.push({ sheetId: sheet.id, topicId: newId, url });
+      if (!targetId || !sheet.topics[targetId]) {
+        if (rawUrls.length === 1) {
+          const url = rawUrls[0];
+          const rootId = createRootTopic(sheet, {
+            title: formatUrlFallbackTitle(url),
+            link: {
+              url,
+              mediaType: detectPreliminaryMediaType(url),
+              status: 'loading',
+              displayModeOverride: 'inherit',
+            },
+          });
+          targetId = rootId;
+          createdIds.push(rootId);
+          addedLinks.push({ sheetId: sheet.id, topicId: rootId, url });
+        } else {
+          targetId = createRootTopic(sheet, { title: sheet.title || t('topic.central') });
+          createdIds.push(targetId);
+          for (const url of rawUrls) {
+            const newId = addChildTopic(sheet, targetId, {
+              title: formatUrlFallbackTitle(url),
+            });
+            if (newId && sheet.topics[newId]) {
+              sheet.topics[newId].link = {
+                url,
+                mediaType: detectPreliminaryMediaType(url),
+                status: 'loading',
+                displayModeOverride: 'inherit',
+              };
+              createdIds.push(newId);
+              addedLinks.push({ sheetId: sheet.id, topicId: newId, url });
+            }
+          }
+        }
+      } else {
+        for (const url of rawUrls) {
+          const newId = addChildTopic(sheet, targetId, {
+            title: formatUrlFallbackTitle(url),
+          });
+          if (newId && sheet.topics[newId]) {
+            sheet.topics[newId].link = {
+              url,
+              mediaType: detectPreliminaryMediaType(url),
+              status: 'loading',
+              displayModeOverride: 'inherit',
+            };
+            createdIds.push(newId);
+            addedLinks.push({ sheetId: sheet.id, topicId: newId, url });
+          }
         }
       }
       if (addedLinks.length > 0) {
@@ -1022,12 +1081,18 @@ function mergeSheetThreeWay(
     }
   }
 
-  // Always preserve root topic
-  const rootId = remoteTopics[remoteSheet.rootTopicId]
-    ? remoteSheet.rootTopicId
-    : localSheet.rootTopicId;
-  if (!mergedTopics[rootId]) {
-    mergedTopics[rootId] = structuredClone(remoteTopics[rootId] ?? localTopics[rootId]);
+  // Resolve root topic safely (supports 0-node empty sheets where rootTopicId is '')
+  let rootId = '';
+  if (remoteSheet.rootTopicId && mergedTopics[remoteSheet.rootTopicId]) {
+    rootId = remoteSheet.rootTopicId;
+  } else if (localSheet.rootTopicId && mergedTopics[localSheet.rootTopicId]) {
+    rootId = localSheet.rootTopicId;
+  } else if (remoteSheet.rootTopicId && remoteTopics[remoteSheet.rootTopicId] && localSheet.rootTopicId) {
+    rootId = remoteSheet.rootTopicId;
+    mergedTopics[rootId] = structuredClone(remoteTopics[rootId]);
+  } else if (localSheet.rootTopicId && localTopics[localSheet.rootTopicId] && remoteSheet.rootTopicId) {
+    rootId = localSheet.rootTopicId;
+    mergedTopics[rootId] = structuredClone(localTopics[rootId]);
   }
 
   // Pass 2: 3-way merge childrenIds for every surviving topic & ensure no orphan newly-added nodes
