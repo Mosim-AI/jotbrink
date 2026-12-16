@@ -178,6 +178,7 @@ export const inspectorMessages = {
   'inspector.link.tweetWidth.md': { en: 'Standard', 'zh-TW': '標準' },
   'inspector.link.tweetWidth.lg': { en: 'Wide', 'zh-TW': '寬版' },
   'inspector.link.refresh': { en: 'Refetch', 'zh-TW': '重新抓取' },
+  'inspector.link.refreshBatch': { en: 'Refetch Selected ({count})', 'zh-TW': '批次重新抓取（{count} 個）' },
   'inspector.link.replaceThumb': { en: 'Replace Thumb', 'zh-TW': '替換縮圖' },
   'inspector.link.detach': { en: 'Detach Link (Keep Text)', 'zh-TW': '解除連結（保留文字）' },
 

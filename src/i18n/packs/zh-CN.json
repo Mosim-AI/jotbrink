@@ -770,6 +770,7 @@
     "inspector.link.mixed": "多值混合 — 选择后批量应用",
     "inspector.link.nodeOnly": "仅此节点：{mode}",
     "inspector.link.refresh": "重新获取",
+    "inspector.link.refreshBatch": "批量重新获取（{count} 个）",
     "inspector.link.replaceThumb": "替换缩略图",
     "inspector.link.title": "此节点链接覆写",
     "inspector.link.titleBatch": "批量链接覆写（{count} 个）",

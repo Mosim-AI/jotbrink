@@ -59,5 +59,14 @@ describe('B4: Batch Link Display Mode & Tweet Card Width', () => {
     expect(nextSheet.topics[tweetA.id].link?.tweetWidth).toBe('lg');
     expect(nextSheet.topics[tweetB.id].link?.tweetWidth).toBe('lg');
     expect(useWorkbookStore.getState().measureEpoch).toBe(3);
+
+    // Batch refetch marks selected link nodes as loading while keeping plain nodes untouched
+    tweetA.link.errorMessage = 'temporary failure';
+    store.batchRefreshTopicLinks([tweetA.id, tweetB.id, plainNode.id]);
+    nextSheet = getActiveSheet(useWorkbookStore.getState().workbook);
+    expect(nextSheet.topics[tweetA.id].link?.status).toBe('loading');
+    expect(nextSheet.topics[tweetA.id].link?.errorMessage).toBeUndefined();
+    expect(nextSheet.topics[tweetB.id].link?.status).toBe('loading');
+    expect(nextSheet.topics[plainNode.id].link).toBeUndefined();
   });
 });

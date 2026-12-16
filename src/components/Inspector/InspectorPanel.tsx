@@ -194,6 +194,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
   const setTopicTweetWidth = useWorkbookStore((s) => s.setTopicTweetWidth);
   const batchSetTopicTweetWidth = useWorkbookStore((s) => s.batchSetTopicTweetWidth);
   const refreshTopicLink = useWorkbookStore((s) => s.refreshTopicLink);
+  const batchRefreshTopicLinks = useWorkbookStore((s) => s.batchRefreshTopicLinks);
   const setTopicLinkCustomThumbnail = useWorkbookStore((s) => s.setTopicLinkCustomThumbnail);
   const detachTopicLink = useWorkbookStore((s) => s.detachTopicLink);
   const setStructure = useWorkbookStore((s) => s.setStructure);
@@ -477,6 +478,155 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   </button>
                 </div>
               </div>
+            )}
+
+            {/* Link Card Controls — promoted to top whenever link node(s) are selected */}
+            {selectedLinkIds.length > 0 && (
+              <InspectorAccordion
+                id="link"
+                open={Boolean(openSections.link)}
+                onToggle={toggleSection}
+                sectionCls={sectionCls}
+                headerLeft={
+                  <>
+                    <Link2 className="h-3.5 w-3.5 text-indigo-500" />
+                    <span>
+                      {isMulti
+                        ? t('inspector.link.titleBatch', { count: selectedLinkIds.length })
+                        : t('inspector.link.title')}
+                    </span>
+                  </>
+                }
+              >
+                {!isMulti && topic.link && (
+                  <div className="mb-2 truncate font-mono text-[10px] opacity-65">
+                    {topic.link.url}
+                  </div>
+                )}
+                <select
+                  data-link-display-mode-select
+                  value={isMulti ? sharedLinkDisplayOverride : (topic.link?.displayModeOverride ?? 'inherit')}
+                  onChange={(e) => {
+                    const nextMode = e.target.value as 'inherit' | LinkDisplayMode;
+                    if (isMulti) batchSetTopicLinkDisplayOverride(selectedLinkIds, nextMode);
+                    else setTopicLinkDisplayOverride(topic.id, nextMode);
+                  }}
+                  className={`mb-2 w-full rounded-lg border px-2 py-1.5 text-xs outline-none ${
+                    isDark
+                      ? 'border-slate-700 bg-slate-900 text-slate-100'
+                      : 'border-slate-200 bg-white text-slate-800'
+                  }`}
+                >
+                  {isMulti && sharedLinkDisplayOverride === '__mixed__' && (
+                    <option value="__mixed__" disabled>
+                      {t('inspector.link.mixed')}
+                    </option>
+                  )}
+                  <option value="inherit">{t('inspector.link.inherit')}</option>
+                  {(['both', 'title-only', 'thumbnail-only', 'url-raw'] as LinkDisplayMode[]).map(
+                    (m) => (
+                      <option key={m} value={m}>
+                        {isMulti
+                          ? t('inspector.link.batchAll', {
+                              mode: getLinkDisplayModeMeta(m, locale).label,
+                            })
+                          : t('inspector.link.nodeOnly', {
+                              mode: getLinkDisplayModeMeta(m, locale).label,
+                            })}
+                      </option>
+                    )
+                  )}
+                </select>
+                {selectedTweetIds.length > 0 && (
+                  <div className="mb-2">
+                    <div className="mb-1 text-[10.5px] font-semibold opacity-70">
+                      {isMulti
+                        ? t('inspector.link.tweetWidthBatch', { count: selectedTweetIds.length })
+                        : t('inspector.link.tweetWidth')}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'sm', label: t('inspector.link.tweetWidth.sm') },
+                          { id: 'md', label: t('inspector.link.tweetWidth.md') },
+                          { id: 'lg', label: t('inspector.link.tweetWidth.lg') },
+                        ] as Array<{ id: TweetCardWidth; label: string }>
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-tweet-width-btn={opt.id}
+                          onClick={() => {
+                            if (isMulti) batchSetTopicTweetWidth(selectedTweetIds, opt.id);
+                            else setTopicTweetWidth(topic.id, opt.id);
+                          }}
+                          className={`rounded-md border py-1 text-[11px] font-semibold transition ${
+                            sharedTweetWidth === opt.id
+                              ? 'border-indigo-500 bg-indigo-600 text-white'
+                              : isDark
+                                ? 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {isMulti && (
+                  <button
+                    type="button"
+                    data-batch-refresh-links
+                    onClick={() => batchRefreshTopicLinks(selectedLinkIds)}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 py-1.5 font-semibold text-indigo-500 transition hover:bg-indigo-500/10"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>{t('inspector.link.refreshBatch', { count: selectedLinkIds.length })}</span>
+                  </button>
+                )}
+                {!isMulti && topic.link && (
+                  <>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => refreshTopicLink(topic.id)}
+                        className="flex items-center justify-center gap-1 rounded-lg border border-indigo-500/40 py-1.5 font-semibold text-indigo-500 hover:bg-indigo-500/10"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        <span>{t('inspector.link.refresh')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-replace-link-thumb
+                        onClick={() => linkThumbInputRef.current?.click()}
+                        className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 font-semibold transition ${
+                          isDark
+                            ? 'border-slate-700 text-slate-200 hover:bg-slate-800'
+                            : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <ImagePlus className="h-3 w-3" />
+                        <span>{t('inspector.link.replaceThumb')}</span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => detachTopicLink(topic.id)}
+                      className="mt-1.5 w-full rounded-lg border border-rose-500/40 py-1.5 font-semibold text-rose-500 hover:bg-rose-500/10"
+                    >
+                      {t('inspector.link.detach')}
+                    </button>
+                    <input
+                      ref={linkThumbInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => void handleUploadCustomLinkThumb(e)}
+                      className="hidden"
+                    />
+                  </>
+                )}
+              </InspectorAccordion>
             )}
 
             {/* Phase 3: Visual Elements & Focus */}
@@ -1250,144 +1400,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                 className="hidden"
               />
             </InspectorAccordion>
-
-            {/* 7. Link Card Controls (supports single + multi-select batch override & tweet width!) */}
-            {selectedLinkIds.length > 0 && (
-              <InspectorAccordion
-                id="link"
-                open={Boolean(openSections.link)}
-                onToggle={toggleSection}
-                sectionCls={sectionCls}
-                headerLeft={
-                  <>
-                    <Link2 className="h-3.5 w-3.5 text-indigo-500" />
-                    <span>
-                      {isMulti
-                        ? t('inspector.link.titleBatch', { count: selectedLinkIds.length })
-                        : t('inspector.link.title')}
-                    </span>
-                  </>
-                }
-              >
-                {!isMulti && topic.link && (
-                  <div className="mb-2 truncate font-mono text-[10px] opacity-65">
-                    {topic.link.url}
-                  </div>
-                )}
-                <select
-                  data-link-display-mode-select
-                  value={isMulti ? sharedLinkDisplayOverride : (topic.link?.displayModeOverride ?? 'inherit')}
-                  onChange={(e) => {
-                    const nextMode = e.target.value as 'inherit' | LinkDisplayMode;
-                    if (isMulti) batchSetTopicLinkDisplayOverride(selectedLinkIds, nextMode);
-                    else setTopicLinkDisplayOverride(topic.id, nextMode);
-                  }}
-                  className={`mb-2 w-full rounded-lg border px-2 py-1.5 text-xs outline-none ${
-                    isDark
-                      ? 'border-slate-700 bg-slate-900 text-slate-100'
-                      : 'border-slate-200 bg-white text-slate-800'
-                  }`}
-                >
-                  {isMulti && sharedLinkDisplayOverride === '__mixed__' && (
-                    <option value="__mixed__" disabled>
-                      {t('inspector.link.mixed')}
-                    </option>
-                  )}
-                  <option value="inherit">{t('inspector.link.inherit')}</option>
-                  {(['both', 'title-only', 'thumbnail-only', 'url-raw'] as LinkDisplayMode[]).map(
-                    (m) => (
-                      <option key={m} value={m}>
-                        {isMulti
-                          ? t('inspector.link.batchAll', {
-                              mode: getLinkDisplayModeMeta(m, locale).label,
-                            })
-                          : t('inspector.link.nodeOnly', {
-                              mode: getLinkDisplayModeMeta(m, locale).label,
-                            })}
-                      </option>
-                    )
-                  )}
-                </select>
-                {selectedTweetIds.length > 0 && (
-                  <div className="mb-2">
-                    <div className="mb-1 text-[10.5px] font-semibold opacity-70">
-                      {isMulti
-                        ? t('inspector.link.tweetWidthBatch', { count: selectedTweetIds.length })
-                        : t('inspector.link.tweetWidth')}
-                    </div>
-                    <div className="grid grid-cols-3 gap-1">
-                      {(
-                        [
-                          { id: 'sm', label: t('inspector.link.tweetWidth.sm') },
-                          { id: 'md', label: t('inspector.link.tweetWidth.md') },
-                          { id: 'lg', label: t('inspector.link.tweetWidth.lg') },
-                        ] as Array<{ id: TweetCardWidth; label: string }>
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          data-tweet-width-btn={opt.id}
-                          onClick={() => {
-                            if (isMulti) batchSetTopicTweetWidth(selectedTweetIds, opt.id);
-                            else setTopicTweetWidth(topic.id, opt.id);
-                          }}
-                          className={`rounded-md border py-1 text-[11px] font-semibold transition ${
-                            sharedTweetWidth === opt.id
-                              ? 'border-indigo-500 bg-indigo-600 text-white'
-                              : isDark
-                                ? 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {!isMulti && topic.link && (
-                  <>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => refreshTopicLink(topic.id)}
-                        className="flex items-center justify-center gap-1 rounded-lg border border-indigo-500/40 py-1.5 font-semibold text-indigo-500 hover:bg-indigo-500/10"
-                      >
-                        <RefreshCw className="h-3 w-3" />
-                        <span>{t('inspector.link.refresh')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        data-replace-link-thumb
-                        onClick={() => linkThumbInputRef.current?.click()}
-                        className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 font-semibold transition ${
-                          isDark
-                            ? 'border-slate-700 text-slate-200 hover:bg-slate-800'
-                            : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <ImagePlus className="h-3 w-3" />
-                        <span>{t('inspector.link.replaceThumb')}</span>
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => detachTopicLink(topic.id)}
-                      className="mt-1.5 w-full rounded-lg border border-rose-500/40 py-1.5 font-semibold text-rose-500 hover:bg-rose-500/10"
-                    >
-                      {t('inspector.link.detach')}
-                    </button>
-                    <input
-                      ref={linkThumbInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => void handleUploadCustomLinkThumb(e)}
-                      className="hidden"
-                    />
-                  </>
-                )}
-              </InspectorAccordion>
-            )}
 
             {inspectorSectionExtensions.length > 0 &&
               (() => {

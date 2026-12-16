@@ -494,6 +494,7 @@ interface WorkbookState {
   setTopicTweetWidth: (topicId: string, width: TweetCardWidth) => void;
   batchSetTopicTweetWidth: (ids: string[], width: TweetCardWidth) => void;
   refreshTopicLink: (topicId: string) => void;
+  batchRefreshTopicLinks: (ids: string[]) => void;
   refreshAllLinksInSheet: () => void;
   setTopicLinkCustomThumbnail: (topicId: string, thumbnailDataUrl: string) => void;
   detachTopicLink: (topicId: string) => void;
@@ -3889,6 +3890,39 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         { recordHistory: false }
       );
       triggerMetadataFetch(wb.id, sheet.id, topicId, url, true);
+    },
+
+    batchRefreshTopicLinks: (ids) => {
+      const uniqueIds = Array.from(new Set(ids));
+      if (uniqueIds.length === 0) return;
+      const wb = get().workbook;
+      const sheet = getActiveSheet(wb);
+      const linkTargets: Array<{ id: string; url: string }> = [];
+      for (const id of uniqueIds) {
+        const url = sheet.topics[id]?.link?.url;
+        if (url) linkTargets.push({ id, url });
+      }
+      if (linkTargets.length === 0) {
+        get().showToast(t('store.link.noneToRefresh'));
+        return;
+      }
+      commit(
+        (draft) => {
+          const draftSheet = getActiveSheet(draft);
+          for (const target of linkTargets) {
+            const dn = draftSheet.topics[target.id];
+            if (dn?.link) {
+              dn.link.status = 'loading';
+              dn.link.errorMessage = undefined;
+            }
+          }
+        },
+        { recordHistory: false }
+      );
+      for (const target of linkTargets) {
+        triggerMetadataFetch(wb.id, sheet.id, target.id, target.url, true);
+      }
+      get().showToast(t('store.link.refreshingBatch', { count: linkTargets.length }));
     },
 
     refreshAllLinksInSheet: () => {
