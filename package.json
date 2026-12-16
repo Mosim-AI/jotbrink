@@ -27,7 +27,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/build-mcp-server.mjs",
+    "build:mcp": "node scripts/build-mcp-server.mjs",
     "preview": "vite preview",
     "start": "tsx server/serve.ts",
     "icon:generate": "tsx scripts/generate-ico.ts",

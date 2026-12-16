@@ -267,6 +267,10 @@ export function createJotbrinkServer(options: JotbrinkServerOptions = {}): Jotbr
     }
   });
 
+  // Disable Node's default 5-minute requestTimeout so long-lived SSE (/api/bridge/events) stays alive indefinitely
+  server.requestTimeout = 0;
+  server.keepAliveTimeout = 65_000;
+
   attachRealtimeCollabServer(server);
   attachServerPlugins(server, plugins, pluginCtx);
 

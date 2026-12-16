@@ -875,6 +875,8 @@
     "marker.sym-star": "星标重点",
     "marker.sym-warn": "风险提示",
     "mcp.activity.addingLinks": "正在添加链接…",
+    "mcp.activity.creatingSheet": "正在创建画布…",
+    "mcp.activity.creatingWorkbook": "正在创建新文件…",
     "mcp.activity.writing": "正在写入…",
     "mcp.activity.writingBranches": "正在写入分支…",
     "mcp.preWriteSnapshot": "MCP“{source}”写入前自动备份",

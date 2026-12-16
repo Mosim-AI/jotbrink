@@ -281,6 +281,8 @@ export const storeMessages = {
   // ── MCP Bridge Sync ──
   'mcp.activity.writingBranches': { en: 'Writing branches…', 'zh-TW': '寫入分支中…' },
   'mcp.activity.addingLinks': { en: 'Adding links…', 'zh-TW': '新增連結中…' },
+  'mcp.activity.creatingSheet': { en: 'Creating sheet…', 'zh-TW': '建立畫布中…' },
+  'mcp.activity.creatingWorkbook': { en: 'Creating workbook…', 'zh-TW': '建立新檔中…' },
   'mcp.activity.writing': { en: 'Writing…', 'zh-TW': '寫入中…' },
   'mcp.source.otherWindow': { en: 'Other Window', 'zh-TW': '其他視窗' },
   'mcp.source.sameDeviceTab': { en: 'Local Tab', 'zh-TW': '同機分頁' },

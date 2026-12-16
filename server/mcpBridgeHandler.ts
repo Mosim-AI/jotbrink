@@ -1,3 +1,4 @@
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -131,12 +132,34 @@ export interface BridgeOpLogEntry {
 
 export interface BridgeClientSession {
   clientId: string;
+  sessionId: string;
   write: (chunk: string) => void;
+  close?: () => void;
   activeWorkbookId: string | null;
   openWorkbookIds: Set<string>;
   selectedTopicByWorkbook: Record<string, string | null>;
   lastFocusAt: number;
+  lastSeenAt: number;
   connectedAt: number;
+}
+
+export interface BridgeHealthClientInfo {
+  clientId: string;
+  sessionId: string;
+  activeWorkbookId: string | null;
+  openWorkbookIds: string[];
+  connectedAt: number;
+  lastSeenAt: number;
+  lastFocusAt: number;
+}
+
+export interface BridgeHealthStatus {
+  ok: true;
+  status: 'healthy';
+  uptimeMs: number;
+  connectedClients: number;
+  activeWorkbookId: string | null;
+  clients: BridgeHealthClientInfo[];
 }
 
 export interface OpenWorkbookPresence {
@@ -167,6 +190,13 @@ let latestFocusedWorkbookId: string | null = null;
 const __bridgeDir = path.dirname(fileURLToPath(import.meta.url));
 export const RESOLVED_MCP_SERVER_PATH = path.resolve(__bridgeDir, 'mcpServer.ts');
 export const RESOLVED_PROJECT_ROOT = path.resolve(__bridgeDir, '..');
+export const RESOLVED_BUNDLED_MCP_SERVER_PATH = path.resolve(
+  RESOLVED_PROJECT_ROOT,
+  'dist',
+  'mcp',
+  'server.mjs'
+);
+const bridgeStartedAt = Date.now();
 
 export function getDefaultExportsDir(): string {
   return path.join(resolveDataBaseDir(), 'exports');
@@ -311,9 +341,17 @@ function getMostRecentlyFocusedClient(): BridgeClientSession | null {
 function sendSseEventToSession(session: BridgeClientSession, eventName: string, data: unknown): boolean {
   try {
     session.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+    session.lastSeenAt = Date.now();
     return true;
   } catch {
-    clients.delete(session.clientId);
+    if (clients.get(session.clientId) === session) {
+      clients.delete(session.clientId);
+    }
+    try {
+      session.close?.();
+    } catch {
+      // ignore close errors
+    }
     return false;
   }
 }
@@ -340,9 +378,11 @@ export function broadcastPresenceToAllClients(): void {
 export function registerClientSession(params: {
   clientId: string;
   write: (chunk: string) => void;
+  close?: () => void;
   activeWorkbookId?: string | null;
   openWorkbookIds?: string[];
 }): BridgeClientSession {
+  const existing = clients.get(params.clientId);
   const openSet = new Set(
     (params.openWorkbookIds ?? []).map((id) => id.trim()).filter(Boolean)
   );
@@ -353,22 +393,60 @@ export function registerClientSession(params: {
   const now = Date.now();
   const session: BridgeClientSession = {
     clientId: params.clientId,
+    sessionId: `sess_${nanoid(8)}`,
     write: params.write,
+    close: params.close,
     activeWorkbookId: params.activeWorkbookId ?? null,
     openWorkbookIds: openSet,
-    selectedTopicByWorkbook: {},
+    selectedTopicByWorkbook: existing ? { ...existing.selectedTopicByWorkbook } : {},
     lastFocusAt: now,
+    lastSeenAt: now,
     connectedAt: now,
   };
   clients.set(params.clientId, session);
+  if (existing && existing !== session) {
+    try {
+      existing.close?.();
+    } catch {
+      // ignore cleanup error on replaced session
+    }
+  }
   broadcastPresenceToAllClients();
   return session;
 }
 
-export function removeClientSession(clientId: string): void {
+export function removeClientSession(
+  clientId: string,
+  expectedSession?: BridgeClientSession
+): void {
+  const current = clients.get(clientId);
+  if (!current) return;
+  if (expectedSession && current !== expectedSession) {
+    // Stale close event from an older replaced SSE socket — do NOT remove the newer active session!
+    return;
+  }
   if (clients.delete(clientId)) {
     broadcastPresenceToAllClients();
   }
+}
+
+export function getBridgeHealthStatus(): BridgeHealthStatus {
+  return {
+    ok: true,
+    status: 'healthy',
+    uptimeMs: Math.max(0, Date.now() - bridgeStartedAt),
+    connectedClients: clients.size,
+    activeWorkbookId: resolveTargetWorkbookId(),
+    clients: Array.from(clients.values()).map((s) => ({
+      clientId: s.clientId,
+      sessionId: s.sessionId,
+      activeWorkbookId: s.activeWorkbookId,
+      openWorkbookIds: Array.from(s.openWorkbookIds),
+      connectedAt: s.connectedAt,
+      lastSeenAt: s.lastSeenAt,
+      lastFocusAt: s.lastFocusAt,
+    })),
+  };
 }
 
 export function updateClientPresence(params: {
@@ -396,6 +474,8 @@ export function updateClientPresence(params: {
 
   if (params.clientId && clients.has(params.clientId)) {
     const session = clients.get(params.clientId)!;
+    const now = Date.now();
+    session.lastSeenAt = now;
     if (activeWbId) session.activeWorkbookId = activeWbId;
     if (Array.isArray(params.openWorkbookIds)) {
       session.openWorkbookIds = new Set(params.openWorkbookIds.filter(Boolean));
@@ -407,7 +487,7 @@ export function updateClientPresence(params: {
       session.selectedTopicByWorkbook[snap.workbookId] = snap.selectedTopicId;
     }
     if (params.focused !== false) {
-      session.lastFocusAt = Date.now();
+      session.lastFocusAt = now;
     }
     broadcastPresenceToAllClients();
   }
@@ -616,6 +696,7 @@ export async function executeAuthoritativeAgentCommand(
   appliedOnServer: boolean;
   summary: string;
   queued: boolean;
+  warning?: string;
   meta?: Record<string, unknown>;
 }> {
   const workbooksDir = options.workbooksDir ?? getDefaultWorkbooksDir();
@@ -695,24 +776,40 @@ export async function executeAuthoritativeAgentCommand(
         });
 
         // Broadcast live AI Agent presence pulse (e.g. "DSH writing...") to all realtime peers on this workbook
-        const targetTopicIdForPulse =
-          typeof params.payload.topicId === 'string'
-            ? params.payload.topicId
-            : typeof params.payload.parentTopicId === 'string'
-              ? params.payload.parentTopicId
-              : fallbackSelected;
         const activeSheetForPulse = getActiveSheet(applied.workbook);
+        const firstBatchTopicId =
+          Array.isArray(params.payload.topicIds) && typeof params.payload.topicIds[0] === 'string'
+            ? params.payload.topicIds[0]
+            : null;
+        const targetTopicIdForPulse =
+          params.type === 'create_sheet' && typeof applied.meta?.rootTopicId === 'string'
+            ? applied.meta.rootTopicId
+            : typeof params.payload.topicId === 'string'
+              ? params.payload.topicId
+              : firstBatchTopicId
+                ? firstBatchTopicId
+                : typeof params.payload.parentTopicId === 'string'
+                  ? params.payload.parentTopicId
+                  : fallbackSelected ?? activeSheetForPulse.rootTopicId;
+        const actionLabelMap: Partial<Record<BridgeCommandType, string>> = {
+          add_markdown_branches: 'Writing branches…',
+          add_links: 'Adding links…',
+          create_sheet: 'Creating sheet…',
+          organize_topics: 'Organizing topics…',
+          manage_labels: 'Updating labels…',
+          manage_annotations: 'Updating annotations…',
+          manage_ink_layers: 'Drawing annotations…',
+          switch_view: 'Switching view…',
+        };
         broadcastAgentActivityPulse({
           agentName: source,
           workbookId: targetWorkbookId,
-          sheetId: activeSheetForPulse.id,
+          sheetId:
+            typeof applied.meta?.sheetId === 'string'
+              ? applied.meta.sheetId
+              : activeSheetForPulse.id,
           topicId: targetTopicIdForPulse,
-          actionLabel:
-            params.type === 'add_markdown_branches'
-              ? 'Writing branches…'
-              : params.type === 'add_links'
-                ? 'Adding links…'
-                : 'Editing topics…',
+          actionLabel: actionLabelMap[params.type] ?? 'Editing topics…',
         });
 
         // Targeted SSE delivery ONLY to windows that have targetWorkbookId open!
@@ -746,6 +843,12 @@ export async function executeAuthoritativeAgentCommand(
           appliedOnServer: true,
           summary: applied.summary,
           queued: false,
+          ...(delivered === 0
+            ? {
+                warning:
+                  'Changes were persisted on disk (appliedOnServer=true), but no live Jotbrink browser tab was attached to this workbook; changes will appear on next open or reload.',
+              }
+            : {}),
           meta: applied.meta,
         };
       }
@@ -831,6 +934,8 @@ export async function createWorkbookOnServer(
   rootTopicId: string;
   topicCount: number;
   deliveredClients: number;
+  appliedOnServer: boolean;
+  warning?: string;
   workbook: Workbook;
 }> {
   const workbooksDir = options.workbooksDir ?? getDefaultWorkbooksDir();
@@ -881,12 +986,22 @@ export async function createWorkbookOnServer(
   await writeWorkbookToDisk(wb, workbooksDir);
   snapshotsByWorkbook.set(wb.id, buildSnapshotFromWorkbook(wb, sheet.rootTopicId));
 
+  const agentSource = params.source?.trim() || 'MCP Agent';
+  broadcastAgentActivityPulse({
+    agentName: agentSource,
+    workbookId: wb.id,
+    sheetId: sheet.id,
+    topicId: sheet.rootTopicId,
+    actionLabel: 'Creating workbook…',
+  });
+
   let delivered = 0;
   for (const session of Array.from(clients.values())) {
     if (
       sendSseEventToSession(session, 'workbook_created', {
-        source: params.source?.trim() || 'MCP Agent',
+        source: agentSource,
         openInUi: params.openInUi !== false,
+        rootTopicId: sheet.rootTopicId,
         workbook: wb,
       })
     ) {
@@ -902,6 +1017,13 @@ export async function createWorkbookOnServer(
     rootTopicId: sheet.rootTopicId,
     topicCount: Object.keys(sheet.topics).length,
     deliveredClients: delivered,
+    appliedOnServer: true,
+    ...(delivered === 0
+      ? {
+          warning:
+            'Workbook was persisted on disk (appliedOnServer=true), but no live Jotbrink browser tab was attached; it will appear in the File Drawer on next open or reload.',
+        }
+      : {}),
     workbook: wb,
   };
 }
@@ -1172,38 +1294,84 @@ export async function handleMcpBridgeHttp(
       .map((s) => s.trim())
       .filter(Boolean);
 
+    // Disable request/socket idle timeout so long-lived SSE never drops after Node's default 5m requestTimeout
+    req.setTimeout?.(0);
+    res.setTimeout?.(0);
+    req.socket?.setTimeout?.(0);
+    req.socket?.setKeepAlive?.(true, 15_000);
+
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
     });
+    res.flushHeaders?.();
 
-    res.write(
-      `event: connected\ndata: ${JSON.stringify({ ok: true, clientId, time: Date.now() })}\n\n`
-    );
+    let closed = false;
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+    let session!: BridgeClientSession;
 
-    registerClientSession({
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      if (heartbeat) {
+        clearInterval(heartbeat);
+        heartbeat = null;
+      }
+      removeClientSession(clientId, session);
+    };
+
+    session = registerClientSession({
       clientId,
       write: (chunk) => {
+        if (closed || res.writableEnded || res.destroyed) {
+          throw new Error('SSE stream closed');
+        }
         res.write(chunk);
+      },
+      close: () => {
+        if (closed) return;
+        closed = true;
+        if (heartbeat) {
+          clearInterval(heartbeat);
+          heartbeat = null;
+        }
+        try {
+          if (!res.writableEnded) res.end();
+        } catch {
+          // ignore
+        }
       },
       activeWorkbookId,
       openWorkbookIds,
     });
 
-    const heartbeat = setInterval(() => {
+    res.write(
+      `event: connected\ndata: ${JSON.stringify({
+        ok: true,
+        clientId,
+        sessionId: session.sessionId,
+        time: Date.now(),
+      })}\n\n`
+    );
+
+    heartbeat = setInterval(() => {
+      if (closed || res.writableEnded || res.destroyed) {
+        cleanup();
+        return;
+      }
       try {
         res.write(`: ping ${Date.now()}\n\n`);
+        session.lastSeenAt = Date.now();
       } catch {
-        clearInterval(heartbeat);
-        removeClientSession(clientId);
+        cleanup();
       }
     }, 25_000);
+    heartbeat.unref?.();
 
-    req.on('close', () => {
-      clearInterval(heartbeat);
-      removeClientSession(clientId);
-    });
+    req.on('close', cleanup);
+    res.on('close', cleanup);
     return true;
   }
 
@@ -1211,6 +1379,13 @@ export async function handleMcpBridgeHttp(
   res.setHeader('Cache-Control', 'no-store');
 
   try {
+    // 2a. Detailed Bridge Health endpoint (M2: exposes live SSE clients[], openWorkbookIds, lastSeenAt)
+    if (pathname === '/api/bridge/health' && req.method === 'GET') {
+      res.statusCode = 200;
+      res.end(JSON.stringify(getBridgeHealthStatus()));
+      return true;
+    }
+
     // 2. Status check (backward-compatible + multi-window metrics)
     if (pathname === '/api/bridge/status' && req.method === 'GET') {
       const activeId = resolveTargetWorkbookId();
@@ -1234,6 +1409,8 @@ export async function handleMcpBridgeHttp(
             : 0,
           subscribersByWorkbook,
           mcpServerPath: RESOLVED_MCP_SERVER_PATH,
+          bundledMcpServerPath: RESOLVED_BUNDLED_MCP_SERVER_PATH,
+          bundledMcpReady: fsSync.existsSync(RESOLVED_BUNDLED_MCP_SERVER_PATH),
           projectRoot: RESOLVED_PROJECT_ROOT,
         })
       );
@@ -1269,8 +1446,15 @@ export async function handleMcpBridgeHttp(
           snapshot: body as unknown as BridgeStateSnapshot,
         });
       }
+      const clientId = typeof body.clientId === 'string' ? body.clientId : undefined;
       res.statusCode = 200;
-      res.end(JSON.stringify({ ok: true }));
+      res.end(
+        JSON.stringify({
+          ok: true,
+          sseConnected: Boolean(clientId && clients.has(clientId)),
+          connectedClients: clients.size,
+        })
+      );
       return true;
     }
 

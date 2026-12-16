@@ -50,7 +50,28 @@
 3. 可點一次 **「測試」** 驗證畫布立刻熱更新長出分支（按 `Ctrl+Z` 即可還原）。
 
 ### Step 2：將 MCP 設定加入您的 Agent（只需設定一次）
-直接點介面中的 **「複製 MCP 設定 JSON」**，貼入對應 Agent 的 MCP 設定檔（如 Codex / Claude Code / OpenCode / Antigravity / DSH / WorkBuddy）：
+直接點介面中的 **「複製 MCP 設定 JSON」**（會自動填入本機絕對路徑、`cwd` 與目前埠號），貼入對應 Agent 的 MCP 設定檔（如 Codex / Claude Code / OpenCode / Antigravity / DSH / WorkBuddy）：
+
+**推薦配置（免 `npx`、免 `tsx`、可完全離線秒啟，執行 `npm run build` 或 `npm run build:mcp` 自動產生）**：
+
+```json
+{
+  "mcpServers": {
+    "jotbrink": {
+      "command": "node",
+      "args": [
+        "<你的 Jotbrink 專案絕對路徑>/dist/mcp/server.mjs"
+      ],
+      "cwd": "<你的 Jotbrink 專案絕對路徑>",
+      "env": {
+        "JOTBRINK_URL": "http://127.0.0.1:4173"
+      }
+    }
+  }
+}
+```
+
+**開發模式替代配置（直接執行 TypeScript 原始碼）**：
 
 ```json
 {
@@ -61,6 +82,7 @@
         "tsx",
         "<你的 Jotbrink 專案絕對路徑>/server/mcpServer.ts"
       ],
+      "cwd": "<你的 Jotbrink 專案絕對路徑>",
       "env": {
         "JOTBRINK_URL": "http://127.0.0.1:4173"
       }
@@ -70,7 +92,8 @@
 ```
 
 > [!NOTE]
-> 正式背景服務預設埠為 **`4173`**；開發模式（`npm run dev`）為 **`5173`**。省略 `JOTBRINK_URL` 時會自動依序優先探測 `4173` 與 `5173`。舊版環境變數 `MINDFLOW_URL` 與 `mindflow_*` 工具名稱亦維持執行期向下相容。
+> - **Windows 無 `cwd` 支援的 Host 備案**：優先使用上方預編譯 `node <專案>\dist\mcp\server.mjs`（完全不依賴 `cwd` 與網路）；若堅持直跑 `.ts` 原始碼且 Host 不吃 `cwd`，請改填 `"command": "<專案>\\node_modules\\.bin\\tsx.cmd"`、`args: ["<專案>\\server\\mcpServer.ts"]`，或 `"command": "cmd"`、`args: ["/c", "npx", "tsx", "<專案>\\server\\mcpServer.ts"]`。
+> - 正式背景服務預設埠為 **`4173`**；開發模式（`npm run dev`）為 **`5173`**。省略 `JOTBRINK_URL` 時會自動依序優先探測 `4173` 與 `5173`。舊版環境變數 `MINDFLOW_URL` 與 `mindflow_*` 工具名稱亦維持執行期向下相容。
 
 ### Step 3：Jotbrink MCP v1.0 全功能 15 支工具一覽
 
@@ -96,6 +119,8 @@
 > **L2 多視窗＋多 Agent 無衝突協同機制**：
 > - 所有讀寫工具皆支援 `workbookId` 與 `sheetId`；省略時自動鎖定最後焦點檔案，絕不誤寫其他分頁。
 > - 每檔獨立串行佇列＋樂觀鎖修訂號＋節點級 3-Way 合併確保多視窗與多 Agent 併發零衝突。
+> - **唯一寫入成功判據為 `appliedOnServer: true`**：若寫入當下沒有瀏覽器視窗開著該檔，回應會顯示 `deliveredClients: 0` 並附帶 `warning` 提示；資料實際上已落盤，**請勿重複重試**，下次開啟或重整畫布就會呈現最新內容。
+> - **即時通道健檢端點**：可呼叫 `GET /api/bridge/health` 查看目前連線中的瀏覽器 `clients[]`、`activeWorkbookId`、`openWorkbookIds` 與 `lastSeenAt`。
 > - 每次外部 MCP 寫入前強制建立 `pre-mcp` 磁碟安全快照，畫布即時熱更新並納入 `Ctrl+Z` 復原堆疊。
 
 ---

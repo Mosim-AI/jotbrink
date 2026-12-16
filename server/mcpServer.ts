@@ -1,5 +1,6 @@
+import path from 'node:path';
 import readline from 'node:readline';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 export interface JsonRpcRequest {
   jsonrpc: '2.0';
@@ -1394,13 +1395,22 @@ export async function handleMcpJsonRpcMessage(
   };
 }
 
-// Run as stdio MCP Server when executed directly (`npx tsx server/mcpServer.ts`)
-const isDirectEntry =
-  typeof process !== 'undefined' &&
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
+// Run as stdio MCP Server when executed directly (`node dist/mcp/server.mjs` or `npx tsx server/mcpServer.ts`)
+function isDirectMcpEntry(): boolean {
+  if (typeof process === 'undefined' || !process.argv[1]) return false;
+  try {
+    const selfPath = path.resolve(fileURLToPath(import.meta.url));
+    const invokedPath = path.resolve(process.argv[1]);
+    if (process.platform === 'win32') {
+      return selfPath.toLowerCase() === invokedPath.toLowerCase();
+    }
+    return selfPath === invokedPath;
+  } catch {
+    return false;
+  }
+}
 
-if (isDirectEntry) {
+if (isDirectMcpEntry()) {
   const rl = readline.createInterface({
     input: process.stdin,
     crlfDelay: Infinity,

@@ -131,6 +131,9 @@ export function createJotbrinkLocalApiPlugin(
       }
       attach(server.middlewares, 'dev');
       const httpServer = server.httpServer as HttpServer | null | undefined;
+      if (httpServer && 'requestTimeout' in httpServer) {
+        httpServer.requestTimeout = 0;
+      }
       attachRealtimeCollabServer(httpServer as any);
       attachServerPlugins(httpServer, serverPlugins, makePluginCtx('dev'));
     },
@@ -138,6 +141,9 @@ export function createJotbrinkLocalApiPlugin(
       void migrateLegacyDataDirIfNeeded().catch(() => {});
       attach(server.middlewares, 'preview');
       const httpServer = server.httpServer as HttpServer | null | undefined;
+      if (httpServer && 'requestTimeout' in httpServer) {
+        httpServer.requestTimeout = 0;
+      }
       attachRealtimeCollabServer(httpServer as any);
       attachServerPlugins(httpServer, serverPlugins, makePluginCtx('preview'));
     },

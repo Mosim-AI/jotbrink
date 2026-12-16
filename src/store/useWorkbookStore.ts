@@ -82,9 +82,11 @@ import {
   getLastDiskWorkbooksDir,
   listWorkbooks,
   loadLastWorkbookId,
+  loadOpenWorkbookIds,
   loadWorkbook,
   pushWorkbookToCollabServer,
   saveLastWorkbookId,
+  saveOpenWorkbookIds,
   saveWorkbook,
   saveWorkbookLocalCache,
 } from './storage';
@@ -646,6 +648,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const nextOpenIds = state.openWorkbookIds.includes(targetWb.id)
         ? state.openWorkbookIds
         : [...state.openWorkbookIds, targetWb.id];
+      void saveOpenWorkbookIds(nextOpenIds);
 
       const restoredRt = nextRuntimes[targetWb.id];
       const activeSheet = getActiveSheet(targetWb);
@@ -858,8 +861,12 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         const summary = summarizeWorkbook(adoptedWb);
         const others = s.workbookList.filter((item) => item.id !== adoptedWb.id);
         const nextActiveSheet = getActiveSheet(adoptedWb);
+        const sheetSwitched = isCurrentActive && s.workbook.activeSheetId !== adoptedWb.activeSheetId;
         const validSelected =
-          isCurrentActive && s.selectedTopicId && nextActiveSheet.topics[s.selectedTopicId]
+          isCurrentActive &&
+          !sheetSwitched &&
+          s.selectedTopicId &&
+          nextActiveSheet.topics[s.selectedTopicId]
             ? s.selectedTopicId
             : nextActiveSheet.rootTopicId;
 
@@ -874,6 +881,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           ...(isCurrentActive
             ? {
                 selectedTopicId: validSelected,
+                ...(sheetSwitched
+                  ? { selectedTopicIds: [validSelected], measuredSizes: {} }
+                  : {}),
                 past: options.isAgentOp
                   ? [...s.past.slice(-(MAX_HISTORY - 1)), s.workbook]
                   : s.past,
@@ -1042,6 +1052,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         const welcome = createWelcomeWorkbook(getActiveLocale());
         const saveRes = await saveWorkbook(welcome);
         await saveLastWorkbookId(welcome.id);
+        await saveOpenWorkbookIds([welcome.id]);
         set({
           initialized: true,
           workbook: welcome,
@@ -1068,17 +1079,35 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       }
 
       const lastId = await loadLastWorkbookId();
+      const persistedTabIds = await loadOpenWorkbookIds();
+      const byId = new Map(storedList.map((wb) => [wb.id, wb]));
       const active =
-        (lastId ? storedList.find((wb) => wb.id === lastId) : null) ?? storedList[0];
+        (lastId ? byId.get(lastId) : undefined) ?? storedList[0];
+
+      // B6: Restore all previously open workbook tabs across Ctrl+R / browser restarts
+      const restoredOpenIds = persistedTabIds.filter((id) => byId.has(id));
+      if (!restoredOpenIds.includes(active.id)) {
+        restoredOpenIds.unshift(active.id);
+      }
+      const restoredOpenWorkbooks: Record<string, Workbook> = {};
+      const restoredSyncedBase: Record<string, Workbook> = {};
+      for (const id of restoredOpenIds) {
+        const wb = byId.get(id);
+        if (wb) {
+          restoredOpenWorkbooks[id] = wb;
+          restoredSyncedBase[id] = structuredClone(wb);
+        }
+      }
 
       await saveLastWorkbookId(active.id);
+      await saveOpenWorkbookIds(restoredOpenIds);
       set({
         initialized: true,
         workbook: active,
         workbookList: storedList.map(summarizeWorkbook),
-        openWorkbookIds: [active.id],
-        openWorkbooks: { [active.id]: active },
-        syncedBaseWorkbooks: { [active.id]: structuredClone(active) },
+        openWorkbookIds: restoredOpenIds,
+        openWorkbooks: restoredOpenWorkbooks,
+        syncedBaseWorkbooks: restoredSyncedBase,
         workbookRuntimes: {},
         leftWorkbookId: active.id,
         rightWorkbookId: null,
@@ -1194,6 +1223,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
       if (state.workbook.id === id) {
         await saveLastWorkbookId(fallbackWb.id);
+        await saveOpenWorkbookIds(nextIds);
         const rt = nextRuntimes[fallbackWb.id];
         const sheet = getActiveSheet(fallbackWb);
         set({
@@ -1219,6 +1249,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           measureEpoch: state.measureEpoch + 1,
         });
       } else {
+        await saveOpenWorkbookIds(nextIds);
         set({
           openWorkbookIds: nextIds,
           openWorkbooks: nextOpenWorkbooks,
@@ -1522,6 +1553,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         const fresh = createBlankWorkbook(t('workbook.myMindMap'));
         await saveWorkbook(fresh);
         await saveLastWorkbookId(fresh.id);
+        await saveOpenWorkbookIds([fresh.id]);
         set((state) => ({
           workbook: fresh,
           workbookList: [summarizeWorkbook(fresh)],
@@ -1554,6 +1586,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         const next = remaining[0];
         await saveLastWorkbookId(next.id);
         const ensuredIds = nextOpenIds.includes(next.id) ? nextOpenIds : [next.id, ...nextOpenIds];
+        await saveOpenWorkbookIds(ensuredIds);
         set((state) => ({
           workbook: next,
           workbookList: remaining.map(summarizeWorkbook),
@@ -1572,9 +1605,11 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           measureEpoch: state.measureEpoch + 1,
         }));
       } else {
+        const remainingIds = nextOpenIds.length > 0 ? nextOpenIds : [currentState.workbook.id];
+        await saveOpenWorkbookIds(remainingIds);
         set((state) => ({
           workbookList: remaining.map(summarizeWorkbook),
-          openWorkbookIds: nextOpenIds.length > 0 ? nextOpenIds : [state.workbook.id],
+          openWorkbookIds: remainingIds,
           openWorkbooks: nextOpenWorkbooks,
           workbookRuntimes: nextRuntimes,
           splitMode: state.rightWorkbookId === id && state.splitMode === 'workbook' ? 'off' : state.splitMode,

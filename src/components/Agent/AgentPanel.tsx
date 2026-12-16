@@ -119,6 +119,9 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   const [capturingSnapshot, setCapturingSnapshot] = useState(false);
   const [newWorkbookName, setNewWorkbookName] = useState('');
   const [detectedMcpServerPath, setDetectedMcpServerPath] = useState<string>('./server/mcpServer.ts');
+  const [detectedBundledMcpServerPath, setDetectedBundledMcpServerPath] = useState<string | null>(null);
+  const [bundledMcpReady, setBundledMcpReady] = useState<boolean>(false);
+  const [detectedProjectRoot, setDetectedProjectRoot] = useState<string | null>(null);
 
   // Discovery & detection state
   const [cliStatus, setCliStatus] = useState<Record<string, CliDetectInfo>>({});
@@ -334,11 +337,27 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
       void runDeepDiscovery(false);
       void fetch('/api/bridge/status')
         .then((r) => (r.ok ? r.json() : null))
-        .then((data: { mcpServerPath?: string } | null) => {
-          if (data?.mcpServerPath?.trim()) {
-            setDetectedMcpServerPath(data.mcpServerPath.trim());
+        .then(
+          (
+            data: {
+              mcpServerPath?: string;
+              bundledMcpServerPath?: string;
+              bundledMcpReady?: boolean;
+              projectRoot?: string;
+            } | null
+          ) => {
+            if (data?.mcpServerPath?.trim()) {
+              setDetectedMcpServerPath(data.mcpServerPath.trim());
+            }
+            if (data?.bundledMcpServerPath?.trim()) {
+              setDetectedBundledMcpServerPath(data.bundledMcpServerPath.trim());
+            }
+            setBundledMcpReady(Boolean(data?.bundledMcpReady));
+            if (data?.projectRoot?.trim()) {
+              setDetectedProjectRoot(data.projectRoot.trim());
+            }
           }
-        })
+        )
         .catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -635,16 +654,29 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
     setUserInput('');
   };
 
-  const mcpSnippet = JSON.stringify(
-    {
-      mcpServers: {
-        jotbrink: {
-          command: 'npx',
-          args: ['tsx', detectedMcpServerPath],
+  const mcpServerEntry =
+    bundledMcpReady && detectedBundledMcpServerPath
+      ? {
+          command: 'node',
+          args: [detectedBundledMcpServerPath],
+          ...(detectedProjectRoot ? { cwd: detectedProjectRoot } : {}),
           env: {
             JOTBRINK_URL: window.location.origin,
           },
-        },
+        }
+      : {
+          command: 'npx',
+          args: ['tsx', detectedMcpServerPath],
+          ...(detectedProjectRoot ? { cwd: detectedProjectRoot } : {}),
+          env: {
+            JOTBRINK_URL: window.location.origin,
+          },
+        };
+
+  const mcpSnippet = JSON.stringify(
+    {
+      mcpServers: {
+        jotbrink: mcpServerEntry,
       },
     },
     null,

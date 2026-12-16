@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getActiveSheet } from '../core/treeOps';
 import { t } from '../i18n/messages';
 import type {
@@ -9,6 +9,7 @@ import type {
   Workbook,
 } from '../core/types';
 import { exportSheetToMarkdown } from '../io/markdownCodec';
+import { loadWorkbook } from './storage';
 import { usePresenceStore } from './usePresenceStore';
 import { useSettingsStore } from './useSettingsStore';
 import { useWorkbookStore } from './useWorkbookStore';
@@ -60,64 +61,98 @@ export function useMcpBridgeSync(): {
   connectedClients: number;
   sameWorkbookPeers: number;
 } {
+  const initialized = useWorkbookStore((s) => s.initialized);
   const workbook = useWorkbookStore((s) => s.workbook);
   const openWorkbookIds = useWorkbookStore((s) => s.openWorkbookIds);
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
   const clientId = useWorkbookStore((s) => s.collabClientId);
   const collabStatus = useWorkbookStore((s) => s.collabStatus);
 
+  const [sseReconnectEpoch, setSseReconnectEpoch] = useState(0);
+  const lastReconnectTriggerRef = useRef(0);
+  const catchupInFlightRef = useRef(false);
+
+  const pushPresence = useCallback((focused = true) => {
+    const st = useWorkbookStore.getState();
+    if (!st.initialized) return;
+    const wb = st.workbook;
+    const sheet = getActiveSheet(wb);
+    const selected = st.selectedTopicId ? sheet.topics[st.selectedTopicId] : null;
+    const snapshot = {
+      workbookId: wb.id,
+      workbookName: wb.name,
+      activeSheetId: sheet.id,
+      activeSheetTitle: sheet.title,
+      structure: sheet.structure,
+      linkDisplayMode: wb.linkSettings.displayMode,
+      selectedTopicId: selected?.id ?? sheet.rootTopicId,
+      selectedTopicTitle: selected?.title ?? sheet.topics[sheet.rootTopicId]?.title ?? null,
+      markdown: exportSheetToMarkdown(sheet),
+      revision: wb.revision ?? 0,
+      topics: Object.values(sheet.topics).map((topic) => ({
+        id: topic.id,
+        title: topic.title,
+        parentId: topic.parentId,
+        hasLink: Boolean(topic.link),
+        linkUrl: topic.link?.url,
+      })),
+    };
+
+    void fetch('/api/bridge/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: st.collabClientId,
+        activeWorkbookId: wb.id,
+        openWorkbookIds: st.openWorkbookIds,
+        focused,
+        snapshot,
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res: { ok?: boolean; sseConnected?: boolean } | null) => {
+        // B6/M2 self-heal: if server does not see our SSE stream (e.g. after server restart), recreate EventSource!
+        if (res && res.sseConnected === false) {
+          const now = Date.now();
+          if (now - lastReconnectTriggerRef.current > 2000) {
+            lastReconnectTriggerRef.current = now;
+            setSseReconnectEpoch((n) => n + 1);
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   // 1. Push debounced presence + active workbook summary to Node Coordinator (supports targeted MCP routing)
   useEffect(() => {
-    const pushPresence = (focused = true) => {
-      const st = useWorkbookStore.getState();
-      const wb = st.workbook;
-      const sheet = getActiveSheet(wb);
-      const selected = st.selectedTopicId ? sheet.topics[st.selectedTopicId] : null;
-      const snapshot = {
-        workbookId: wb.id,
-        workbookName: wb.name,
-        activeSheetId: sheet.id,
-        activeSheetTitle: sheet.title,
-        structure: sheet.structure,
-        linkDisplayMode: wb.linkSettings.displayMode,
-        selectedTopicId: selected?.id ?? sheet.rootTopicId,
-        selectedTopicTitle: selected?.title ?? sheet.topics[sheet.rootTopicId]?.title ?? null,
-        markdown: exportSheetToMarkdown(sheet),
-        revision: wb.revision ?? 0,
-        topics: Object.values(sheet.topics).map((topic) => ({
-          id: topic.id,
-          title: topic.title,
-          parentId: topic.parentId,
-          hasLink: Boolean(topic.link),
-          linkUrl: topic.link?.url,
-        })),
-      };
+    if (!initialized) return;
 
-      void fetch('/api/bridge/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          clientId: st.collabClientId,
-          activeWorkbookId: wb.id,
-          openWorkbookIds: st.openWorkbookIds,
-          focused,
-          snapshot,
-        }),
-      }).catch(() => {});
-    };
-
-    const timer = setTimeout(() => pushPresence(true), 260);
+    const timer = setTimeout(() => pushPresence(true), 220);
     const onWindowFocus = () => pushPresence(true);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        pushPresence(true);
+      }
+    };
+    const keepalive = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        pushPresence(false);
+      }
+    }, 45_000);
+
     window.addEventListener('focus', onWindowFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       clearTimeout(timer);
+      clearInterval(keepalive);
       window.removeEventListener('focus', onWindowFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [workbook, openWorkbookIds, selectedTopicId]);
+  }, [initialized, workbook, openWorkbookIds, selectedTopicId, pushPresence]);
 
-  // 2. Targeted SSE stream per clientId (receives ONLY events for workbooks open in this window!)
+  // 2. Targeted SSE stream per clientId (waits until initialized so initial query carries real activeWorkbookId & tabs!)
   useEffect(() => {
-    if (typeof EventSource === 'undefined') return;
+    if (!initialized || typeof EventSource === 'undefined') return;
     const initState = useWorkbookStore.getState();
     const params = new URLSearchParams({
       clientId,
@@ -134,6 +169,8 @@ export function useMcpBridgeSync(): {
 
     const handleConnected = () => {
       useWorkbookStore.getState().setCollabStatus({ connected: true });
+      // B6/M2: Re-announce current activeWorkbookId + openWorkbookIds immediately on initial connect AND every auto-reconnect
+      pushPresence(true);
     };
     const handleError = () => {
       useWorkbookStore.getState().setCollabStatus({ connected: false });
@@ -142,11 +179,34 @@ export function useMcpBridgeSync(): {
     const handlePresence = (event: MessageEvent<string>) => {
       try {
         const data = JSON.parse(event.data) as PresenceEvent;
-        useWorkbookStore.getState().setCollabStatus({
+        const st = useWorkbookStore.getState();
+        st.setCollabStatus({
           connected: true,
           connectedClients: data.connectedClients ?? 1,
           sameWorkbookPeers: data.sameWorkbookPeers ?? 1,
         });
+        // Catch-up sync if server revision advanced while SSE was reconnecting
+        if (
+          data.activeWorkbookId &&
+          data.activeWorkbookId === st.workbook.id &&
+          typeof data.activeRevision === 'number' &&
+          data.activeRevision > (st.workbook.revision ?? 0) &&
+          !catchupInFlightRef.current
+        ) {
+          catchupInFlightRef.current = true;
+          void loadWorkbook(data.activeWorkbookId)
+            .then((fresh) => {
+              if (fresh) {
+                useWorkbookStore.getState().applyRemoteWorkbookSync(fresh, {
+                  source: 'MCP Agent',
+                  isAgentOp: false,
+                });
+              }
+            })
+            .finally(() => {
+              catchupInFlightRef.current = false;
+            });
+        }
       } catch {
         // ignore
       }
@@ -177,7 +237,9 @@ export function useMcpBridgeSync(): {
               ? t('mcp.activity.writingBranches')
               : data.type === 'add_links'
                 ? t('mcp.activity.addingLinks')
-                : t('mcp.activity.writing'),
+                : data.type === 'create_sheet'
+                  ? t('mcp.activity.creatingSheet')
+                  : t('mcp.activity.writing'),
           color: '#8B5CF6',
           timestamp: now,
           expiresAt: now + 4500,
@@ -302,12 +364,27 @@ export function useMcpBridgeSync(): {
         const data = JSON.parse(event.data) as {
           source?: string;
           openInUi?: boolean;
+          rootTopicId?: string;
           workbook?: Workbook;
         };
         if (!data.workbook) return;
+        const sourceName = data.source || 'MCP Agent';
         useWorkbookStore.getState().registerRemoteCreatedWorkbook(data.workbook, {
-          source: data.source || 'MCP Agent',
+          source: sourceName,
           openInUi: data.openInUi !== false,
+        });
+        const activeSheet = getActiveSheet(data.workbook);
+        const now = Date.now();
+        usePresenceStore.getState().pushAgentPulse({
+          id: `sse_agent_wb_${data.workbook.id}_${now}`,
+          agentName: sourceName,
+          workbookId: data.workbook.id,
+          sheetId: activeSheet.id,
+          topicId: data.rootTopicId ?? activeSheet.rootTopicId,
+          actionLabel: t('mcp.activity.creatingWorkbook'),
+          color: '#8B5CF6',
+          timestamp: now,
+          expiresAt: now + 4500,
         });
       } catch {
         // ignore
@@ -346,7 +423,7 @@ export function useMcpBridgeSync(): {
       source?.close();
       useWorkbookStore.getState().setCollabStatus({ connected: false });
     };
-  }, [clientId]);
+  }, [initialized, clientId, sseReconnectEpoch, pushPresence]);
 
   // 3. Same-browser instant BroadcastChannel sync (sub-10ms cross-tab reactivity + optimistic revision check)
   useEffect(() => {

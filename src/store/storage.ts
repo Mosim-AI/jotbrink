@@ -74,9 +74,69 @@ export async function loadLastWorkbookId(): Promise<string | null> {
 
 export async function saveLastWorkbookId(id: string): Promise<void> {
   try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('jotbrink:last-workbook-id', id);
+    }
+  } catch {
+    // ignore
+  }
+  try {
     const db = await getDb();
     if (!db) return;
     await db.put(STORE_META, { key: 'last-workbook-id', value: id });
+  } catch {
+    // ignore
+  }
+}
+
+const OPEN_TABS_LS_KEY = 'jotbrink:open-workbook-ids';
+
+export async function loadOpenWorkbookIds(): Promise<string[]> {
+  try {
+    const db = await getDb();
+    if (db) {
+      const record = (await db.get(STORE_META, 'open-workbook-ids')) as
+        | { key: string; value: unknown }
+        | undefined;
+      if (Array.isArray(record?.value)) {
+        const ids = record.value.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+        if (ids.length > 0) return Array.from(new Set(ids));
+      }
+    }
+  } catch {
+    // fallback to localStorage below
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(OPEN_TABS_LS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          return Array.from(
+            new Set(parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0))
+          );
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export async function saveOpenWorkbookIds(ids: string[]): Promise<void> {
+  const unique = Array.from(new Set(ids.filter((x) => typeof x === 'string' && x.trim().length > 0)));
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(OPEN_TABS_LS_KEY, JSON.stringify(unique));
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const db = await getDb();
+    if (!db) return;
+    await db.put(STORE_META, { key: 'open-workbook-ids', value: unique });
   } catch {
     // ignore
   }

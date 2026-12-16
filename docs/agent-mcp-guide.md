@@ -43,7 +43,28 @@ The MCP channel lets external AI coding agents read and edit your open Jotbrink 
 Run Jotbrink locally (`npm start` on port `4173`, or `npm run dev` on port `5173`). Open **AI Agent → MCP** to verify the green **Live Bridge Connected** badge.
 
 ### 2. Add the MCP Server Config
-Click **Copy MCP Config JSON** inside Jotbrink (auto-fills your local absolute path and active port), or paste:
+Click **Copy MCP Config JSON** inside Jotbrink (auto-fills your local absolute path, `cwd`, and active port).
+
+**Recommended (Zero `npx`/`tsx` & Offline-Ready, built automatically by `npm run build` / `npm run build:mcp`)**:
+
+```json
+{
+  "mcpServers": {
+    "jotbrink": {
+      "command": "node",
+      "args": [
+        "/absolute/path/to/jotbrink/dist/mcp/server.mjs"
+      ],
+      "cwd": "/absolute/path/to/jotbrink",
+      "env": {
+        "JOTBRINK_URL": "http://127.0.0.1:4173"
+      }
+    }
+  }
+}
+```
+
+**Dev Mode Alternative (`npx tsx` without prebuild)**:
 
 ```json
 {
@@ -54,6 +75,7 @@ Click **Copy MCP Config JSON** inside Jotbrink (auto-fills your local absolute p
         "tsx",
         "/absolute/path/to/jotbrink/server/mcpServer.ts"
       ],
+      "cwd": "/absolute/path/to/jotbrink",
       "env": {
         "JOTBRINK_URL": "http://127.0.0.1:4173"
       }
@@ -62,6 +84,8 @@ Click **Copy MCP Config JSON** inside Jotbrink (auto-fills your local absolute p
 }
 ```
 
+> **Windows note**: If your MCP host does not support `cwd`, prefer the prebuilt `node <repo>\dist\mcp\server.mjs` config above (no `cwd` or network needed). When running the TypeScript source directly without `cwd`, use `"command": "<repo>\\node_modules\\.bin\\tsx.cmd"` with `"args": ["<repo>\\server\\mcpServer.ts"]`, or `"command": "cmd"`, `"args": ["/c", "npx", "tsx", "<repo>\\server\\mcpServer.ts"]`.
+>
 > If `JOTBRINK_URL` is omitted, `server/mcpServer.ts` automatically probes `http://127.0.0.1:4173` first and then `http://127.0.0.1:5173`. Legacy `MINDFLOW_URL` and `mindflow_*` tool names remain accepted at runtime for backward compatibility.
 
 ### 3. Complete MCP v1.0 Tool Reference (15 Tools)
@@ -87,6 +111,8 @@ Click **Copy MCP Config JSON** inside Jotbrink (auto-fills your local absolute p
 ### Conflict-Free L2 Sync Architecture
 - **Targeted Routing**: Every read/write tool accepts optional `workbookId` and `sheetId`. When omitted, the server targets the user's most recently focused workbook so edits never bleed into other open tabs.
 - **Per-Workbook FIFO Queue + 3-Way Merge**: Concurrent writes from multiple agents and browser tabs are serialized per workbook with optimistic revision tracking and node-level 3-way merge.
+- **Authoritative Persistence Rule (`appliedOnServer`)**: Treat `appliedOnServer: true` as the sole authoritative indicator that a write succeeded and persisted to disk. If no browser tab currently has that workbook open, `deliveredClients` will be `0` alongside a `warning` field—**do not retry the write**, as the change is already saved and will appear on next open/reload.
+- **Live Bridge Diagnostics**: Inspect `GET /api/bridge/health` on your local Jotbrink server to check `connectedClients`, `activeWorkbookId`, and each connected window's `openWorkbookIds` and `lastSeenAt`.
 - **Automatic Safety Net**: Every MCP mutation writes a `pre-mcp` disk snapshot to `~/.jotbrink/history/` before modifying the workbook, and browser tabs hot-reload changes onto the `Ctrl+Z` undo stack.
 
 ---
