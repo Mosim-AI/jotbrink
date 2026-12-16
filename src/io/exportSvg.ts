@@ -1,3 +1,4 @@
+import { resolveActiveFontStack } from '../core/fonts';
 import { t } from '../i18n/messages';
 import {
   buildInkLayerSvgTransform,
@@ -501,8 +502,9 @@ export function generateSvgString(
     ? ''
     : `<rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="${theme.canvasBg}" />`;
 
+  const activeFontStack = resolveActiveFontStack(globalSettings).replace(/"/g, "'");
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${vbW}" height="${vbH}" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" style="font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${vbW}" height="${vbH}" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" style="font-family: ${activeFontStack};">`,
     `<defs>${defs.join('')}</defs>`,
     bgRect,
     `<g id="boundaries">${boundaryParts.join('')}</g>`,

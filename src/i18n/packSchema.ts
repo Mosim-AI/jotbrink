@@ -1,3 +1,5 @@
+import { APP_VERSION } from '../core/appVersion';
+
 export const LANGUAGE_PACK_SCHEMA_VERSION = 1 as const;
 
 /**
@@ -363,7 +365,7 @@ export function sanitizeCustomLanguagePacks(
 
 export function exportLanguagePackTemplate(
   referenceMessages: Record<string, string>,
-  appVersion = '1.2.1'
+  appVersion = APP_VERSION
 ): JotbrinkLanguagePack {
   const sortedMessages: Record<string, string> = {};
   for (const key of Object.keys(referenceMessages).sort()) {

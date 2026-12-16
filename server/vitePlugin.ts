@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { handleAgentBridgeHttp } from './agentBridgeHandler.ts';
 import { migrateLegacyDataDirIfNeeded } from './dataPaths.ts';
+import { handleFontsHttp } from './fontsHandler.ts';
 import { handleHistoryHttp } from './historyHandler.ts';
 import { handleLinkPreviewHttp } from './linkPreviewHandler.ts';
 import { handleMcpBridgeHttp } from './mcpBridgeHandler.ts';
@@ -101,6 +102,7 @@ export function createJotbrinkLocalApiPlugin(
           if (await handleRuntimeControlHttp(req, res)) return;
           if (await handleLinkPreviewHttp(req, res)) return;
           if (await handleSettingsHttp(req, res)) return;
+          if (await handleFontsHttp(req, res)) return;
           if (await handleWorkbooksHttp(req, res)) return;
           if (await handleHistoryHttp(req, res)) return;
           if (await handleAgentBridgeHttp(req, res)) return;

@@ -245,6 +245,19 @@ export interface MindMapTheme {
   updatedAt?: number;
 }
 
+export type CustomFontFormat = 'woff2' | 'woff' | 'ttf' | 'otf';
+
+export interface CustomFontRecord {
+  id: string;
+  name: string;
+  family: string;
+  filename: string;
+  format: CustomFontFormat;
+  sizeBytes: number;
+  uploadedAt: number;
+  url: string;
+}
+
 export interface GlobalSettings {
   schemaVersion?: number;
   /** v1.2.1: UI language preference ('auto' detects browser locale: zh-TW/HK/Hant -> zh-TW, zh-CN/Hans -> zh-CN, custom pack match, else en) */
@@ -288,6 +301,10 @@ export interface GlobalSettings {
   lockedUiThemeId?: string;
   /** Phase 15: 使用者自訂快捷鍵覆寫表（僅儲存有異動的 actionId -> combo 字串） */
   customKeybindings?: Record<string, string>;
+  /** Wave 3 F3: 全局字體偏好（'preset:<id>' | 'system:<family>' | 'custom:<id>'） */
+  fontPreference?: string;
+  /** Wave 3 F3: 自訂／系統字體的 CSS family 顯示名稱快取（避免載入延遲閃爍） */
+  fontCustomFamilyName?: string;
 }
 
 export interface WorkbookLinkSettings {

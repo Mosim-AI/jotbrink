@@ -1,3 +1,4 @@
+import { resolveActiveFontStack } from '../core/fonts';
 import { getActiveLocale, getLocaleDirection, getLocaleHtmlLang } from '../i18n/core';
 import { t } from '../i18n/messages';
 import type { MindMapTheme } from '../core/themes';
@@ -147,7 +148,7 @@ export function generateHtmlString(
       min-height: 100%;
       background: var(--jb-bg);
       color: var(--jb-text);
-      font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-family: ${resolveActiveFontStack(globalSettings)};
     }
     .jb-topbar {
       position: sticky;

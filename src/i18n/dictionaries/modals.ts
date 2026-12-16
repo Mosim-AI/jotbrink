@@ -6,9 +6,305 @@ export const modalsMessages = {
     en: 'Preferences, Appearance & Shortcuts',
     'zh-TW': '全局偏好、外觀與快捷鍵設定',
   },
+  'settings.titleShort': {
+    en: 'Settings',
+    'zh-TW': '設定',
+  },
   'settings.subtitle': {
     en: 'Manage interface language, smart links, UI theme sync, canvas feel, and keyboard shortcuts',
     'zh-TW': '管理介面語言、智慧連結、整體 UI 配色連動、畫布互動手感與完整快捷鍵總表',
+  },
+  'settings.header.helpFeedback': {
+    en: 'Help & feedback',
+    'zh-TW': '說明與意見回饋',
+  },
+  'settings.nav.searchPlaceholder': {
+    en: 'Search settings…',
+    'zh-TW': '搜尋設定…',
+  },
+  'settings.nav.noResults': {
+    en: 'No matching settings',
+    'zh-TW': '找不到符合的設定項目',
+  },
+  'settings.nav.general': {
+    en: 'General',
+    'zh-TW': '偏好與語言',
+  },
+  'settings.nav.generalSubtitle': {
+    en: 'Interface language, language packs, and canvas interaction defaults',
+    'zh-TW': '介面語言、自訂語言包與畫布預設互動手感',
+  },
+  'settings.nav.appearance': {
+    en: 'Appearance',
+    'zh-TW': '外觀與字體',
+  },
+  'settings.nav.appearanceSubtitle': {
+    en: 'UI chrome theme sync, custom color palettes, and typography fonts',
+    'zh-TW': '介面配色連動、自訂色票主題與全站字體設定',
+  },
+  'settings.nav.links': {
+    en: 'Smart Links',
+    'zh-TW': '智慧連結',
+  },
+  'settings.nav.linksSubtitle': {
+    en: 'Auto-fetch link metadata, video/webpage defaults, and workbook overrides',
+    'zh-TW': '自動抓取連結標題縮圖、影片／網頁顯示規則與目前檔案覆寫',
+  },
+  'settings.nav.shortcuts': {
+    en: 'Shortcuts',
+    'zh-TW': '快速鍵',
+  },
+  'settings.nav.shortcutsSubtitle': {
+    en: 'Customize keyboard shortcuts with instant conflict detection',
+    'zh-TW': '自訂各項操作快速鍵並即時檢查鍵位衝突',
+  },
+  'settings.nav.system': {
+    en: 'Data & Runtime',
+    'zh-TW': '資料與服務',
+  },
+  'settings.nav.systemSubtitle': {
+    en: 'Standalone config backup, local font directory, and background server',
+    'zh-TW': '獨立設定檔備份匯入、字體儲存路徑與桌面背景服務控制',
+  },
+  'settings.nav.about': {
+    en: 'About',
+    'zh-TW': '關於',
+  },
+  'settings.nav.aboutSubtitle': {
+    en: 'Application version, license, and community resources',
+    'zh-TW': '應用程式版本號、授權資訊與官方說明連結',
+  },
+  'settings.appearance.themeGroup': {
+    en: 'Theme & Chrome',
+    'zh-TW': '主題與介面配色',
+  },
+  'settings.appearance.customThemeDesc': {
+    en: 'Generate WCAG-checked light and dark themes from your own color palette',
+    'zh-TW': '依色票生成符合對比標準的自訂淺色與深色主題',
+  },
+  'settings.appearance.typographyGroup': {
+    en: 'Typography & Fonts',
+    'zh-TW': '字體與排版',
+  },
+  'settings.system.configPathLabel': {
+    en: 'Standalone Settings File',
+    'zh-TW': '獨立設定檔位置',
+  },
+  'settings.system.fontsDirLabel': {
+    en: 'Custom Fonts Directory',
+    'zh-TW': '自訂字體儲存目錄',
+  },
+  'settings.system.manageFontsBtn': {
+    en: 'Manage Fonts',
+    'zh-TW': '管理字體',
+  },
+  'settings.about.tagline': {
+    en: 'Local-first visual thinking, mind mapping, PureRef ink layers & MCP AI workstation.',
+    'zh-TW': '本機優先的視覺思考、心智圖、PureRef 塗鴉圖層與 MCP AI 協作工作站。',
+  },
+  'settings.about.versionLabel': {
+    en: 'Version',
+    'zh-TW': '目前版本',
+  },
+  'settings.about.runtimeLabel': {
+    en: 'Local Service',
+    'zh-TW': '執行環境',
+  },
+  'settings.about.browserOffline': {
+    en: 'Browser local mode (offline)',
+    'zh-TW': '瀏覽器本機模式（離線）',
+  },
+  'settings.about.licenseLabel': {
+    en: 'License',
+    'zh-TW': '授權條款',
+  },
+  'settings.about.dataDirLabel': {
+    en: 'Data Directory',
+    'zh-TW': '資料目錄',
+  },
+  'settings.about.docsLink': {
+    en: 'Documentation & Guides',
+    'zh-TW': '官方說明文件',
+  },
+  'settings.about.docsDesc': {
+    en: 'README, shortcuts & MCP setup on GitHub',
+    'zh-TW': '檢視完整功能指南、快速鍵與 MCP 連線教學',
+  },
+  'settings.about.issuesLink': {
+    en: 'Report an Issue',
+    'zh-TW': '回報問題與建議',
+  },
+  'settings.about.issuesDesc': {
+    en: 'Open GitHub Issues for bug reports or feedback',
+    'zh-TW': '前往 GitHub Issues 提交 Bug 或新功能許願',
+  },
+  'settings.fonts.activeLabel': {
+    en: 'Active Font',
+    'zh-TW': '目前字體',
+  },
+  'settings.fonts.builtinBadge': {
+    en: 'Built-in',
+    'zh-TW': '內建',
+  },
+  'settings.fonts.systemBadge': {
+    en: 'System',
+    'zh-TW': '系統字體',
+  },
+  'settings.fonts.customBadge': {
+    en: 'Custom',
+    'zh-TW': '自訂匯入',
+  },
+  'settings.fonts.resetDefault': {
+    en: 'Reset to Default',
+    'zh-TW': '恢復預設字體',
+  },
+  'settings.fonts.previewHeadline': {
+    en: 'Jotbrink Visual Thinking — Mind Map Typography 12345',
+    'zh-TW': 'Jotbrink 視覺思考 — 清楚俐落的心智圖文字排版 12345',
+  },
+  'settings.fonts.previewBody': {
+    en: 'Quickly organize ideas, links, notes, and AI outlines with comfortable readability.',
+    'zh-TW': '無論繁中、簡中、英文或程式碼片段，都能維持清晰易讀的層級節奏與視覺重心。',
+  },
+  'settings.fonts.builtinTitle': {
+    en: 'Built-in Font Presets',
+    'zh-TW': '內建精選字體組',
+  },
+  'settings.fonts.builtinDesc': {
+    en: 'Curated CJK & Latin font stacks — ready out of the box with zero extra download',
+    'zh-TW': '精心搭配的中英文字體組合，即選即用不需額外下載',
+  },
+  'settings.fonts.preset.default': {
+    en: 'System Default',
+    'zh-TW': '系統預設無襯線',
+  },
+  'settings.fonts.preset.defaultDesc': {
+    en: 'Balanced Inter + system sans',
+    'zh-TW': '均衡俐落的 Inter＋系統黑體',
+  },
+  'settings.fonts.preset.cleanCjk': {
+    en: 'Modern Sans',
+    'zh-TW': '現代俐落黑體',
+  },
+  'settings.fonts.preset.cleanCjkDesc': {
+    en: 'Noto Sans / PingFang / JhengHei',
+    'zh-TW': '思源黑體／蘋方／微軟正黑體',
+  },
+  'settings.fonts.preset.editorialSerif': {
+    en: 'Editorial Serif',
+    'zh-TW': '人文明體（襯線）',
+  },
+  'settings.fonts.preset.editorialSerifDesc': {
+    en: 'Warm literary serif for reading',
+    'zh-TW': '溫潤書卷氣質的明體與襯線字',
+  },
+  'settings.fonts.preset.kaiCalligraphy': {
+    en: 'Kai Calligraphy',
+    'zh-TW': '經典楷書',
+  },
+  'settings.fonts.preset.kaiCalligraphyDesc': {
+    en: 'Traditional Kai brush character',
+    'zh-TW': '標楷體／華文楷體，適合人文筆記',
+  },
+  'settings.fonts.preset.softRounded': {
+    en: 'Soft Rounded',
+    'zh-TW': '柔潤圓體',
+  },
+  'settings.fonts.preset.softRoundedDesc': {
+    en: 'Friendly rounded strokes',
+    'zh-TW': '親切柔和的圓潤無襯線字形',
+  },
+  'settings.fonts.preset.monoCode': {
+    en: 'Monospace',
+    'zh-TW': '等寬程式碼',
+  },
+  'settings.fonts.preset.monoCodeDesc': {
+    en: 'Crisp alignment for tech maps',
+    'zh-TW': '對齊俐落，適合架構與技術心智圖',
+  },
+  'settings.fonts.preset.handwritten': {
+    en: 'Handwritten Sketch',
+    'zh-TW': '手寫筆記風',
+  },
+  'settings.fonts.preset.handwrittenDesc': {
+    en: 'Relaxed organic sketchbook feel',
+    'zh-TW': '輕鬆隨性的手寫草圖筆感',
+  },
+  'settings.fonts.customTitle': {
+    en: 'Import Custom Font Files',
+    'zh-TW': '匯入自訂字體檔（.ttf / .otf / .woff / .woff2）',
+  },
+  'settings.fonts.customDesc': {
+    en: 'Stored independently outside settings.json (up to 25 MB per file, ideal for CJK fonts)',
+    'zh-TW': '獨立儲存於字體資料夾（單檔上限 25 MB，完整支援中文字體且不佔用設定檔容量）',
+  },
+  'settings.fonts.uploadBtn': {
+    en: 'Import Font…',
+    'zh-TW': '匯入字體檔…',
+  },
+  'settings.fonts.uploading': {
+    en: 'Importing…',
+    'zh-TW': '匯入中…',
+  },
+  'settings.fonts.dropHint': {
+    en: 'Drag & drop .ttf / .otf / .woff / .woff2 here, or click Import',
+    'zh-TW': '可直接拖曳 .ttf / .otf / .woff / .woff2 至此處，或點右上方匯入',
+  },
+  'settings.fonts.uploadSuccess': {
+    en: 'Imported and applied font "{name}"',
+    'zh-TW': '已匯入並套用字體「{name}」',
+  },
+  'settings.fonts.uploadFailed': {
+    en: 'Font import failed: {reason}',
+    'zh-TW': '字體匯入失敗：{reason}',
+  },
+  'settings.fonts.deleteBtn': {
+    en: 'Remove custom font',
+    'zh-TW': '刪除此自訂字體',
+  },
+  'settings.fonts.deleteSuccess': {
+    en: 'Removed custom font "{name}"',
+    'zh-TW': '已移除自訂字體「{name}」',
+  },
+  'settings.fonts.systemTitle': {
+    en: 'Installed System Fonts',
+    'zh-TW': '本機已安裝系統字體',
+  },
+  'settings.fonts.systemDesc': {
+    en: 'Pick any font installed on your computer, or enter an exact font family name below',
+    'zh-TW': '讀取電腦已安裝的字體清單直接套用，或直接輸入本機字體名稱',
+  },
+  'settings.fonts.loadSystemBtn': {
+    en: 'Scan System Fonts',
+    'zh-TW': '讀取本機字體清單',
+  },
+  'settings.fonts.loadingSystem': {
+    en: 'Scanning…',
+    'zh-TW': '讀取中…',
+  },
+  'settings.fonts.reloadSystemCount': {
+    en: '{count} fonts loaded',
+    'zh-TW': '已載入 {count} 款字體',
+  },
+  'settings.fonts.systemDenied': {
+    en: 'Browser permission for Local Font Access was denied. You can still type a font name below or import a font file above.',
+    'zh-TW': '瀏覽器未授予本機字體讀取權限；您仍可直接在下方輸入字體名稱，或於上方匯入字體檔。',
+  },
+  'settings.fonts.searchSystemPlaceholder': {
+    en: 'Filter system fonts (e.g. Noto, PingFang, LXGW, JetBrains)…',
+    'zh-TW': '搜尋本機字體（例如 思源、霞鶩、Noto、PingFang、JetBrains）…',
+  },
+  'settings.fonts.manualPlaceholder': {
+    en: 'Type any installed font name (e.g. LXGW WenKai, Noto Sans TC)…',
+    'zh-TW': '手動輸入電腦已安裝字體名稱（例如 LXGW WenKai、台北黑體）…',
+  },
+  'settings.fonts.applyManualBtn': {
+    en: 'Apply',
+    'zh-TW': '套用',
+  },
+  'settings.fonts.appliedToast': {
+    en: 'Applied font "{name}"',
+    'zh-TW': '已套用字體「{name}」',
   },
   'settings.tab.general': {
     en: 'General & Appearance',

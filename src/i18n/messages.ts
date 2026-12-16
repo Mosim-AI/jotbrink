@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../core/appVersion';
 import {
   getActiveLocale,
   getLocaleMeta,
@@ -92,7 +93,7 @@ export function validateJotbrinkLanguagePack(
   return validateLanguagePack(raw, EN_MESSAGES, options);
 }
 
-export function createBaseLanguagePackTemplate(appVersion = '1.2.1'): JotbrinkLanguagePack {
+export function createBaseLanguagePackTemplate(appVersion = APP_VERSION): JotbrinkLanguagePack {
   return exportLanguagePackTemplate(EN_MESSAGES, appVersion);
 }
 

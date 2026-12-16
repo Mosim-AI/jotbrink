@@ -9,7 +9,7 @@ import { CustomThemeModal } from './components/Modals/CustomThemeModal';
 import { ExportModal } from './components/Modals/ExportModal';
 import { ImageLightboxModal } from './components/Modals/ImageLightboxModal';
 import { InsertLinkModal } from './components/Modals/InsertLinkModal';
-import { SettingsModal } from './components/Modals/SettingsModal';
+import { SettingsModal, type SettingsSectionId } from './components/Modals/SettingsModal';
 import { TemplatesModal } from './components/Modals/TemplatesModal';
 import { PitchModeOverlay } from './components/Pitch/PitchModeOverlay';
 import { FileDrawer } from './components/Sidebar/FileDrawer';
@@ -40,7 +40,12 @@ import { t as translateGlobal, useI18n } from './i18n';
 import { useMcpBridgeSync } from './store/useMcpBridgeSync';
 import { useRealtimeCollab } from './store/useRealtimeCollab';
 import { useSettingsStore } from './store/useSettingsStore';
-import { useResolvedTheme, useSyncDocumentUiChrome, useUiChromeTheme } from './store/useTheme';
+import {
+  useResolvedTheme,
+  useSyncDocumentTypography,
+  useSyncDocumentUiChrome,
+  useUiChromeTheme,
+} from './store/useTheme';
 import { useWorkbookStore } from './store/useWorkbookStore';
 
 export const App: React.FC = () => {
@@ -99,7 +104,13 @@ export const App: React.FC = () => {
   const [filesOpen, setFilesOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsSectionId>('general');
   const [collabOpen, setCollabOpen] = useState(false);
+
+  const openSettingsAt = (tab: SettingsSectionId = 'general') => {
+    setSettingsInitialTab(tab);
+    setSettingsOpen(true);
+  };
   const [customThemeOpen, setCustomThemeOpen] = useState(false);
   const [customThemeEditId, setCustomThemeEditId] = useState<string | null>(null);
   const [insertLinkOpen, setInsertLinkOpen] = useState(false);
@@ -383,6 +394,7 @@ export const App: React.FC = () => {
   const canvasTheme = useResolvedTheme(sheet.themeId);
   const theme = useUiChromeTheme(sheet.themeId);
   useSyncDocumentUiChrome(theme);
+  useSyncDocumentTypography();
   const isCanvasView = viewMode === 'canvas' && sheet.structure !== 'tree-table';
   const isSplitActive = !zenMode && !viewport.isPhone && splitMode !== 'off';
   const resolvedMobileTargetId =
@@ -427,7 +439,7 @@ export const App: React.FC = () => {
             onOpenFiles={() => setFilesOpen(true)}
             onOpenAgent={toggleAgentPanel}
             onOpenCollab={() => setCollabOpen(true)}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => openSettingsAt('general')}
           />
         ) : (
           <>
@@ -439,7 +451,8 @@ export const App: React.FC = () => {
               onStartPitch={() => setPitchOpen(true)}
               onOpenFiles={() => setFilesOpen(true)}
               onOpenTemplates={() => setTemplatesOpen(true)}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={() => openSettingsAt('general')}
+              onOpenAbout={() => openSettingsAt('about')}
               onOpenCustomTheme={openCustomThemeStudio}
               onOpenInsertLink={() => setInsertLinkOpen(true)}
               onOpenExport={() => setExportOpen(true)}
@@ -735,7 +748,7 @@ export const App: React.FC = () => {
         }}
         onOpenTemplates={() => setTemplatesOpen(true)}
         onOpenExport={() => setExportOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettingsAt('general')}
         onOpenCustomTheme={() => openCustomThemeStudio(null)}
         onOpenCollab={() => setCollabOpen(true)}
         onOpenInsertLink={() => setInsertLinkOpen(true)}
@@ -746,6 +759,7 @@ export const App: React.FC = () => {
       <SettingsModal
         open={settingsOpen}
         theme={theme}
+        initialTab={settingsInitialTab}
         onOpenCustomTheme={() => {
           setSettingsOpen(false);
           openCustomThemeStudio(null);

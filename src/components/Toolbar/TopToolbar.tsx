@@ -17,6 +17,7 @@ import {
   GitBranch,
   HelpCircle,
   History,
+  Info,
   LayoutTemplate,
   Link2,
   ListTree,
@@ -56,6 +57,7 @@ interface TopToolbarProps {
   onOpenFiles: () => void;
   onOpenTemplates: () => void;
   onOpenSettings: () => void;
+  onOpenAbout?: () => void;
   onOpenCustomTheme: (editThemeId?: string | null) => void;
   onOpenInsertLink: () => void;
   onOpenExport: () => void;
@@ -70,6 +72,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onOpenFiles,
   onOpenTemplates,
   onOpenSettings,
+  onOpenAbout,
   onOpenCustomTheme,
   onOpenInsertLink,
   onOpenExport,
@@ -995,6 +998,30 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 </div>
                 <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 opacity-50" />
               </a>
+              {onOpenAbout && (
+                <>
+                  <div className="my-1 border-t border-slate-400/15" />
+                  <button
+                    type="button"
+                    data-toolbar-help-about
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onOpenAbout();
+                    }}
+                    className={`flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition ${
+                      isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-500" />
+                    <div>
+                      <div className="text-xs font-semibold">{t('toolbar.help.aboutLabel')}</div>
+                      <div className="mt-0.5 text-[10.5px] opacity-65">
+                        {t('toolbar.help.aboutDesc')}
+                      </div>
+                    </div>
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>

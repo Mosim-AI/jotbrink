@@ -161,6 +161,11 @@ export const toolbarMessages = {
     en: 'Bug reports & feature requests on GitHub',
     'zh-TW': '在 GitHub 回報 Bug 或提出功能建議',
   },
+  'toolbar.help.aboutLabel': { en: 'About Jotbrink', 'zh-TW': '關於 Jotbrink' },
+  'toolbar.help.aboutDesc': {
+    en: 'Version info, license & local runtime',
+    'zh-TW': '版本號、授權條款與本機服務資訊',
+  },
   'toolbar.settings.title': { en: 'Global Settings', 'zh-TW': '全局設定' },
   'toolbar.inspector.title': {
     en: 'Format, Markers & Notes Inspector (Right Sidebar)',

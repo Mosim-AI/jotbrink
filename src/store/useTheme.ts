@@ -1,7 +1,9 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { applyFontToDocument } from '../core/fonts';
 import { getAllThemes, getThemeById, type MindMapTheme } from '../core/themes';
 import { applyUiChromeThemeToDocument } from '../core/uiChromeTheme';
 import { useSettingsStore } from './useSettingsStore';
+import { useWorkbookStore } from './useWorkbookStore';
 
 export function useAllThemes(): MindMapTheme[] {
   const customThemes = useSettingsStore((s) => s.settings.customThemes);
@@ -52,4 +54,36 @@ export function useSyncDocumentUiChrome(uiTheme: MindMapTheme): void {
   useEffect(() => {
     applyUiChromeThemeToDocument(uiTheme);
   }, [uiTheme]);
+}
+
+/** Wave 3 F3: 於根元件單次呼叫，將選定字體與自訂 @font-face 同步至文件並於切換後重算節點尺寸 */
+export function useSyncDocumentTypography(): void {
+  const fontPreference = useSettingsStore((s) => s.settings.fontPreference);
+  const fontCustomFamilyName = useSettingsStore((s) => s.settings.fontCustomFamilyName);
+  const customFonts = useSettingsStore((s) => s.customFonts);
+  const prevStackRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const stack = applyFontToDocument(
+      { fontPreference, fontCustomFamilyName },
+      customFonts
+    );
+    if (prevStackRef.current !== null && prevStackRef.current !== stack) {
+      useWorkbookStore.getState().clearMeasuredSizes();
+    }
+    prevStackRef.current = stack;
+
+    // Also re-measure once webfont finishes downloading (if document.fonts is available)
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      let cancelled = false;
+      void document.fonts.ready.then(() => {
+        if (!cancelled && fontPreference?.startsWith('custom:')) {
+          useWorkbookStore.getState().clearMeasuredSizes();
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [fontPreference, fontCustomFamilyName, customFonts]);
 }

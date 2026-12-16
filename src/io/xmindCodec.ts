@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { nanoid } from 'nanoid';
+import { APP_VERSION } from '../core/appVersion';
 import { detectPreliminaryMediaType } from '../core/linkDisplay';
 import { createSheetId, createTopicId, createWorkbookId } from '../core/treeOps';
 import type {
@@ -317,7 +318,7 @@ export async function exportWorkbookToXmindBlob(workbook: Workbook): Promise<Blo
     'metadata.json',
     JSON.stringify(
       {
-        creator: { name: 'Jotbrink', version: '1.2.0' },
+        creator: { name: 'Jotbrink', version: APP_VERSION },
         activeSheetId: workbook.activeSheetId,
       },
       null,

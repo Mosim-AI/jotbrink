@@ -1,6 +1,7 @@
 import { getActiveLocale, normalizeLocalePreference, type ResolvedLocale } from '../i18n/core';
 import { EN_MESSAGES, t, type TranslationKey } from '../i18n/messages';
 import { sanitizeCustomLanguagePacks } from '../i18n/packSchema';
+import { DEFAULT_FONT_PREFERENCE, normalizeFontPreference } from './fonts';
 import { sanitizeCustomThemes } from './themes';
 import type {
   AgentProfile,
@@ -440,6 +441,8 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   syncUiChromeWithTheme: true,
   lockedUiThemeId: 'rainbow-light',
   customKeybindings: {},
+  fontPreference: DEFAULT_FONT_PREFERENCE,
+  fontCustomFamilyName: '',
 };
 
 /**
@@ -511,6 +514,11 @@ export function mergeGlobalSettings(saved?: Partial<GlobalSettings> | null): Glo
         ? saved.lockedUiThemeId.trim()
         : DEFAULT_GLOBAL_SETTINGS.lockedUiThemeId,
     customKeybindings: rawKeybindings,
+    fontPreference: normalizeFontPreference(saved.fontPreference),
+    fontCustomFamilyName:
+      typeof saved.fontCustomFamilyName === 'string'
+        ? saved.fontCustomFamilyName.trim().slice(0, 120)
+        : '',
     activeAgentProfileId:
       saved.activeAgentProfileId && mergedProfiles.some((p) => p.id === saved.activeAgentProfileId)
         ? saved.activeAgentProfileId

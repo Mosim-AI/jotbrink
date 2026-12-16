@@ -1,7 +1,13 @@
 import { create } from 'zustand';
+import { DEFAULT_FONT_PREFERENCE } from '../core/fonts';
 import { DEFAULT_GLOBAL_SETTINGS, mergeGlobalSettings } from '../core/linkDisplay';
 import { sanitizeCustomTheme, sanitizeCustomThemes } from '../core/themes';
-import type { AgentProfile, GlobalSettings, MindMapTheme } from '../core/types';
+import type {
+  AgentProfile,
+  CustomFontRecord,
+  GlobalSettings,
+  MindMapTheme,
+} from '../core/types';
 import {
   normalizeLocalePreference,
   readCachedLocalePreference,
@@ -16,10 +22,17 @@ interface SettingsState {
   hydrated: boolean;
   configFilePath: string | null;
   diskSynced: boolean;
+  /** Wave 3 F3: 已上傳至 ~/.jotbrink/fonts/ 的獨立字體清單（不佔用 settings.json 512KB 上限） */
+  customFonts: CustomFontRecord[];
+  fontsDir: string | null;
+  fontsLoaded: boolean;
   /** 非持久化：自訂色票主題產生器開啟時的畫布即時預覽覆寫 */
   previewTheme: MindMapTheme | null;
   setPreviewTheme: (theme: MindMapTheme | null) => void;
   hydrateSettings: () => Promise<void>;
+  hydrateCustomFonts: () => Promise<void>;
+  uploadCustomFont: (file: File, customName?: string) => Promise<CustomFontRecord>;
+  deleteCustomFont: (fontId: string) => Promise<boolean>;
   updateSettings: (patch: Partial<GlobalSettings>) => void;
   upsertAgentProfile: (profile: AgentProfile) => void;
   setAgentProfiles: (profiles: AgentProfile[], nextActiveId?: string) => void;
@@ -76,13 +89,103 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
     hydrated: false,
     configFilePath: null,
     diskSynced: false,
+    customFonts: [],
+    fontsDir: null,
+    fontsLoaded: false,
     previewTheme: null,
 
     setPreviewTheme: (theme) => {
       set({ previewTheme: theme });
     },
 
+    hydrateCustomFonts: async () => {
+      if (typeof fetch === 'undefined') {
+        set({ fontsLoaded: true });
+        return;
+      }
+      try {
+        const res = await fetch('/api/fonts');
+        if (res.ok) {
+          const data = (await res.json()) as {
+            ok?: boolean;
+            fontsDir?: string;
+            fonts?: CustomFontRecord[];
+          };
+          if (Array.isArray(data.fonts)) {
+            set({
+              customFonts: data.fonts,
+              fontsDir: data.fontsDir ?? get().fontsDir,
+              fontsLoaded: true,
+            });
+            return;
+          }
+        }
+      } catch {
+        // Offline or non-server mode
+      }
+      set({ fontsLoaded: true });
+    },
+
+    uploadCustomFont: async (file, customName) => {
+      const arrayBuf = await file.arrayBuffer();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/octet-stream',
+        'x-font-filename': encodeURIComponent(file.name),
+      };
+      if (customName?.trim()) {
+        headers['x-font-name'] = encodeURIComponent(customName.trim());
+      }
+      const res = await fetch('/api/fonts', {
+        method: 'POST',
+        headers,
+        body: arrayBuf,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        font?: CustomFontRecord;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.font) {
+        throw new Error(data.error || 'Failed to upload custom font');
+      }
+      const saved = data.font;
+      set((state) => ({
+        customFonts: [saved, ...state.customFonts.filter((f) => f.id !== saved.id)],
+        fontsLoaded: true,
+      }));
+      // Automatically activate newly uploaded font
+      get().updateSettings({
+        fontPreference: `custom:${saved.id}`,
+        fontCustomFamilyName: saved.family,
+      });
+      return saved;
+    },
+
+    deleteCustomFont: async (fontId) => {
+      let ok = false;
+      try {
+        const res = await fetch(`/api/fonts/${encodeURIComponent(fontId)}`, {
+          method: 'DELETE',
+        });
+        ok = res.ok;
+      } catch {
+        ok = false;
+      }
+      if (!ok) return false;
+      set((state) => ({
+        customFonts: state.customFonts.filter((f) => f.id !== fontId),
+      }));
+      if (get().settings.fontPreference === `custom:${fontId}`) {
+        get().updateSettings({
+          fontPreference: DEFAULT_FONT_PREFERENCE,
+          fontCustomFamilyName: '',
+        });
+      }
+      return true;
+    },
+
     hydrateSettings: async () => {
+      void get().hydrateCustomFonts();
       // 1. Prefer standalone disk config file (~/.jotbrink/settings.json)
       if (typeof fetch !== 'undefined') {
         try {
