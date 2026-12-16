@@ -76,7 +76,7 @@ export interface ToolbarActionExtension {
 }
 
 export interface InspectorSectionContext extends ExtensionUiContext {
-  topic: TopicNode;
+  topic: TopicNode | null;
   sectionCls: string;
   isDark: boolean;
 }

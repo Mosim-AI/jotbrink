@@ -2045,9 +2045,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           ? exists && get().selectedTopicId === id
             ? next[next.length - 1]
             : id
-          : getActiveSheet(get().workbook).rootTopicId;
+          : null;
       set({
-        selectedTopicIds: next.length > 0 ? next : [nextPrimary],
+        selectedTopicIds: next,
         selectedTopicId: nextPrimary,
         editingTopicId: null,
       });
@@ -2056,8 +2056,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     setSelectedTopicIds: (ids) => {
       const unique = Array.from(new Set(ids));
       if (unique.length === 0) {
-        const rootId = getActiveSheet(get().workbook).rootTopicId;
-        set({ selectedTopicIds: [rootId], selectedTopicId: rootId });
+        set({ selectedTopicIds: [], selectedTopicId: null, editingTopicId: null });
         return;
       }
       set({
@@ -2096,7 +2095,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     },
 
     clearMultiSelection: () => {
-      const primary = get().selectedTopicId ?? getActiveSheet(get().workbook).rootTopicId;
+      const primary = get().selectedTopicId;
       set({ selectedTopicIds: primary ? [primary] : [] });
     },
 
@@ -3119,7 +3118,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
             id: newRelId,
             sourceTopicId: srcId,
             targetTopicId,
-            title: t('annotation.relationship'),
+            title: '',
+            showBorder: false,
             dashed: true,
             arrowMode: 'end',
           });

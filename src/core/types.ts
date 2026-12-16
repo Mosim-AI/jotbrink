@@ -171,6 +171,8 @@ export interface RelationshipItem {
   sourceTopicId: string;
   targetTopicId: string;
   title?: string;
+  /** 是否在關聯文字外圍顯示外框（預設 false，僅顯示純文字） */
+  showBorder?: boolean;
   color?: string;
   dashed?: boolean;
   /** 箭頭模式：'end' 單向箭頭（預設）、'both' 雙向箭頭、'none' 無箭頭 */

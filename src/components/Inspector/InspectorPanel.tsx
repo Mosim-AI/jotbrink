@@ -239,7 +239,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
   if (!inspectorOpen) return null;
 
   const isDark = theme.isDark;
-  const topic = selectedTopicId ? sheet.topics[selectedTopicId] : sheet.topics[sheet.rootTopicId];
+  const topic = selectedTopicId ? sheet.topics[selectedTopicId] ?? null : null;
   const rollup = topic ? computeDescendantTaskRollup(sheet, topic.id) : null;
   const isMulti = selectedTopicIds.length > 1;
   const isAlreadyFloating = topic ? isFloatingRoot(sheet, topic.id) : false;
@@ -390,7 +390,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
 
       {/* Body */}
       <div className="flex-1 space-y-3.5 overflow-y-auto p-3.5 text-xs">
-        {tab === 'topic' && topic ? (
+        {tab === 'topic' ? (
+          topic ? (
           <>
             {/* Selected Topic / Multi-Select Summary & Quick Selection/Detach Tools */}
             {isMulti ? (
@@ -1408,6 +1409,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   ));
               })()}
           </>
+          ) : (
+            <div
+              data-inspector-empty-selection="true"
+              className={`rounded-xl border border-dashed px-4 py-8 text-center text-xs opacity-70 ${sectionCls}`}
+            >
+              {t('inspector.empty.noSelection')}
+            </div>
+          )
         ) : (
           /* Sheet & File Settings Tab */
           <>

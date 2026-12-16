@@ -29,6 +29,10 @@ export const inspectorMessages = {
     'zh-TW': '已選取自由主題（可拖曳移動）',
   },
   'inspector.selected.topic': { en: 'Selected Topic', 'zh-TW': '已選取節點' },
+  'inspector.empty.noSelection': {
+    en: 'Click a topic on the canvas to inspect or edit its properties.',
+    'zh-TW': '請點擊畫布上的節點以檢視或編輯屬性。',
+  },
   'inspector.select.subtree': { en: 'Subtree', 'zh-TW': '選整棵樹' },
   'inspector.select.subtreeTitle': {
     en: 'Select this topic and all descendants for batch editing',
@@ -435,6 +439,10 @@ export const inspectorMessages = {
   'split.note.visualPlaceholder': {
     en: 'Write notes naturally like in Notion or Word — use the toolbar above for headings, checklists, lists, or tables (saved as standard Markdown)…',
     'zh-TW': '直接在此像 Notion / Word 一樣直觀輸入筆記，點上方工具列即可套用標題、待辦方塊、清單或表格（底層自動存為標準 Markdown）…',
+  },
+  'split.note.noSelection': {
+    en: 'Select a topic on the canvas to view or edit its note.',
+    'zh-TW': '請在畫布上點選節點以檢視或編輯備註。',
   },
   'split.note.headerTitle': { en: '{title} — Notes', 'zh-TW': '{title} — 獨立筆記' },
   'split.note.pinned': { en: 'Pinned', 'zh-TW': '已釘選' },

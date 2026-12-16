@@ -613,6 +613,7 @@ export function applyAtomicOpToWorkbook(
             sourceTopicId: src,
             targetTopicId: tgt,
             title: typeof op.payload.title === 'string' && op.payload.title.trim() ? op.payload.title.trim() : undefined,
+            showBorder: typeof op.payload.showBorder === 'boolean' ? op.payload.showBorder : false,
             color: typeof op.payload.color === 'string' && op.payload.color.trim() ? op.payload.color.trim() : '#EC4899',
             dashed: op.payload.dashed !== false,
             arrowMode:
@@ -632,6 +633,7 @@ export function applyAtomicOpToWorkbook(
           const item = sheet.relationships.find((r) => r.id === id);
           if (!item) return;
           if (typeof op.payload.title === 'string') item.title = op.payload.title.trim() || undefined;
+          if (typeof op.payload.showBorder === 'boolean') item.showBorder = op.payload.showBorder;
           if (typeof op.payload.color === 'string' && op.payload.color.trim()) item.color = op.payload.color.trim();
           if (typeof op.payload.dashed === 'boolean') item.dashed = op.payload.dashed;
           if (op.payload.arrowMode === 'end' || op.payload.arrowMode === 'both' || op.payload.arrowMode === 'none') {

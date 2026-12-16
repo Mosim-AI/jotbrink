@@ -435,9 +435,14 @@ export function generateSvgString(
       r.arrowMode !== 'none' ? `<polygon points="${r.arrowPoints}" fill="${r.color}" />` : '';
     const startArrow =
       r.arrowMode === 'both' ? `<polygon points="${r.startArrowPoints}" fill="${r.color}" />` : '';
-    const labelPart = r.title
-      ? `<rect x="${(r.midX - Math.max(36, r.title.length * 5.5 + 12)).toFixed(1)}" y="${(r.midY - 11).toFixed(1)}" width="${Math.max(72, r.title.length * 11 + 24)}" height="22" rx="11" fill="${theme.nodeBg}" stroke="${r.color}" stroke-width="1.2" />
-         <text x="${r.midX.toFixed(1)}" y="${(r.midY + 4).toFixed(1)}" fill="${r.color}" font-size="11" font-weight="600" text-anchor="middle">${escapeXml(r.title)}</text>`
+    const trimmedTitle = (r.title ?? '').trim();
+    const labelW = Math.max(72, trimmedTitle.length * 11 + 24);
+    const labelPart = trimmedTitle
+      ? r.showBorder
+        ? `<rect x="${(r.midX - labelW / 2).toFixed(1)}" y="${(r.midY - 11).toFixed(1)}" width="${labelW}" height="22" rx="11" fill="${theme.nodeBg}" stroke="${r.color}" stroke-width="1.2" />
+         <text x="${r.midX.toFixed(1)}" y="${(r.midY + 4).toFixed(1)}" fill="${r.color}" font-size="11" font-weight="600" text-anchor="middle">${escapeXml(trimmedTitle)}</text>`
+        : `<rect x="${(r.midX - labelW / 2).toFixed(1)}" y="${(r.midY - 10).toFixed(1)}" width="${labelW}" height="20" rx="6" fill="${theme.canvasBg}" fill-opacity="0.88" stroke="none" />
+         <text x="${r.midX.toFixed(1)}" y="${(r.midY + 4).toFixed(1)}" fill="${r.color}" font-size="11" font-weight="600" text-anchor="middle">${escapeXml(trimmedTitle)}</text>`
       : '';
     return `<g data-rel-id="${escapeXml(r.id)}">
       <path d="${r.path}" fill="none" stroke="${r.color}" stroke-width="2" ${dash} />

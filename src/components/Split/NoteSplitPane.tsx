@@ -87,21 +87,24 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
     }
 
     const activeSheet = getActiveSheet(workbook);
-    const activeId =
+    const activeTopic =
       selectedTopicId && activeSheet.topics[selectedTopicId]
-        ? selectedTopicId
-        : activeSheet.rootTopicId;
-    const activeTopic = activeSheet.topics[activeId] ?? activeSheet.topics[activeSheet.rootTopicId];
+        ? activeSheet.topics[selectedTopicId]
+        : null;
     return {
       wb: workbook,
       sheet: activeSheet,
       topic: activeTopic,
-      target: { workbookId: workbook.id, sheetId: activeSheet.id, topicId: activeTopic.id },
+      target: activeTopic
+        ? { workbookId: workbook.id, sheetId: activeSheet.id, topicId: activeTopic.id }
+        : null,
       isPinned: false,
     };
   }, [notePinnedTarget, workbook, openWorkbooks, selectedTopicId]);
 
-  const targetKey = `${resolved.target.workbookId}:${resolved.target.sheetId}:${resolved.target.topicId}`;
+  const targetKey = resolved.target
+    ? `${resolved.target.workbookId}:${resolved.target.sheetId}:${resolved.target.topicId}`
+    : 'none';
   const noteText = resolved.topic?.note ?? '';
 
   // Keep latest target & callback in refs so TipTap's onUpdate always writes to the right node
@@ -151,6 +154,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
       },
     },
     onUpdate: ({ editor: ed }) => {
+      if (!targetRef.current) return;
       const md = tiptapJsonToMarkdown(ed.getJSON());
       lastSyncedRef.current = { key: targetKeyRef.current, md };
       updateNoteRef.current(targetRef.current, md);
@@ -182,7 +186,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
 
   const breadcrumb = useMemo(() => {
     const names: string[] = [];
-    let cur: typeof resolved.topic | undefined = resolved.topic;
+    let cur = resolved.topic ?? undefined;
     const seen = new Set<string>();
     while (cur && !seen.has(cur.id)) {
       seen.add(cur.id);
@@ -193,6 +197,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
   }, [resolved, t]);
 
   const handleRawMarkdownChange = (nextText: string) => {
+    if (!resolved.target) return;
     updateNoteOnTarget(resolved.target, nextText);
   };
 
@@ -229,6 +234,37 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
 
   const charCount = noteText.length;
   const lineCount = noteText ? noteText.split(/\r?\n/).length : 0;
+
+  if (!resolved.topic) {
+    return (
+      <section
+        data-note-split-pane="open"
+        data-note-empty-selection="true"
+        onMouseDown={onActivate}
+        className={`flex h-full flex-1 w-full min-w-0 flex-col overflow-hidden transition ${bgCls} ${
+          isActive ? 'ring-2 ring-inset ring-indigo-500/70' : ''
+        }`}
+      >
+        <div className={`flex items-center justify-between gap-2 border-b px-3.5 py-2 ${subBarCls}`}>
+          <div className="min-w-0 flex items-center gap-2">
+            <StickyNote className="h-4 w-4 shrink-0 text-amber-500" />
+            <span className="truncate text-xs font-bold">{resolved.wb.name}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            title={t('split.note.closeTitle')}
+            className="rounded-lg p-1 opacity-65 transition hover:bg-slate-500/15 hover:opacity-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="flex flex-1 items-center justify-center p-6 text-center text-xs opacity-65">
+          {t('split.note.noSelection')}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section

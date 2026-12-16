@@ -303,6 +303,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
             </div>
             <textarea
               ref={textareaRef}
+              data-topic-edit-id={topic.id}
               value={draftTitle}
               rows={2}
               onChange={(e) => {
@@ -317,8 +318,8 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                 isComposingRef.current = false;
               }}
               onKeyDown={handleKeyDownEditor}
-              onBlur={() =>
-                onCommitEdit(topic.id, draftTitle.trim() || topic.title || link.url, 'none')
+              onBlur={(e) =>
+                onCommitEdit(topic.id, e.currentTarget.value.trim() || topic.title || link.url, 'none')
               }
               className="w-full resize-none rounded-md border border-indigo-400/60 bg-transparent px-2 py-1 text-sm font-medium outline-none"
               style={{ color: isRoot ? theme.rootText : theme.nodeText }}
@@ -685,6 +686,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
           <div className={isRoot ? 'px-5 py-3' : isMain ? 'px-4 py-2' : 'px-3.5 py-1.5'}>
             <textarea
               ref={textareaRef}
+              data-topic-edit-id={topic.id}
               value={draftTitle}
               rows={1}
               onChange={(e) => {
@@ -713,8 +715,8 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                   }
                 }
               }}
-              onBlur={() =>
-                onCommitEdit(topic.id, draftTitle.trim() || topic.title || t('topic.blank'), 'none')
+              onBlur={(e) =>
+                onCommitEdit(topic.id, e.currentTarget.value.trim() || topic.title || t('topic.blank'), 'none')
               }
               className={`min-w-[80px] max-w-[300px] resize-none bg-transparent text-center outline-none ${
                 isRoot ? 'text-[17px] font-bold' : isMain ? 'text-[14.5px] font-semibold' : 'text-[13.5px] font-medium'
@@ -1117,25 +1119,23 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
             isLinkingMode && !isLinkingSource ? 'hover:ring-2 hover:ring-pink-500' : ''
           }`}
         >
-          {/* High-Contrast Primary Selection Corner Focus Handles (Phase 9.1) */}
+          {/* MindNode-style Left/Right Midpoint Selection Handles (B1: avoid overlapping collapse pill) */}
           {isSelected && !isEditing && (
             <div data-selection-handles="primary" className="pointer-events-none">
-              <span
-                style={{ borderColor: theme.selectionRing }}
-                className="absolute -left-1.5 -top-1.5 z-30 h-2.5 w-2.5 rounded-full border-2 bg-white shadow-xs"
-              />
-              <span
-                style={{ borderColor: theme.selectionRing }}
-                className="absolute -right-1.5 -top-1.5 z-30 h-2.5 w-2.5 rounded-full border-2 bg-white shadow-xs"
-              />
-              <span
-                style={{ borderColor: theme.selectionRing }}
-                className="absolute -bottom-1.5 -left-1.5 z-30 h-2.5 w-2.5 rounded-full border-2 bg-white shadow-xs"
-              />
-              <span
-                style={{ borderColor: theme.selectionRing }}
-                className="absolute -bottom-1.5 -right-1.5 z-30 h-2.5 w-2.5 rounded-full border-2 bg-white shadow-xs"
-              />
+              {!(!isRoot && hasChildren && collapseOnLeft) && (
+                <span
+                  data-selection-handle="left"
+                  style={{ borderColor: theme.selectionRing }}
+                  className="absolute -left-1.5 top-1/2 z-30 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 bg-white shadow-xs"
+                />
+              )}
+              {!(!isRoot && hasChildren && !collapseOnLeft) && (
+                <span
+                  data-selection-handle="right"
+                  style={{ borderColor: theme.selectionRing }}
+                  className="absolute -right-1.5 top-1/2 z-30 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 bg-white shadow-xs"
+                />
+              )}
             </div>
           )}
 

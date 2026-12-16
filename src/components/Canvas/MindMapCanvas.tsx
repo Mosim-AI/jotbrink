@@ -695,37 +695,43 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       [fitToView, zoomAroundCenter, layout]
     );
 
-    // Wheel zoom (Ctrl+Wheel) & smooth pan (Wheel)
+    // B7: Wheel defaults to cursor-centered zoom (no Ctrl needed; right-click pans canvas)
     useEffect(() => {
       const el = viewportRef.current;
       if (!el) return;
 
       const handleWheel = (e: WheelEvent) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('textarea, [data-allow-wheel-scroll="true"]')) {
+          return;
+        }
         e.preventDefault();
-        if (e.ctrlKey || e.metaKey) {
-          const rect = el.getBoundingClientRect();
-          const mx = e.clientX - rect.left;
-          const my = e.clientY - rect.top;
-          const zoomFactor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-
-          setCamera((prev) => {
-            const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev.zoom * zoomFactor));
-            const ratio = nextZoom / prev.zoom;
-            return {
-              x: mx - (mx - prev.x) * ratio,
-              y: my - (my - prev.y) * ratio,
-              zoom: nextZoom,
-            };
-          });
-        } else {
-          const dx = e.shiftKey ? -e.deltaY : -e.deltaX;
-          const dy = e.shiftKey ? 0 : -e.deltaY;
+        if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
+          const dx = -e.deltaY - e.deltaX;
           setCamera((prev) => ({
             ...prev,
             x: prev.x + dx,
-            y: prev.y + dy,
           }));
+          return;
         }
+        const rect = el.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const normalizedDelta =
+          e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+        const clampedDelta = Math.max(-180, Math.min(180, normalizedDelta));
+        const sensitivity = e.ctrlKey || e.metaKey ? 0.0024 : 0.0012;
+        const zoomFactor = Math.exp(-clampedDelta * sensitivity);
+
+        setCamera((prev) => {
+          const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev.zoom * zoomFactor));
+          const ratio = nextZoom / prev.zoom;
+          return {
+            x: mx - (mx - prev.x) * ratio,
+            y: my - (my - prev.y) * ratio,
+            zoom: nextZoom,
+          };
+        });
       };
 
       el.addEventListener('wheel', handleWheel, { passive: false });
@@ -778,6 +784,11 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           if (selectedTopicIds.length > 1) {
             e.preventDefault();
             clearMultiSelection();
+            return;
+          }
+          if (selectedTopicId) {
+            e.preventDefault();
+            selectTopic(null);
             return;
           }
           if (canvasTool === 'select') {
@@ -867,8 +878,8 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         if (matchesShortcutEvent(e, 'topic.startRelationship', kb)) {
           e.preventDefault();
           e.stopPropagation();
-          const srcId = selectedTopicId ?? sheet.rootTopicId;
-          if (srcId && sheet.topics[srcId]) {
+          const srcId = selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : null;
+          if (srcId) {
             setSelectedRelationshipId(null);
             setSelectedInkLayerId(null);
             startRelationshipLinking(srcId);
@@ -891,7 +902,8 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         }
         if (matchesShortcutEvent(e, 'topic.detachFloating', kb)) {
           e.preventDefault();
-          const currentId = selectedTopicId ?? sheet.rootTopicId;
+          const currentId = selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : null;
+          if (!currentId) return;
           const nodeL = layout.nodes[currentId];
           const rawX = (nodeL?.x ?? 220) + 48;
           const rawY = (nodeL?.y ?? 120) + 36;
@@ -902,12 +914,16 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           return;
         }
         if (isMod && e.key.toLowerCase() === 'c') {
-          const md = copySubtree(selectedTopicId ?? sheet.rootTopicId);
+          const currentId = selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : null;
+          if (!currentId) return;
+          const md = copySubtree(currentId);
           if (md) void navigator.clipboard?.writeText(md).catch(() => {});
           return;
         }
         if (isMod && e.key.toLowerCase() === 'x') {
-          const md = cutSubtree(selectedTopicId ?? sheet.rootTopicId);
+          const currentId = selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : null;
+          if (!currentId) return;
+          const md = cutSubtree(currentId);
           if (md) void navigator.clipboard?.writeText(md).catch(() => {});
           return;
         }
@@ -927,23 +943,23 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           return;
         }
 
-        const currentId = selectedTopicId ?? sheet.rootTopicId;
+        const currentId = selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : null;
 
         if (matchesShortcutEvent(e, 'topic.addChild', kb)) {
           e.preventDefault();
-          addChild(currentId, true);
+          if (currentId) addChild(currentId, true);
           return;
         }
 
         if (matchesShortcutEvent(e, 'topic.addSibling', kb, { allowExtraShift: true })) {
           e.preventDefault();
-          addSibling(currentId, e.shiftKey ? 'before' : 'after', true);
+          if (currentId) addSibling(currentId, e.shiftKey ? 'before' : 'after', true);
           return;
         }
 
         if (matchesShortcutEvent(e, 'topic.edit', kb)) {
           e.preventDefault();
-          startEditing(currentId);
+          if (currentId) startEditing(currentId);
           return;
         }
 
@@ -980,7 +996,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
             batchRemoveTopics(selectedTopicIds);
             return;
           }
-          if (currentId !== sheet.rootTopicId) {
+          if (currentId && currentId !== sheet.rootTopicId) {
             e.preventDefault();
             removeTopic(currentId);
           }
@@ -989,12 +1005,12 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
 
         if (matchesShortcutEvent(e, 'topic.reorderUp', kb)) {
           e.preventDefault();
-          reorderTopic(currentId, 'up');
+          if (currentId) reorderTopic(currentId, 'up');
           return;
         }
         if (matchesShortcutEvent(e, 'topic.reorderDown', kb)) {
           e.preventDefault();
-          reorderTopic(currentId, 'down');
+          if (currentId) reorderTopic(currentId, 'down');
           return;
         }
 
@@ -1005,6 +1021,10 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           e.key === 'ArrowRight'
         ) {
           e.preventDefault();
+          if (!currentId) {
+            selectTopic(sheet.rootTopicId);
+            return;
+          }
           const dir =
             e.key === 'ArrowUp'
               ? 'up'
@@ -1022,7 +1042,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
 
         if (matchesShortcutEvent(e, 'topic.toggleCollapse', kb)) {
           e.preventDefault();
-          toggleTopicCollapse(currentId);
+          if (currentId) toggleTopicCollapse(currentId);
         }
       };
 
@@ -1038,8 +1058,9 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           spaceHeldRef.current = false;
           setSpacePanActive(false);
           if (!spacePannedRef.current && !editingTopicId) {
-            const currentId = selectedTopicId ?? sheet.rootTopicId;
-            startEditing(currentId);
+            const currentId =
+              selectedTopicId && sheet.topics[selectedTopicId] ? selectedTopicId : null;
+            if (currentId) startEditing(currentId);
           }
           spacePannedRef.current = false;
         }
@@ -1203,6 +1224,32 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       t,
     ]);
 
+    // B12: Commit pending inline edit draft before unmounting <textarea> on canvas/ink mousedown
+    const commitActiveEditing = useCallback(() => {
+      if (!editingTopicId) return;
+      const activeEl = document.activeElement;
+      if (
+        activeEl instanceof HTMLTextAreaElement &&
+        activeEl.dataset.topicEditId === editingTopicId
+      ) {
+        activeEl.blur();
+        return;
+      }
+      const editTextarea = viewportRef.current?.querySelector<HTMLTextAreaElement>(
+        `textarea[data-topic-edit-id="${CSS.escape(editingTopicId)}"]`
+      );
+      if (editTextarea) {
+        const val = editTextarea.value.trim();
+        const existing = sheet.topics[editingTopicId];
+        updateTopicTitle(
+          editingTopicId,
+          val || existing?.title || existing?.link?.url || t('topic.blank'),
+          true
+        );
+      }
+      stopEditing();
+    }, [editingTopicId, sheet.topics, updateTopicTitle, stopEditing, t]);
+
     const handleCommitEdit = useCallback(
       (id: string, value: string, actionAfter: 'none' | 'child' | 'sibling' = 'none') => {
         updateTopicTitle(id, value, true);
@@ -1278,7 +1325,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
     const handleStartInkLayerMove = useCallback(
       (layerId: string, e: React.MouseEvent) => {
         if (!isActivePane) onRequestActivatePane?.();
-        if (editingTopicId) stopEditing();
+        if (editingTopicId) commitActiveEditing();
         setSelectedRelationshipId(null);
         setSelectedInkLayerId(layerId);
 
@@ -1328,7 +1375,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         isActivePane,
         onRequestActivatePane,
         editingTopicId,
-        stopEditing,
+        commitActiveEditing,
         inkLayers,
         camera.zoom,
         updateInkLayerTransform,
@@ -1338,7 +1385,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
     const handleStartInkLayerRotate = useCallback(
       (layerId: string, e: React.MouseEvent) => {
         if (!isActivePane) onRequestActivatePane?.();
-        if (editingTopicId) stopEditing();
+        if (editingTopicId) commitActiveEditing();
         setSelectedRelationshipId(null);
         setSelectedInkLayerId(layerId);
 
@@ -1405,7 +1452,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         isActivePane,
         onRequestActivatePane,
         editingTopicId,
-        stopEditing,
+        commitActiveEditing,
         inkLayers,
         camera.x,
         camera.y,
@@ -1422,7 +1469,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       e.stopPropagation();
       e.preventDefault();
       if (!isActivePane) onRequestActivatePane?.();
-      if (editingTopicId) stopEditing();
+      if (editingTopicId) commitActiveEditing();
       if (colorPopoverOpen) setColorPopoverOpen(false);
 
       const el = viewportRef.current;
@@ -1585,7 +1632,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       if (e.touches.length !== 1) return;
       e.stopPropagation();
       if (!isActivePane) onRequestActivatePane?.();
-      if (editingTopicId) stopEditing();
+      if (editingTopicId) commitActiveEditing();
       if (colorPopoverOpen) setColorPopoverOpen(false);
 
       const el = viewportRef.current;
@@ -1822,7 +1869,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
 
     const handleCanvasMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
       if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
-      if (editingTopicId) stopEditing();
+      if (editingTopicId) commitActiveEditing();
       if (selectedRelationshipId) setSelectedRelationshipId(null);
       if (selectedInkLayerId) setSelectedInkLayerId(null);
       stopPanning();
@@ -1882,7 +1929,12 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
 
             if (hitIds.length > 0) {
               setSelectedTopicIds(hitIds);
+            } else {
+              selectTopic(null);
             }
+          } else {
+            // B2: Plain click on blank canvas clears selection
+            selectTopic(null);
           }
         };
 
@@ -1902,6 +1954,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         camX: camera.x,
         camY: camera.y,
       };
+      let panMoved = false;
       panStartRef.current = start;
       setIsPanning(true);
 
@@ -1915,8 +1968,13 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           stopPanning();
           return;
         }
-        const nextX = start.camX + (ev.clientX - start.clientX);
-        const nextY = start.camY + (ev.clientY - start.clientY);
+        const deltaX = ev.clientX - start.clientX;
+        const deltaY = ev.clientY - start.clientY;
+        if (Math.abs(deltaX) >= 4 || Math.abs(deltaY) >= 4) {
+          panMoved = true;
+        }
+        const nextX = start.camX + deltaX;
+        const nextY = start.camY + deltaY;
         setCamera((prev) => ({
           ...prev,
           x: nextX,
@@ -1926,6 +1984,10 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
 
       const handleWindowMouseUp = () => {
         stopPanning();
+        // B2: Plain left-click on blank canvas in pan mode also clears selection
+        if (e.button === 0 && !isSpacePan && !panMoved && isActivePane) {
+          selectTopic(null);
+        }
       };
 
       // Attach synchronously in capture phase so fast clicks or toolbar mouseups can never be missed
@@ -2276,6 +2338,9 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
 
     const handleSelectTopic = useCallback(
       (id: string) => {
+        if (editingTopicId && editingTopicId !== id) {
+          commitActiveEditing();
+        }
         setSelectedRelationshipId(null);
         setSelectedInkLayerId(null);
         if (!isActivePane) {
@@ -2294,11 +2359,23 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         }
         selectTopic(id);
       },
-      [isActivePane, isSameWorkbookAsStore, onRequestActivatePane, linkingSourceId, completeRelationshipTo, selectTopic]
+      [
+        editingTopicId,
+        commitActiveEditing,
+        isActivePane,
+        isSameWorkbookAsStore,
+        onRequestActivatePane,
+        linkingSourceId,
+        completeRelationshipTo,
+        selectTopic,
+      ]
     );
 
     const handleToggleMultiSelect = useCallback(
       (id: string) => {
+        if (editingTopicId) {
+          commitActiveEditing();
+        }
         setSelectedRelationshipId(null);
         setSelectedInkLayerId(null);
         if (!isActivePane) {
@@ -2306,7 +2383,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
         }
         toggleTopicSelection(id);
       },
-      [isActivePane, onRequestActivatePane, toggleTopicSelection]
+      [editingTopicId, commitActiveEditing, isActivePane, onRequestActivatePane, toggleTopicSelection]
     );
 
     const handleJumpToWorld = useCallback(

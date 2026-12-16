@@ -370,6 +370,12 @@ export const canvasMessages = {
   'canvas.annotation.switchDashedTitle': { en: 'Switch to dashed line', 'zh-TW': '切換為虛線' },
   'canvas.annotation.dashedShort': { en: 'Dash', 'zh-TW': '虛' },
   'canvas.annotation.solidShort': { en: 'Solid', 'zh-TW': '實' },
+  'canvas.annotation.showBorderTitle': { en: 'Show label border', 'zh-TW': '顯示文字外框' },
+  'canvas.annotation.hideBorderTitle': { en: 'Hide label border', 'zh-TW': '隱藏文字外框' },
+  'canvas.annotation.borderOnShort': { en: 'Box', 'zh-TW': '框' },
+  'canvas.annotation.borderOffShort': { en: 'No Box', 'zh-TW': '無框' },
+  'canvas.annotation.addLabelShort': { en: '+ Label', 'zh-TW': '+ 文字' },
+  'canvas.annotation.labelInputPlaceholder': { en: 'Label…', 'zh-TW': '輸入文字…' },
   'canvas.annotation.resetCurveTitle': {
     en: 'Reset to default smooth curve',
     'zh-TW': '重置為預設流暢弧線',

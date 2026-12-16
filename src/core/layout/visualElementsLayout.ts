@@ -48,6 +48,7 @@ export interface RelationshipGeometry {
   arrowMode: 'end' | 'both' | 'none';
   color: string;
   dashed: boolean;
+  showBorder: boolean;
 }
 
 /**
@@ -428,6 +429,7 @@ export function computeRelationshipsLayout(
       arrowMode: item.arrowMode ?? 'end',
       color,
       dashed: item.dashed ?? true,
+      showBorder: item.showBorder ?? false,
     });
   }
 

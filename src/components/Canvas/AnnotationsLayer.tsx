@@ -550,7 +550,8 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                       onMouseDown={(e) => startMidpointDrag(e, r, true)}
                       onDoubleClick={(e) => {
                         e.stopPropagation();
-                        onResetRelationshipCurve?.(r.id);
+                        onSelectRelationship?.(r.id);
+                        setEditing({ kind: 'relationship', id: r.id, draft: r.title ?? '' });
                       }}
                     />
 
@@ -675,10 +676,17 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
               {relationships.map((r) => {
                 const isEditingThis = editing?.kind === 'relationship' && editing.id === r.id;
                 const isSelectedRel = selectedRelationshipId === r.id;
+                const trimmedTitle = (r.title ?? '').trim();
+                const hasTitle = trimmedTitle.length > 0;
+                if (!isEditingThis && !isSelectedRel && !hasTitle) {
+                  return null;
+                }
+                const showChromeBox = isSelectedRel || isEditingThis || r.showBorder;
                 return (
                   <div
                     key={r.id}
                     data-relationship-pill={r.id}
+                    data-relationship-border={r.showBorder ? 'true' : 'false'}
                     onMouseDown={(e) => {
                       if (isEditingThis) {
                         e.stopPropagation();
@@ -690,17 +698,22 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                       transform: isSelectedRel
                         ? `translate3d(${r.midX}px, ${r.midY - 24}px, 0) translate(-50%, -50%)`
                         : `translate3d(${r.midX}px, ${r.midY}px, 0) translate(-50%, -50%)`,
-                      borderColor: r.color,
-                      backgroundColor: theme.nodeBg,
+                      borderColor: showChromeBox ? r.color : 'transparent',
+                      backgroundColor: showChromeBox ? theme.nodeBg : `${theme.canvasBg}E6`,
                       color: r.color,
                       boxShadow: isSelectedRel ? `0 0 0 2.5px ${r.color}44` : undefined,
                     }}
-                    className="pointer-events-auto group/rel absolute left-0 top-0 flex w-max items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shadow-sm transition-shadow"
+                    className={`pointer-events-auto group/rel absolute left-0 top-0 flex w-max items-center gap-1 text-[11px] font-semibold transition-shadow ${
+                      showChromeBox
+                        ? 'rounded-full border px-2.5 py-0.5 shadow-sm'
+                        : 'rounded px-1.5 py-0.5'
+                    }`}
                   >
                     {isEditingThis ? (
                       <input
                         autoFocus
                         value={editing.draft}
+                        placeholder={t('canvas.annotation.labelInputPlaceholder')}
                         onChange={(e) => setEditing({ ...editing, draft: e.target.value })}
                         onBlur={commitEdit}
                         onKeyDown={(e) => {
@@ -710,7 +723,7 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                         }}
                         className="w-24 bg-transparent text-center text-[11px] font-semibold outline-none"
                       />
-                    ) : (
+                    ) : hasTitle ? (
                       <span
                         onDoubleClick={(e) => {
                           e.stopPropagation();
@@ -719,8 +732,22 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                         title={t('canvas.annotation.relationshipLabelTitle')}
                         className="cursor-grab select-none active:cursor-grabbing"
                       >
-                        {r.title || t('annotation.relationship')}
+                        {trimmedTitle}
                       </span>
+                    ) : (
+                      <button
+                        type="button"
+                        data-rel-add-label={r.id}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditing({ kind: 'relationship', id: r.id, draft: '' });
+                        }}
+                        title={t('canvas.annotation.relationshipLabelTitle')}
+                        className="rounded-full px-1 text-[10px] font-medium opacity-75 transition hover:bg-slate-500/15 hover:opacity-100"
+                      >
+                        {t('canvas.annotation.addLabelShort')}
+                      </button>
                     )}
 
                     {isSelectedRel && (
@@ -761,6 +788,27 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                         >
                           {r.dashed ? t('canvas.annotation.dashedShort') : t('canvas.annotation.solidShort')}
                         </button>
+                        <button
+                          type="button"
+                          data-rel-border-toggle={r.id}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUpdateRelationship(r.id, { showBorder: !r.showBorder });
+                          }}
+                          title={
+                            r.showBorder
+                              ? t('canvas.annotation.hideBorderTitle')
+                              : t('canvas.annotation.showBorderTitle')
+                          }
+                          className={`rounded-full px-1 text-[9.5px] font-bold transition hover:bg-slate-500/15 hover:opacity-100 ${
+                            r.showBorder ? 'opacity-100 underline' : 'opacity-75'
+                          }`}
+                        >
+                          {r.showBorder
+                            ? t('canvas.annotation.borderOnShort')
+                            : t('canvas.annotation.borderOffShort')}
+                        </button>
                       </>
                     )}
 
@@ -780,19 +828,21 @@ export const AnnotationsLayer: React.FC<AnnotationsLayerProps> = React.memo(
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (selectedRelationshipId === r.id) onSelectRelationship?.(null);
-                        onRemoveRelationship(r.id);
-                      }}
-                      title={t('canvas.annotation.deleteRelationshipTitle')}
-                      className="rounded-full p-0.5 opacity-60 transition hover:bg-rose-500/15 hover:text-rose-500 hover:opacity-100"
-                    >
-                      <X className="h-2.5 w-2.5" />
-                    </button>
+                    {isSelectedRel && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (selectedRelationshipId === r.id) onSelectRelationship?.(null);
+                          onRemoveRelationship(r.id);
+                        }}
+                        title={t('canvas.annotation.deleteRelationshipTitle')}
+                        className="rounded-full p-0.5 opacity-60 transition hover:bg-rose-500/15 hover:text-rose-500 hover:opacity-100"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
                   </div>
                 );
               })}
