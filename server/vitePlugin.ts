@@ -9,6 +9,7 @@ import { handleFontsHttp } from './fontsHandler.ts';
 import { handleHistoryHttp } from './historyHandler.ts';
 import { handleLinkPreviewHttp } from './linkPreviewHandler.ts';
 import { handleMcpBridgeHttp } from './mcpBridgeHandler.ts';
+import { createCollabControlHandler } from './collabControlHandler.ts';
 import {
   attachServerPlugins,
   dispatchPluginHttp,
@@ -16,7 +17,7 @@ import {
   type ServerPlugin,
   type ServerPluginContext,
 } from './pluginHooks.ts';
-import { attachRealtimeCollabServer, handleCollabNetworkHttp } from './realtimeCollabHub.ts';
+import { attachRealtimeCollabServer } from './realtimeCollabHub.ts';
 import {
   createRuntimeControlHandler,
   getDefaultLogFilePath,
@@ -77,6 +78,10 @@ export function createJotbrinkLocalApiPlugin(
     getMeta: getRuntimeMeta,
   });
 
+  const collabControl = createCollabControlHandler({
+    getMeta: getRuntimeMeta,
+  });
+
   const makePluginCtx = (mode: 'dev' | 'preview'): ServerPluginContext => ({
     mode,
     projectRoot,
@@ -107,7 +112,7 @@ export function createJotbrinkLocalApiPlugin(
           if (await handleHistoryHttp(req, res)) return;
           if (await handleAgentBridgeHttp(req, res)) return;
           if (await handleMcpBridgeHttp(req, res)) return;
-          if (await handleCollabNetworkHttp(req, res)) return;
+          if (await collabControl.handleHttp(req, res)) return;
           if (await dispatchPluginHttp(serverPlugins, 'post-core', req, res, pluginCtx)) return;
           next();
         } catch (err) {
@@ -138,6 +143,9 @@ export function createJotbrinkLocalApiPlugin(
       }
       attachRealtimeCollabServer(httpServer as any);
       attachServerPlugins(httpServer, serverPlugins, makePluginCtx('dev'));
+      httpServer?.once('close', () => {
+        void collabControl.dispose();
+      });
     },
     configurePreviewServer(server) {
       void migrateLegacyDataDirIfNeeded().catch(() => {});
@@ -148,6 +156,9 @@ export function createJotbrinkLocalApiPlugin(
       }
       attachRealtimeCollabServer(httpServer as any);
       attachServerPlugins(httpServer, serverPlugins, makePluginCtx('preview'));
+      httpServer?.once('close', () => {
+        void collabControl.dispose();
+      });
     },
   };
 }

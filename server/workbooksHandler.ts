@@ -1,13 +1,46 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Workbook } from '../src/core/types.ts';
+import type { LinkDisplayMode, StructureType, Workbook } from '../src/core/types.ts';
 import {
   isWorkbookJsonFilename,
   LEGACY_WORKBOOK_FILE_EXT,
   resolveDataBaseDir,
   WORKBOOK_FILE_EXT,
 } from './dataPaths.ts';
+
+export interface DiskWorkbookSummary {
+  id: string;
+  name: string;
+  updatedAt: number;
+  topicCount: number;
+  sheetCount: number;
+  structure: StructureType;
+  linkDisplayMode: 'inherit' | LinkDisplayMode;
+}
+
+const summaryCache = new Map<
+  string,
+  { mtimeMs: number; size: number; summary: DiskWorkbookSummary }
+>();
+
+function buildWorkbookSummary(wb: Workbook): DiskWorkbookSummary {
+  const activeSheet =
+    wb.sheets.find((s) => s.id === wb.activeSheetId) ?? wb.sheets[0];
+  const topicCount = wb.sheets.reduce(
+    (sum, s) => sum + (s?.topics ? Object.keys(s.topics).length : 0),
+    0
+  );
+  return {
+    id: wb.id,
+    name: wb.name,
+    updatedAt: wb.updatedAt ?? 0,
+    topicCount,
+    sheetCount: wb.sheets.length,
+    structure: activeSheet?.structure ?? 'mindmap',
+    linkDisplayMode: wb.linkSettings?.displayMode ?? 'inherit',
+  };
+}
 
 export function getDefaultWorkbooksDir(): string {
   return path.join(resolveDataBaseDir(), 'workbooks');
@@ -76,6 +109,62 @@ export async function listWorkbooksFromDisk(
     return { dir: workbooksDir, workbooks };
   } catch {
     return { dir: workbooksDir, workbooks: [] };
+  }
+}
+
+export async function listWorkbookSummariesFromDisk(
+  workbooksDir = getDefaultWorkbooksDir()
+): Promise<{ dir: string; summaries: DiskWorkbookSummary[] }> {
+  try {
+    await fs.mkdir(workbooksDir, { recursive: true });
+    const entries = await fs.readdir(workbooksDir);
+    const jsonFiles = entries
+      .filter((f) => isWorkbookJsonFilename(f))
+      .sort((a, b) => {
+        const aNew = a.endsWith(WORKBOOK_FILE_EXT) ? 0 : 1;
+        const bNew = b.endsWith(WORKBOOK_FILE_EXT) ? 0 : 1;
+        return aNew - bNew || a.localeCompare(b);
+      });
+    const byId = new Map<string, DiskWorkbookSummary>();
+
+    for (const file of jsonFiles) {
+      const fullPath = path.join(workbooksDir, file);
+      try {
+        const stat = await fs.stat(fullPath);
+        const cached = summaryCache.get(fullPath);
+        let summary: DiskWorkbookSummary | null = null;
+        if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+          summary = cached.summary;
+        } else {
+          const raw = await fs.readFile(fullPath, 'utf-8');
+          const parsed = JSON.parse(raw) as Workbook;
+          if (
+            parsed &&
+            typeof parsed.id === 'string' &&
+            Array.isArray(parsed.sheets) &&
+            parsed.sheets.length > 0
+          ) {
+            summary = buildWorkbookSummary(parsed);
+            summaryCache.set(fullPath, {
+              mtimeMs: stat.mtimeMs,
+              size: stat.size,
+              summary,
+            });
+          }
+        }
+        if (summary && !byId.has(summary.id)) {
+          byId.set(summary.id, summary);
+        }
+      } catch {
+        // Skip corrupted file gracefully
+      }
+    }
+
+    const summaries = Array.from(byId.values());
+    summaries.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    return { dir: workbooksDir, summaries };
+  } catch {
+    return { dir: workbooksDir, summaries: [] };
   }
 }
 
@@ -163,8 +252,14 @@ export async function handleWorkbooksHttp(
     const parsedUrl = new URL(reqUrl, 'http://localhost');
     const pathname = parsedUrl.pathname;
 
-    // 1. List all workbooks on disk
+    // 1. List all workbooks (or lightweight summaries when ?summary=1) on disk
     if (pathname === '/api/workbooks' && req.method === 'GET') {
+      if (parsedUrl.searchParams.get('summary') === '1') {
+        const data = await listWorkbookSummariesFromDisk();
+        res.statusCode = 200;
+        res.end(JSON.stringify(data));
+        return true;
+      }
       const data = await listWorkbooksFromDisk();
       res.statusCode = 200;
       res.end(JSON.stringify(data));

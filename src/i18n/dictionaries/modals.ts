@@ -2034,6 +2034,258 @@ export const modalsMessages = {
     en: 'when finished to expire the link immediately.',
     'zh-TW': '連結立刻失效。',
   },
+  'collab.ctrl.refreshBtn': {
+    en: 'Refresh',
+    'zh-TW': '重新偵測',
+  },
+  'collab.ctrl.refreshing': {
+    en: 'Checking…',
+    'zh-TW': '偵測中…',
+  },
+  'collab.ctrl.readOnlyNotice': {
+    en: 'You are viewing from another device. Switching LAN mode, Tailscale Serve, or Quick Tunnel is restricted to localhost on the host computer for security.',
+    'zh-TW': '您目前是從其他裝置連線檢視。基於安全考量，切換區網模式、啟停 Tailscale Serve 與 Cloudflare 隧道僅限在主機本機（localhost）操作。',
+  },
+  'collab.ctrl.qrBtn': {
+    en: 'QR Code',
+    'zh-TW': 'QR 碼',
+  },
+  'collab.ctrl.qrHide': {
+    en: 'Hide QR',
+    'zh-TW': '收起 QR',
+  },
+  'collab.ctrl.qrHint': {
+    en: 'Scan with phone camera · Generated 100% offline locally',
+    'zh-TW': '手機相機掃描直連・本機 100% 離線產生',
+  },
+  'collab.ctrl.deepLinkHint': {
+    en: 'Shared links & QR codes open "{name}" directly for instant co-editing',
+    'zh-TW': '分享網址與 QR 碼會直接開啟目前畫布「{name}」，掃碼即可進入同一份檔案共編',
+  },
+  'collab.ctrl.openBtn': {
+    en: 'Open',
+    'zh-TW': '開啟',
+  },
+  'collab.ctrl.showManualCmd': {
+    en: 'Manual command',
+    'zh-TW': '手動指令',
+  },
+  'collab.ctrl.hideManualCmd': {
+    en: 'Hide command',
+    'zh-TW': '收起指令',
+  },
+  'collab.ctrl.actionFailed': {
+    en: 'Action failed: {reason}',
+    'zh-TW': '操作失敗：{reason}',
+  },
+  'collab.ctrl.lan.title': {
+    en: 'Same Wi-Fi / LAN Co-Editing',
+    'zh-TW': '同 Wi-Fi／區域網路共編',
+  },
+  'collab.ctrl.lan.badgeEnabled': {
+    en: 'Listening 0.0.0.0:{port} · LAN Ready',
+    'zh-TW': '監聽 0.0.0.0:{port} · 區網已開啟',
+  },
+  'collab.ctrl.lan.badgeLocalOnly': {
+    en: 'Localhost Only (127.0.0.1:{port})',
+    'zh-TW': '僅限本機（127.0.0.1:{port}）',
+  },
+  'collab.ctrl.lan.badgeSwitching': {
+    en: 'Switching & restarting…',
+    'zh-TW': '切換重啟中…',
+  },
+  'collab.ctrl.lan.enableBtn': {
+    en: 'Enable LAN Mode & Restart',
+    'zh-TW': '一鍵開啟區網模式並重啟',
+  },
+  'collab.ctrl.lan.disableBtn': {
+    en: 'Switch Back to Localhost Only',
+    'zh-TW': '切回僅限本機模式',
+  },
+  'collab.ctrl.lan.disabledWarning': {
+    en: 'Currently bound to 127.0.0.1 only, so phones or other PCs on Wi-Fi cannot connect yet. Click the button above to smoothly switch to 0.0.0.0:{port}.',
+    'zh-TW': '目前服務僅監聽 127.0.0.1，同 Wi-Fi 手機或其他電腦暫時無法連入；點右上角按鈕即可無縫切換為 0.0.0.0:{port} 並重啟。',
+  },
+  'collab.ctrl.lan.enabledDesc': {
+    en: 'Other devices on the same Wi-Fi can open or scan any LAN address below to co-edit in real time.',
+    'zh-TW': '同一 Wi-Fi 下的手機、平板或電腦開啟或掃描下方網址即可即時多人共編。',
+  },
+  'collab.ctrl.lan.reconnectingBanner': {
+    en: 'Restarting Jotbrink on {host}:{port}… Reconnecting automatically.',
+    'zh-TW': '正在以 {host}:{port} 平滑重啟 Jotbrink… 等待自動恢復連線。',
+  },
+  'collab.ctrl.lan.switchedOnToast': {
+    en: 'LAN mode enabled (0.0.0.0:{port}) — same Wi-Fi devices can connect now!',
+    'zh-TW': '✅ 區網模式已開啟（0.0.0.0:{port}），同 Wi-Fi 裝置現在可以連入！',
+  },
+  'collab.ctrl.lan.switchedOffToast': {
+    en: 'Switched back to localhost-only mode (127.0.0.1:{port}).',
+    'zh-TW': '已切回僅限本機模式（127.0.0.1:{port}）。',
+  },
+  'collab.ctrl.lan.reconnectTimeout': {
+    en: 'Waiting for server restart timed out. Please relaunch Jotbrink or inspect server.log.',
+    'zh-TW': '等待服務重啟逾時，請重新啟動 Jotbrink 或檢視 server.log。',
+  },
+  'collab.ctrl.lan.cannotSwitch.dev_mode': {
+    en: 'Running in Vite dev mode — automatic restart is disabled. Start LAN mode manually:',
+    'zh-TW': '目前為 Vite 開發模式，不支援自動重啟；請於終端機手動執行：',
+  },
+  'collab.ctrl.lan.cannotSwitch.docker': {
+    en: 'Running inside Docker — bind 0.0.0.0 in your container configuration:',
+    'zh-TW': '目前於 Docker 容器內執行，請透過容器設定開放 0.0.0.0：',
+  },
+  'collab.ctrl.lan.cannotSwitch.no_shutdown_hook': {
+    en: 'Automatic restart is unavailable in this runtime. Start LAN mode manually:',
+    'zh-TW': '目前執行環境不支援自動重啟，請於終端機手動執行：',
+  },
+  'collab.ctrl.lan.urlInactiveTag': {
+    en: 'Needs LAN Mode',
+    'zh-TW': '需先開啟區網',
+  },
+  'collab.ctrl.ts.title': {
+    en: 'Tailscale Private Remote HTTPS',
+    'zh-TW': 'Tailscale 遠端私人加密連線（HTTPS）',
+  },
+  'collab.ctrl.ts.badgeServing': {
+    en: 'HTTPS Serve Active',
+    'zh-TW': 'HTTPS 代理已啟用',
+  },
+  'collab.ctrl.ts.badgeConnected': {
+    en: 'Connected · Serve Off',
+    'zh-TW': '已連線 · 尚未開放代理',
+  },
+  'collab.ctrl.ts.badgeNotLoggedIn': {
+    en: 'Not Signed In ({state})',
+    'zh-TW': '尚未登入（{state}）',
+  },
+  'collab.ctrl.ts.badgeStopped': {
+    en: 'Tailscale Stopped',
+    'zh-TW': 'Tailscale 已停止',
+  },
+  'collab.ctrl.ts.badgeNotInstalled': {
+    en: 'Not Installed',
+    'zh-TW': '未安裝',
+  },
+  'collab.ctrl.ts.badgeError': {
+    en: 'Status Error',
+    'zh-TW': '偵測異常',
+  },
+  'collab.ctrl.ts.startBtn': {
+    en: 'Enable Tailscale HTTPS',
+    'zh-TW': '一鍵啟用 Tailscale HTTPS',
+  },
+  'collab.ctrl.ts.stopBtn': {
+    en: 'Stop Tailscale Serve',
+    'zh-TW': '停用 Tailscale 代理',
+  },
+  'collab.ctrl.ts.starting': {
+    en: 'Enabling…',
+    'zh-TW': '啟用中…',
+  },
+  'collab.ctrl.ts.stopping': {
+    en: 'Stopping…',
+    'zh-TW': '停用中…',
+  },
+  'collab.ctrl.ts.notInstalledDesc': {
+    en: 'Install Tailscale on your computer and phone to access Jotbrink securely from anywhere over private HTTPS without port forwarding.',
+    'zh-TW': '在電腦與手機安裝 Tailscale 即可免設定路由器埠轉發，隨時以私人加密 HTTPS 遠端存取 Jotbrink。',
+  },
+  'collab.ctrl.ts.notLoggedInDesc': {
+    en: 'Tailscale is installed on this PC, but not signed in yet. Open the Tailscale tray icon, sign in, then click Refresh.',
+    'zh-TW': '本機已安裝 Tailscale，但尚未登入帳號。請點擊右下角系統列 Tailscale 圖示完成登入後，再按「重新偵測」。',
+  },
+  'collab.ctrl.ts.stoppedDesc': {
+    en: 'Tailscale is currently paused or stopped. Reconnect it from the system tray, then click Refresh.',
+    'zh-TW': 'Tailscale 目前處於暫停或停止狀態。請由系統列重新連線後，再按「重新偵測」。',
+  },
+  'collab.ctrl.ts.connectedDesc': {
+    en: 'Tailscale is online ({dns}). Enable Tailscale Serve to expose Jotbrink over private HTTPS (works even when LAN mode is off).',
+    'zh-TW': 'Tailscale 已連線（{dns}）。點擊上方按鈕即可啟用私人 HTTPS 代理，不需開啟區網模式也能安全遠端連線。',
+  },
+  'collab.ctrl.ts.servingDesc': {
+    en: 'Private HTTPS is live for devices in your Tailnet (supports WebSocket live cursors, ink sync & PWA install).',
+    'zh-TW': '已對您的 Tailnet 裝置開放私人加密 HTTPS（完整支援 WebSocket 游標、畫筆同步與手機 PWA 安裝）。',
+  },
+  'collab.ctrl.ts.port443BusyNote': {
+    en: 'Port 443 is currently used by another local service ({target}); Jotbrink automatically uses HTTPS port {port} so your existing service stays untouched.',
+    'zh-TW': '偵測到本機 443 埠已有其他服務（{target}），Jotbrink 會自動使用獨立 HTTPS 埠 {port}，絕不影響原有服務。',
+  },
+  'collab.ctrl.ts.directIpLabel': {
+    en: 'Direct Tailscale IP (requires LAN 0.0.0.0):',
+    'zh-TW': 'Tailscale 直連 IP（需開啟區網 0.0.0.0）：',
+  },
+  'collab.ctrl.ts.startedToast': {
+    en: '✅ Tailscale HTTPS Serve enabled!',
+    'zh-TW': '✅ 已啟用 Tailscale HTTPS 遠端代理！',
+  },
+  'collab.ctrl.ts.stoppedToast': {
+    en: 'Stopped Tailscale Serve for Jotbrink.',
+    'zh-TW': '已停用 Jotbrink 的 Tailscale 代理。',
+  },
+  'collab.ctrl.cf.title': {
+    en: 'Temporary Public Link (Cloudflare Quick Tunnel)',
+    'zh-TW': '臨時公開連結（Cloudflare Quick Tunnel）',
+  },
+  'collab.ctrl.cf.badgeRunning': {
+    en: 'Live Public Link',
+    'zh-TW': '公開隧道運行中',
+  },
+  'collab.ctrl.cf.badgeStarting': {
+    en: 'Starting tunnel…',
+    'zh-TW': '建立隧道中…',
+  },
+  'collab.ctrl.cf.badgeIdle': {
+    en: 'Ready · Stopped',
+    'zh-TW': '就緒 · 未開啟',
+  },
+  'collab.ctrl.cf.badgeNotInstalled': {
+    en: 'cloudflared Not Installed',
+    'zh-TW': '未安裝 cloudflared',
+  },
+  'collab.ctrl.cf.badgeError': {
+    en: 'Tunnel Error',
+    'zh-TW': '隧道異常',
+  },
+  'collab.ctrl.cf.startBtn': {
+    en: 'Start Quick Tunnel',
+    'zh-TW': '一鍵開啟臨時連結',
+  },
+  'collab.ctrl.cf.stopBtn': {
+    en: 'Stop Tunnel',
+    'zh-TW': '關閉隧道',
+  },
+  'collab.ctrl.cf.starting': {
+    en: 'Creating link…',
+    'zh-TW': '產生連結中…',
+  },
+  'collab.ctrl.cf.stopping': {
+    en: 'Stopping…',
+    'zh-TW': '關閉中…',
+  },
+  'collab.ctrl.cf.idleDesc': {
+    en: 'Generate a temporary encrypted https://*.trycloudflare.com link with one click for ad-hoc external brainstorming (no client install needed; works even when LAN mode is off).',
+    'zh-TW': '免裝任何客戶端，一鍵產生臨時加密 https://*.trycloudflare.com 公開連結供外部夥伴共編（免開區網模式也能用）。',
+  },
+  'collab.ctrl.cf.runningNote': {
+    en: 'Anyone with this link can view & edit. Click "Stop Tunnel" when done — it also terminates automatically when Jotbrink stops.',
+    'zh-TW': '持有此網址者皆可檢視與共編，會議結束請按「關閉隧道」立即失效（關閉 Jotbrink 時亦會自動清理無殘留）。',
+  },
+  'collab.ctrl.cf.notInstalledDesc': {
+    en: 'Install cloudflared on this PC to enable one-click temporary public links, or run the manual command below:',
+    'zh-TW': '於本機安裝 cloudflared 後即可一鍵開啟臨時公開連結，或於終端機手動執行下方指令：',
+  },
+  'collab.ctrl.cf.startedToast': {
+    en: '✅ Temporary Cloudflare Quick Tunnel link is ready!',
+    'zh-TW': '✅ Cloudflare 臨時公開連結已就緒！',
+  },
+  'collab.ctrl.cf.stoppedToast': {
+    en: 'Cloudflare Quick Tunnel stopped — link expired immediately.',
+    'zh-TW': '已關閉 Cloudflare 隧道，臨時連結立即失效。',
+  },
+  'collab.ctrl.cf.urlCopyLabel': {
+    en: 'Cloudflare Quick Tunnel URL',
+    'zh-TW': 'Cloudflare 臨時公開連結',
+  },
 
   'collab.pwa.title': {
     en: 'Mobile & Foldable PWA App + Remote Access',

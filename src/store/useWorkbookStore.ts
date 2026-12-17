@@ -90,9 +90,10 @@ import { createWorkbookSnapshot } from './historyClient';
 import { fetchLinkPreview } from './linkFetcher';
 import {
   deleteWorkbookFromDb,
+  fetchHostActiveWorkbookId,
   flushWorkbookBeacon,
   getLastDiskWorkbooksDir,
-  listWorkbooks,
+  listWorkbookSummaries,
   loadLastWorkbookId,
   loadOpenWorkbookIds,
   loadWorkbook,
@@ -1081,13 +1082,44 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
     initApp: async () => {
       await useSettingsStore.getState().hydrateSettings();
-      const storedList = await listWorkbooks();
 
-      if (storedList.length === 0) {
+      // Read optional deep-link query params (?wb=<workbookId>&sheet=<sheetId>) from shared URL / QR code
+      let urlWbId: string | null = null;
+      let urlSheetId: string | null = null;
+      let isRemoteHost = false;
+      if (typeof window !== 'undefined' && window.location) {
+        try {
+          const params = new URLSearchParams(window.location.search);
+          const rawWb = params.get('wb')?.trim();
+          const rawSheet = params.get('sheet')?.trim();
+          if (rawWb) urlWbId = rawWb;
+          if (rawSheet) urlSheetId = rawSheet;
+          const h = window.location.hostname.toLowerCase();
+          isRemoteHost = h !== '' && h !== 'localhost' && h !== '127.0.0.1' && h !== '::1' && h !== '[::1]';
+        } catch {
+          // ignore URL parse error
+        }
+      }
+
+      // Lightweight startup (~4 KB summaries + bridge active ID instead of downloading tens of MB)
+      const [{ summaries, diskAvailable, diskIds }, hostActiveId, lastId, persistedTabIds] =
+        await Promise.all([
+          listWorkbookSummaries(),
+          fetchHostActiveWorkbookId(),
+          loadLastWorkbookId(),
+          loadOpenWorkbookIds(),
+        ]);
+
+      if (summaries.length === 0) {
         const welcome = createWelcomeWorkbook(getActiveLocale());
-        const saveRes = await saveWorkbook(welcome);
-        await saveLastWorkbookId(welcome.id);
-        await saveOpenWorkbookIds([welcome.id]);
+        // Only persist welcome workbook to disk when server is confirmed online with 0 files
+        const saveRes = diskAvailable
+          ? await saveWorkbook(welcome)
+          : (await saveWorkbookLocalCache(welcome), { diskSynced: false });
+        if (diskAvailable) {
+          await saveLastWorkbookId(welcome.id);
+          await saveOpenWorkbookIds([welcome.id]);
+        }
         set({
           initialized: true,
           workbook: welcome,
@@ -1113,26 +1145,93 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         return;
       }
 
-      const lastId = await loadLastWorkbookId();
-      const persistedTabIds = await loadOpenWorkbookIds();
-      const byId = new Map(storedList.map((wb) => [wb.id, wb]));
-      const active =
-        (lastId ? byId.get(lastId) : undefined) ?? storedList[0];
+      const summaryById = new Map(summaries.map((s) => [s.id, s]));
+      const hasValidId = (id: string | null | undefined): id is string =>
+        Boolean(id && summaryById.has(id));
 
-      // B6: Restore all previously open workbook tabs across Ctrl+R / browser restarts
-      const restoredOpenIds = persistedTabIds.filter((id) => byId.has(id));
-      if (!restoredOpenIds.includes(active.id)) {
-        restoredOpenIds.unshift(active.id);
+      // Smart target workbook resolution:
+      // 1. Explicit deep-link `?wb=<id>` from CollabModal share link / QR code (always wins)
+      // 2. Host's currently active workbook when this is a fresh device, a remote device with no/stale local tab,
+      //    or local `lastId` does not exist on the server
+      // 3. Previously active local `lastId`
+      // 4. Most recently updated workbook (`summaries[0]`)
+      let targetId: string | null = null;
+      if (urlWbId) {
+        targetId = urlWbId;
+      } else if (
+        hasValidId(hostActiveId) &&
+        (!hasValidId(lastId) ||
+          (diskAvailable && !diskIds.has(lastId)) ||
+          isRemoteHost)
+      ) {
+        targetId = hostActiveId;
+      } else if (hasValidId(lastId)) {
+        targetId = lastId;
+      } else {
+        targetId = summaries[0].id;
       }
-      const restoredOpenWorkbooks: Record<string, Workbook> = {};
-      const restoredSyncedBase: Record<string, Workbook> = {};
-      for (const id of restoredOpenIds) {
-        const wb = byId.get(id);
-        if (wb) {
-          restoredOpenWorkbooks[id] = wb;
-          restoredSyncedBase[id] = structuredClone(wb);
+
+      let active = targetId ? await loadWorkbook(targetId) : null;
+      if (!active && hasValidId(hostActiveId) && hostActiveId !== targetId) {
+        active = await loadWorkbook(hostActiveId);
+      }
+      if (!active) {
+        for (const s of summaries) {
+          if (s.id === targetId) continue;
+          const candidate = await loadWorkbook(s.id);
+          if (candidate) {
+            active = candidate;
+            break;
+          }
         }
       }
+      if (!active) {
+        active = createWelcomeWorkbook(getActiveLocale());
+      }
+
+      // Apply optional `?sheet=<sheetId>` deep-link target if it exists in this workbook
+      if (urlSheetId && active.sheets.some((s) => s.id === urlSheetId)) {
+        active = { ...active, activeSheetId: urlSheetId };
+      }
+
+      // Cache loaded active workbook in IDB for fast offline availability
+      void saveWorkbookLocalCache(active);
+
+      // B6: Restore previously open workbook tabs across Ctrl+R / browser restarts (load on demand)
+      const restoredTabCandidates = persistedTabIds.filter(
+        (id) => id !== active!.id && summaryById.has(id)
+      );
+      const loadedOtherTabs = await Promise.all(
+        restoredTabCandidates.slice(0, 8).map((id) => loadWorkbook(id))
+      );
+
+      const restoredOpenIds: string[] = [active.id];
+      const restoredOpenWorkbooks: Record<string, Workbook> = {
+        [active.id]: active,
+      };
+      const restoredSyncedBase: Record<string, Workbook> = {
+        [active.id]: structuredClone(active),
+      };
+      for (const tabWb of loadedOtherTabs) {
+        if (tabWb && !restoredOpenWorkbooks[tabWb.id]) {
+          restoredOpenIds.push(tabWb.id);
+          restoredOpenWorkbooks[tabWb.id] = tabWb;
+          restoredSyncedBase[tabWb.id] = structuredClone(tabWb);
+        }
+      }
+
+      // Preserve exact original tab order when active was already among persisted tabs
+      if (persistedTabIds.includes(active.id)) {
+        const ordered = persistedTabIds.filter((id) => Boolean(restoredOpenWorkbooks[id]));
+        for (const id of restoredOpenIds) {
+          if (!ordered.includes(id)) ordered.push(id);
+        }
+        restoredOpenIds.splice(0, restoredOpenIds.length, ...ordered);
+      }
+
+      const finalWorkbookList: WorkbookSummary[] = summaryById.has(active.id)
+        ? summaries
+        : [summarizeWorkbook(active), ...summaries];
 
       await saveLastWorkbookId(active.id);
       await saveOpenWorkbookIds(restoredOpenIds);
@@ -1142,7 +1241,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       set({
         initialized: true,
         workbook: active,
-        workbookList: storedList.map(summarizeWorkbook),
+        workbookList: finalWorkbookList,
         openWorkbookIds: restoredOpenIds,
         openWorkbooks: restoredOpenWorkbooks,
         syncedBaseWorkbooks: restoredSyncedBase,
@@ -1621,7 +1720,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
     removeWorkbook: async (id) => {
       await deleteWorkbookFromDb(id);
-      const remaining = (await listWorkbooks()).filter((w) => w.id !== id);
+      const { summaries } = await listWorkbookSummaries();
+      const remaining = summaries.filter((w) => w.id !== id);
       if (remaining.length === 0) {
         const fresh = createBlankWorkbook(t('workbook.myMindMap'));
         await saveWorkbook(fresh);
@@ -1656,7 +1756,11 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
       const currentDeleted = currentState.workbook.id === id;
       if (currentDeleted) {
-        const next = remaining[0];
+        const nextId = nextOpenIds[0] ?? remaining[0].id;
+        const next =
+          nextOpenWorkbooks[nextId] ??
+          (await loadWorkbook(nextId)) ??
+          createBlankWorkbook(t('workbook.myMindMap'));
         await saveLastWorkbookId(next.id);
         const ensuredIds = nextOpenIds.includes(next.id) ? nextOpenIds : [next.id, ...nextOpenIds];
         await saveOpenWorkbookIds(ensuredIds);
@@ -1665,7 +1769,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           : null;
         set((state) => ({
           workbook: next,
-          workbookList: remaining.map(summarizeWorkbook),
+          workbookList: remaining,
           openWorkbookIds: ensuredIds,
           openWorkbooks: { ...nextOpenWorkbooks, [next.id]: next },
           workbookRuntimes: nextRuntimes,
@@ -1685,7 +1789,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         const remainingIds = nextOpenIds.length > 0 ? nextOpenIds : [currentState.workbook.id];
         await saveOpenWorkbookIds(remainingIds);
         set((state) => ({
-          workbookList: remaining.map(summarizeWorkbook),
+          workbookList: remaining,
           openWorkbookIds: remainingIds,
           openWorkbooks: nextOpenWorkbooks,
           workbookRuntimes: nextRuntimes,

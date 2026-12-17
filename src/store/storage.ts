@@ -1,6 +1,22 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import { DEFAULT_GLOBAL_SETTINGS } from '../core/linkDisplay';
-import type { GlobalSettings, Workbook } from '../core/types';
+import type { GlobalSettings, LinkDisplayMode, StructureType, Workbook } from '../core/types';
+
+export interface StoredWorkbookSummary {
+  id: string;
+  name: string;
+  updatedAt: number;
+  topicCount: number;
+  sheetCount: number;
+  structure: StructureType;
+  linkDisplayMode: 'inherit' | LinkDisplayMode;
+}
+
+export interface ListWorkbookSummariesResult {
+  summaries: StoredWorkbookSummary[];
+  diskAvailable: boolean;
+  diskIds: Set<string>;
+}
 
 const DB_NAME = 'jotbrink-db';
 const DB_VERSION = 1;
@@ -233,6 +249,110 @@ export async function listWorkbooks(): Promise<Workbook[]> {
   }
 
   return Array.from(mergedMap.values()).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+}
+
+function toStoredWorkbookSummary(wb: Workbook): StoredWorkbookSummary {
+  const activeSheet = wb.sheets.find((s) => s.id === wb.activeSheetId) ?? wb.sheets[0];
+  const topicCount = wb.sheets.reduce(
+    (sum, s) => sum + (s?.topics ? Object.keys(s.topics).length : 0),
+    0
+  );
+  return {
+    id: wb.id,
+    name: wb.name,
+    updatedAt: wb.updatedAt ?? 0,
+    topicCount,
+    sheetCount: wb.sheets.length,
+    structure: activeSheet?.structure ?? 'mindmap',
+    linkDisplayMode: wb.linkSettings?.displayMode ?? 'inherit',
+  };
+}
+
+/**
+ * Lightweight startup listing: fetches only workbook summaries (~4 KB instead of tens of MB of
+ * full base64-embedded workbooks) so mobile/Tailscale/LAN clients load almost instantaneously.
+ */
+export async function listWorkbookSummaries(): Promise<ListWorkbookSummariesResult> {
+  const idbList = await listWorkbooksFromIdb();
+  let diskSummaries: StoredWorkbookSummary[] = [];
+  let diskAvailable = false;
+
+  if (typeof fetch !== 'undefined') {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const res = await fetch('/api/workbooks?summary=1', { cache: 'no-store' });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            dir?: string;
+            summaries?: StoredWorkbookSummary[];
+            workbooks?: Workbook[];
+          };
+          if (data.dir) lastDiskWorkbooksDir = data.dir;
+          if (Array.isArray(data.summaries)) {
+            diskSummaries = data.summaries;
+            diskAvailable = true;
+            break;
+          }
+          if (Array.isArray(data.workbooks)) {
+            diskSummaries = data.workbooks.map(toStoredWorkbookSummary);
+            diskAvailable = true;
+            break;
+          }
+        }
+      } catch {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 350));
+        }
+      }
+    }
+  }
+
+  const diskIds = new Set(diskSummaries.map((s) => s.id));
+  const merged = new Map<string, StoredWorkbookSummary>();
+  for (const s of diskSummaries) {
+    merged.set(s.id, s);
+  }
+
+  // Only merge IndexedDB-only entries when offline OR for non-phantom local workbooks.
+  // Avoid backfilling auto-generated offline welcome workbooks onto a server that already has files.
+  const isWelcomeName = (name: string) =>
+    /^(?:歡迎使用|欢迎使用|Welcome to)\b/i.test(name.trim());
+
+  for (const idbWb of idbList) {
+    const existing = merged.get(idbWb.id);
+    if (!existing) {
+      if (diskAvailable && diskSummaries.length > 0 && isWelcomeName(idbWb.name) && (idbWb.revision ?? 0) <= 1) {
+        continue;
+      }
+      merged.set(idbWb.id, toStoredWorkbookSummary(idbWb));
+    } else if ((idbWb.updatedAt ?? 0) > (existing.updatedAt ?? 0)) {
+      merged.set(idbWb.id, toStoredWorkbookSummary(idbWb));
+    }
+  }
+
+  const summaries = Array.from(merged.values()).sort(
+    (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+  );
+  return { summaries, diskAvailable, diskIds };
+}
+
+/**
+ * Query the authoritative local bridge for the workbook currently active on the host machine,
+ * so fresh LAN / Tailscale / Quick Tunnel clients automatically join the same workbook.
+ */
+export async function fetchHostActiveWorkbookId(): Promise<string | null> {
+  if (typeof fetch === 'undefined') return null;
+  try {
+    const res = await fetch('/api/bridge/status', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { activeWorkbookId?: unknown };
+    if (typeof data.activeWorkbookId === 'string' && data.activeWorkbookId.trim()) {
+      return data.activeWorkbookId.trim();
+    }
+  } catch {
+    // Ignore when offline or unavailable
+  }
+  return null;
 }
 
 export async function loadWorkbook(id: string): Promise<Workbook | null> {

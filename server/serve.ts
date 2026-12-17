@@ -9,6 +9,7 @@ import { handleFontsHttp } from './fontsHandler.ts';
 import { handleHistoryHttp } from './historyHandler.ts';
 import { handleLinkPreviewHttp } from './linkPreviewHandler.ts';
 import { handleMcpBridgeHttp } from './mcpBridgeHandler.ts';
+import { createCollabControlHandler } from './collabControlHandler.ts';
 import {
   attachServerPlugins,
   dispatchPluginHttp,
@@ -17,7 +18,7 @@ import {
   type ServerPlugin,
   type ServerPluginContext,
 } from './pluginHooks.ts';
-import { attachRealtimeCollabServer, handleCollabNetworkHttp } from './realtimeCollabHub.ts';
+import { attachRealtimeCollabServer } from './realtimeCollabHub.ts';
 import {
   createRuntimeControlHandler,
   getDefaultLogFilePath,
@@ -178,6 +179,7 @@ export function createJotbrinkServer(options: JotbrinkServerOptions = {}): Jotbr
       if (sigintHandler) process.off('SIGINT', sigintHandler);
       if (sigtermHandler) process.off('SIGTERM', sigtermHandler);
 
+      await collabControl.dispose();
       await runPluginShutdownHooks(plugins, reason, pluginCtx);
 
       if (!options.skipPidFile) {
@@ -213,6 +215,11 @@ export function createJotbrinkServer(options: JotbrinkServerOptions = {}): Jotbr
     onShutdown: () => close('api'),
   });
 
+  const collabControl = createCollabControlHandler({
+    getMeta: () => runtimeMeta,
+    onShutdown: () => close('lan-mode-switch'),
+  });
+
   const server = http.createServer(async (req, res) => {
     try {
       if (await dispatchPluginHttp(plugins, 'pre-core', req, res, pluginCtx)) return;
@@ -224,7 +231,7 @@ export function createJotbrinkServer(options: JotbrinkServerOptions = {}): Jotbr
       if (await handleHistoryHttp(req, res)) return;
       if (await handleAgentBridgeHttp(req, res)) return;
       if (await handleMcpBridgeHttp(req, res)) return;
-      if (await handleCollabNetworkHttp(req, res)) return;
+      if (await collabControl.handleHttp(req, res)) return;
       if (await dispatchPluginHttp(plugins, 'post-core', req, res, pluginCtx)) return;
 
       const reqPath = new URL(req.url ?? '/', 'http://localhost').pathname;
