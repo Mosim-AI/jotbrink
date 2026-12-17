@@ -8,6 +8,7 @@ import type {
   TaskStatus,
   Workbook,
 } from '../core/types';
+import { renderSvgToPngDataUrl } from '../io/exportPng';
 import { exportSheetToMarkdown } from '../io/markdownCodec';
 import { loadWorkbook } from './storage';
 import { usePresenceStore } from './usePresenceStore';
@@ -411,12 +412,74 @@ export function useMcpBridgeSync(): {
       }
     };
 
+    // MCP1: On-demand SVG -> PNG preview rendering requested by export_canvas_snapshot
+    const handledPreviewRequests = new Set<string>();
+    const handleRenderPreviewRequest = (event: MessageEvent<string>) => {
+      void (async () => {
+        try {
+          const data = JSON.parse(event.data) as {
+            requestId?: string;
+            workbookId?: string;
+            sheetId?: string;
+            revision?: number;
+            svgContent?: string;
+          };
+          const requestId = typeof data.requestId === 'string' ? data.requestId.trim() : '';
+          if (!requestId || handledPreviewRequests.has(requestId)) return;
+          handledPreviewRequests.add(requestId);
+          if (handledPreviewRequests.size > 64) {
+            const oldest = handledPreviewRequests.values().next().value;
+            if (oldest) handledPreviewRequests.delete(oldest);
+          }
+
+          if (!data.workbookId || !data.sheetId || !data.svgContent) {
+            await fetch('/api/bridge/canvas-preview', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ requestId, error: 'missing_svg_content' }),
+            }).catch(() => {});
+            return;
+          }
+
+          const pngDataUrl = await renderSvgToPngDataUrl(data.svgContent, {
+            scale: 2,
+            maxDimension: 2048,
+          });
+          await fetch('/api/bridge/canvas-preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              requestId,
+              workbookId: data.workbookId,
+              sheetId: data.sheetId,
+              revision: typeof data.revision === 'number' ? data.revision : 0,
+              pngDataUrl,
+            }),
+          });
+        } catch {
+          try {
+            const parsed = JSON.parse(event.data) as { requestId?: string };
+            if (parsed.requestId) {
+              await fetch('/api/bridge/canvas-preview', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ requestId: parsed.requestId, error: 'render_failed' }),
+              }).catch(() => {});
+            }
+          } catch {
+            // ignore
+          }
+        }
+      })();
+    };
+
     source.addEventListener('connected', handleConnected);
     source.addEventListener('presence', handlePresence as EventListener);
     source.addEventListener('workbook_op', handleWorkbookOp as EventListener);
     source.addEventListener('workbook_sync', handleWorkbookSync as EventListener);
     source.addEventListener('workbook_created', handleWorkbookCreated as EventListener);
     source.addEventListener('settings_updated', handleSettingsUpdated as EventListener);
+    source.addEventListener('render_preview_request', handleRenderPreviewRequest as EventListener);
     source.addEventListener('command', handleCommand as EventListener);
     source.onerror = handleError;
     source.onopen = handleConnected;

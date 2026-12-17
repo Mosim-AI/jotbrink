@@ -52,7 +52,9 @@ describe('Phase 4: Standalone persistent settings file', () => {
       expect(dsh?.command).toBe('C:\\tools\\dsh.exe');
       expect(reloaded.settings.agentProfiles?.some((p) => p.id === 'cli-codex')).toBe(true);
       expect(reloaded.settings.agentProfiles?.some((p) => p.id === 'http-doubao')).toBe(true);
-      expect(reloaded.settings.agentProfiles?.some((p) => p.id === 'cli-workbuddy')).toBe(true);
+      expect(reloaded.settings.agentProfiles?.some((p) => p.id === 'cli-opencode')).toBe(true);
+      expect(reloaded.settings.agentProfiles?.some((p) => p.id === 'cli-workbuddy')).toBe(false);
+      expect(reloaded.settings.agentProfiles?.some((p) => p.id === 'cli-agy')).toBe(false);
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }

@@ -58,6 +58,7 @@ export interface BridgeTopicSummary {
   id: string;
   title: string;
   parentId: string | null;
+  collapsed?: boolean;
   hasLink?: boolean;
   linkUrl?: string;
   labels?: string[];
@@ -66,6 +67,11 @@ export interface BridgeTopicSummary {
   hasNote?: boolean;
   notePreview?: string;
   calloutText?: string;
+  callout?: {
+    text: string;
+    bgColor?: string;
+    textColor?: string;
+  };
   isFloating?: boolean;
   logicSide?: 'left' | 'right';
 }
@@ -153,12 +159,37 @@ export interface BridgeHealthClientInfo {
   lastFocusAt: number;
 }
 
+export interface McpBundleStatus {
+  ready: boolean;
+  mtime: string | null;
+  newestSourceMtime: string | null;
+  stale: boolean;
+}
+
+export interface BridgePreviewCacheEntry {
+  workbookId: string;
+  sheetId: string;
+  revision: number;
+  updatedAt: number;
+  bytes: number;
+}
+
+export type PngUnavailableReason =
+  | 'no_browser_client'
+  | 'no_browser_preview'
+  | 'render_timeout'
+  | 'stale_preview';
+
 export interface BridgeHealthStatus {
   ok: true;
   status: 'healthy';
+  version: string;
   uptimeMs: number;
   connectedClients: number;
   activeWorkbookId: string | null;
+  bundle: McpBundleStatus;
+  exportsDir: string;
+  previews: BridgePreviewCacheEntry[];
   clients: BridgeHealthClientInfo[];
 }
 
@@ -185,6 +216,15 @@ const canvasPreviewsByKey = new Map<
   string,
   { pngDataUrl: string; revision: number; updatedAt: number }
 >();
+interface PendingPreviewRender {
+  requestId: string;
+  workbookId: string;
+  sheetId: string;
+  minRevision: number;
+  resolve: (result: { pngDataUrl: string | null; failed?: boolean; timedOut?: boolean }) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+const pendingPreviewRenders = new Map<string, PendingPreviewRender>();
 let latestFocusedWorkbookId: string | null = null;
 
 const __bridgeDir = path.dirname(fileURLToPath(import.meta.url));
@@ -196,7 +236,67 @@ export const RESOLVED_BUNDLED_MCP_SERVER_PATH = path.resolve(
   'mcp',
   'server.mjs'
 );
+const RESOLVED_BUILD_MCP_SCRIPT_PATH = path.resolve(
+  RESOLVED_PROJECT_ROOT,
+  'scripts',
+  'build-mcp-server.mjs'
+);
 const bridgeStartedAt = Date.now();
+let cachedBridgeAppVersion: string | null = null;
+
+function readBridgeAppVersion(): string {
+  if (cachedBridgeAppVersion) return cachedBridgeAppVersion;
+  try {
+    const raw = fsSync.readFileSync(path.join(RESOLVED_PROJECT_ROOT, 'package.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { version?: unknown };
+    if (typeof parsed.version === 'string' && parsed.version.trim()) {
+      cachedBridgeAppVersion = parsed.version.trim();
+      return cachedBridgeAppVersion;
+    }
+  } catch {
+    // fallback
+  }
+  cachedBridgeAppVersion = '1.2.2';
+  return cachedBridgeAppVersion;
+}
+
+export function getMcpBundleStatus(): McpBundleStatus {
+  let bundleMtimeMs: number | null = null;
+  try {
+    if (fsSync.existsSync(RESOLVED_BUNDLED_MCP_SERVER_PATH)) {
+      bundleMtimeMs = fsSync.statSync(RESOLVED_BUNDLED_MCP_SERVER_PATH).mtimeMs;
+    }
+  } catch {
+    bundleMtimeMs = null;
+  }
+
+  let newestSourceMtimeMs: number | null = null;
+  for (const srcPath of [RESOLVED_MCP_SERVER_PATH, RESOLVED_BUILD_MCP_SCRIPT_PATH]) {
+    try {
+      if (fsSync.existsSync(srcPath)) {
+        const mtimeMs = fsSync.statSync(srcPath).mtimeMs;
+        if (newestSourceMtimeMs === null || mtimeMs > newestSourceMtimeMs) {
+          newestSourceMtimeMs = mtimeMs;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const ready = bundleMtimeMs !== null;
+  const stale =
+    !ready ||
+    (newestSourceMtimeMs !== null && bundleMtimeMs !== null && newestSourceMtimeMs > bundleMtimeMs + 1000);
+
+  return {
+    ready,
+    mtime: bundleMtimeMs !== null ? new Date(bundleMtimeMs).toISOString() : null,
+    newestSourceMtime:
+      newestSourceMtimeMs !== null ? new Date(newestSourceMtimeMs).toISOString() : null,
+    stale,
+  };
+}
 
 export function getDefaultExportsDir(): string {
   return path.join(resolveDataBaseDir(), 'exports');
@@ -209,7 +309,117 @@ export function resetBridgeCoordinatorForTests(): void {
   opLogByWorkbook.clear();
   workbookQueues.clear();
   canvasPreviewsByKey.clear();
+  for (const pending of pendingPreviewRenders.values()) {
+    clearTimeout(pending.timer);
+    pending.resolve({ pngDataUrl: null, failed: true });
+  }
+  pendingPreviewRenders.clear();
   latestFocusedWorkbookId = null;
+}
+
+function settlePendingPreviewRenders(params: {
+  requestId?: string;
+  workbookId?: string;
+  sheetId?: string;
+  revision?: number;
+  pngDataUrl?: string | null;
+  failed?: boolean;
+}): void {
+  if (params.requestId) {
+    const direct = pendingPreviewRenders.get(params.requestId);
+    if (direct) {
+      pendingPreviewRenders.delete(params.requestId);
+      clearTimeout(direct.timer);
+      direct.resolve({ pngDataUrl: params.pngDataUrl ?? null, failed: params.failed });
+    }
+  }
+  if (params.pngDataUrl && params.workbookId && params.sheetId) {
+    const rev = params.revision ?? 0;
+    for (const [reqId, pending] of Array.from(pendingPreviewRenders.entries())) {
+      if (
+        pending.workbookId === params.workbookId &&
+        pending.sheetId === params.sheetId &&
+        rev >= pending.minRevision
+      ) {
+        pendingPreviewRenders.delete(reqId);
+        clearTimeout(pending.timer);
+        pending.resolve({ pngDataUrl: params.pngDataUrl });
+      }
+    }
+  }
+}
+
+async function requestBrowserPreviewRender(params: {
+  workbookId: string;
+  sheetId: string;
+  revision: number;
+  svgContent: string;
+  timeoutMs?: number;
+}): Promise<{
+  pngDataUrl: string | null;
+  reason?: PngUnavailableReason;
+}> {
+  if (clients.size === 0) {
+    return { pngDataUrl: null, reason: 'no_browser_client' };
+  }
+
+  const subscribers = getSubscribersForWorkbook(params.workbookId);
+  const targets =
+    subscribers.length > 0
+      ? subscribers
+      : (() => {
+          const best = getMostRecentlyFocusedClient();
+          return best ? [best] : Array.from(clients.values());
+        })();
+
+  const requestId = `prv_${nanoid(8)}`;
+  const timeoutMs = Math.max(200, Math.min(10_000, params.timeoutMs ?? 4000));
+
+  let sentCount = 0;
+  for (const session of targets) {
+    if (
+      sendSseEventToSession(session, 'render_preview_request', {
+        requestId,
+        workbookId: params.workbookId,
+        sheetId: params.sheetId,
+        revision: params.revision,
+        svgContent: params.svgContent,
+      })
+    ) {
+      sentCount++;
+    }
+  }
+
+  if (sentCount === 0) {
+    return { pngDataUrl: null, reason: 'no_browser_client' };
+  }
+
+  const outcome = await new Promise<{
+    pngDataUrl: string | null;
+    failed?: boolean;
+    timedOut?: boolean;
+  }>((resolve) => {
+    const timer = setTimeout(() => {
+      pendingPreviewRenders.delete(requestId);
+      resolve({ pngDataUrl: null, timedOut: true });
+    }, timeoutMs);
+    pendingPreviewRenders.set(requestId, {
+      requestId,
+      workbookId: params.workbookId,
+      sheetId: params.sheetId,
+      minRevision: params.revision,
+      resolve,
+      timer,
+    });
+  });
+
+  if (outcome.pngDataUrl) {
+    return { pngDataUrl: outcome.pngDataUrl };
+  }
+  if (outcome.timedOut) {
+    return { pngDataUrl: null, reason: 'render_timeout' };
+  }
+  return { pngDataUrl: null, reason: 'no_browser_preview' };
 }
 
 /**
@@ -260,6 +470,7 @@ function buildSnapshotFromWorkbook(
       id: t.id,
       title: t.title,
       parentId: t.parentId,
+      collapsed: Boolean(t.collapsed),
       hasLink: Boolean(t.link),
       linkUrl: t.link?.url,
       ...(t.labels?.length ? { labels: t.labels } : {}),
@@ -271,7 +482,16 @@ function buildSnapshotFromWorkbook(
             ...(includeDetails ? { notePreview: t.note.trim().slice(0, 180) } : {}),
           }
         : {}),
-      ...(t.callout?.text ? { calloutText: t.callout.text } : {}),
+      ...(t.callout?.text
+        ? {
+            calloutText: t.callout.text,
+            callout: {
+              text: t.callout.text,
+              ...(t.callout.bgColor ? { bgColor: t.callout.bgColor } : {}),
+              ...(t.callout.textColor ? { textColor: t.callout.textColor } : {}),
+            },
+          }
+        : {}),
       ...(floatingSet.has(t.id) ? { isFloating: true } : {}),
       ...(t.logicSide ? { logicSide: t.logicSide } : {}),
     })),
@@ -435,12 +655,33 @@ export function removeClientSession(
 }
 
 export function getBridgeHealthStatus(): BridgeHealthStatus {
+  const previews: BridgePreviewCacheEntry[] = Array.from(canvasPreviewsByKey.entries()).map(
+    ([key, entry]) => {
+      const sepIdx = key.indexOf(':');
+      const workbookId = sepIdx >= 0 ? key.slice(0, sepIdx) : key;
+      const sheetId = sepIdx >= 0 ? key.slice(sepIdx + 1) : '';
+      const rawB64 = entry.pngDataUrl.startsWith('data:image/png;base64,')
+        ? entry.pngDataUrl.slice('data:image/png;base64,'.length)
+        : entry.pngDataUrl;
+      return {
+        workbookId,
+        sheetId,
+        revision: entry.revision,
+        updatedAt: entry.updatedAt,
+        bytes: Math.floor((rawB64.length * 3) / 4),
+      };
+    }
+  );
   return {
     ok: true,
     status: 'healthy',
+    version: readBridgeAppVersion(),
     uptimeMs: Math.max(0, Date.now() - bridgeStartedAt),
     connectedClients: clients.size,
     activeWorkbookId: resolveTargetWorkbookId(),
+    bundle: getMcpBundleStatus(),
+    exportsDir: getDefaultExportsDir(),
+    previews,
     clients: Array.from(clients.values()).map((s) => ({
       clientId: s.clientId,
       sessionId: s.sessionId,
@@ -932,12 +1173,16 @@ export async function createWorkbookOnServer(
   options: { workbooksDir?: string } = {}
 ): Promise<{
   ok: true;
+  commandId: string;
+  revision: number;
   workbookId: string;
   workbookName: string;
   activeSheetId: string;
   rootTopicId: string;
   topicCount: number;
+  openInUi: boolean;
   deliveredClients: number;
+  notifiedClients: number;
   appliedOnServer: boolean;
   warning?: string;
   workbook: Workbook;
@@ -999,30 +1244,38 @@ export async function createWorkbookOnServer(
     actionLabel: 'Creating workbook…',
   });
 
-  let delivered = 0;
+  const commandId = `cmd_${nanoid(8)}`;
+  const openInUi = params.openInUi !== false;
+  let notifiedClients = 0;
   for (const session of Array.from(clients.values())) {
     if (
       sendSseEventToSession(session, 'workbook_created', {
+        commandId,
         source: agentSource,
-        openInUi: params.openInUi !== false,
+        openInUi,
         rootTopicId: sheet.rootTopicId,
         workbook: wb,
       })
     ) {
-      delivered++;
+      notifiedClients++;
     }
   }
+  const deliveredClients = openInUi ? notifiedClients : 0;
 
   return {
     ok: true,
+    commandId,
+    revision: wb.revision ?? 1,
     workbookId: wb.id,
     workbookName: wb.name,
     activeSheetId: sheet.id,
     rootTopicId: sheet.rootTopicId,
     topicCount: Object.keys(sheet.topics).length,
-    deliveredClients: delivered,
+    openInUi,
+    deliveredClients,
+    notifiedClients,
     appliedOnServer: true,
-    ...(delivered === 0
+    ...(openInUi && deliveredClients === 0
       ? {
           warning:
             'Workbook was persisted on disk (appliedOnServer=true), but no live Jotbrink browser tab was attached; it will appear in the File Drawer on next open or reload.',
@@ -1114,6 +1367,7 @@ export async function exportCanvasSnapshotOnServer(
     workbooksDir?: string;
     exportsDir?: string;
     settingsFilePath?: string;
+    previewTimeoutMs?: number;
   } = {}
 ): Promise<{
   ok: boolean;
@@ -1122,6 +1376,7 @@ export async function exportCanvasSnapshotOnServer(
   workbookName?: string;
   sheetId?: string;
   sheetTitle?: string;
+  revision?: number;
   markdown?: string;
   inkAnalysis?: SheetInkAnalysisReport;
   inkAnalysisMarkdown?: string;
@@ -1129,6 +1384,9 @@ export async function exportCanvasSnapshotOnServer(
   svgContent?: string;
   pngPath?: string | null;
   pngBase64?: string | null;
+  previewRevision?: number | null;
+  pngUnavailable?: PngUnavailableReason;
+  hint?: string;
 }> {
   const workbooksDir = options.workbooksDir ?? getDefaultWorkbooksDir();
   const exportsDir = options.exportsDir ?? getDefaultExportsDir();
@@ -1157,15 +1415,56 @@ export async function exportCanvasSnapshotOnServer(
   const inkAnalysis = analyzeSheetInkAnnotations(sheet, layout);
   const inkAnalysisMarkdown = formatInkAnalysisMarkdown(inkAnalysis);
   const markdown = exportSheetToMarkdown(sheet);
+  const currentRevision = wb.revision ?? 0;
 
   let svgPath: string | null = null;
   let pngPath: string | null = null;
   let pngBase64: string | null = null;
+  let previewRevision: number | null = null;
+  let pngUnavailable: PngUnavailableReason | undefined;
+  let hint: string | undefined;
 
   const previewKey = `${wb.id}:${sheet.id}`;
   const cachedPreview = canvasPreviewsByKey.get(previewKey);
-  if (cachedPreview && cachedPreview.pngDataUrl.startsWith('data:image/png;base64,')) {
-    pngBase64 = cachedPreview.pngDataUrl.slice('data:image/png;base64,'.length);
+  const hasUsableCache = Boolean(
+    cachedPreview && cachedPreview.pngDataUrl.startsWith('data:image/png;base64,')
+  );
+  const isCacheFresh = Boolean(hasUsableCache && cachedPreview!.revision >= currentRevision);
+
+  if (isCacheFresh) {
+    pngBase64 = cachedPreview!.pngDataUrl.slice('data:image/png;base64,'.length);
+    previewRevision = cachedPreview!.revision;
+  } else {
+    const hadStaleCache = Boolean(hasUsableCache && cachedPreview!.revision < currentRevision);
+    const liveRender = await requestBrowserPreviewRender({
+      workbookId: wb.id,
+      sheetId: sheet.id,
+      revision: currentRevision,
+      svgContent,
+      timeoutMs: options.previewTimeoutMs,
+    });
+    if (liveRender.pngDataUrl && liveRender.pngDataUrl.startsWith('data:image/png;base64,')) {
+      pngBase64 = liveRender.pngDataUrl.slice('data:image/png;base64,'.length);
+      previewRevision = currentRevision;
+    } else {
+      previewRevision = hadStaleCache ? cachedPreview!.revision : null;
+      if (hadStaleCache && liveRender.reason === 'no_browser_client') {
+        pngUnavailable = 'stale_preview';
+        hint = `Cached PNG preview is at revision ${cachedPreview!.revision} (workbook is at revision ${currentRevision}) and no live Jotbrink browser tab is connected to re-render it. Open Jotbrink in a browser tab and retry; SVG, Markdown, and ink analysis are still up to date.`;
+      } else if (liveRender.reason === 'render_timeout') {
+        pngUnavailable = 'render_timeout';
+        hint =
+          'A live Jotbrink browser tab is connected but did not finish rendering the PNG preview before the timeout. Keep the tab active/visible and retry; SVG, Markdown, and ink analysis are still returned.';
+      } else if (liveRender.reason === 'no_browser_preview') {
+        pngUnavailable = 'no_browser_preview';
+        hint =
+          'The connected browser tab could not render a PNG preview for this sheet. SVG, Markdown, and ink analysis are still returned.';
+      } else {
+        pngUnavailable = 'no_browser_client';
+        hint =
+          'No live Jotbrink browser tab is connected to rasterize SVG to PNG. Open Jotbrink in a browser and retry to receive a PNG image; SVG, Markdown, and ink analysis are still returned.';
+      }
+    }
   }
 
   if (params.saveToDisk !== false) {
@@ -1190,6 +1489,7 @@ export async function exportCanvasSnapshotOnServer(
     workbookName: wb.name,
     sheetId: sheet.id,
     sheetTitle: sheet.title,
+    revision: currentRevision,
     markdown,
     inkAnalysis,
     inkAnalysisMarkdown,
@@ -1197,6 +1497,9 @@ export async function exportCanvasSnapshotOnServer(
     ...(params.includeSvg ? { svgContent } : {}),
     pngPath,
     pngBase64,
+    previewRevision,
+    ...(pngUnavailable ? { pngUnavailable } : {}),
+    ...(hint ? { hint } : {}),
   };
 }
 
@@ -1222,14 +1525,50 @@ export async function applyThemePaletteOnServer(
   ok: boolean;
   error?: string;
   theme?: MindMapTheme;
+  commandId?: string;
+  revision?: number | null;
+  deliveredClients?: number;
+  appliedOnServer?: boolean;
+  queued?: boolean;
+  summary?: string;
+  warning?: string;
+  targetWorkbookId?: string | null;
   appliedToWorkbookId?: string | null;
+  meta?: Record<string, unknown>;
 }> {
+  const workbooksDir = options.workbooksDir ?? getDefaultWorkbooksDir();
   const settingsFilePath = options.settingsFilePath ?? getDefaultSettingsFilePath();
   const colors = Array.isArray(params.palette)
     ? params.palette
     : parsePaletteInput(String(params.palette ?? ''));
   if (colors.length === 0) {
-    return { ok: false, error: 'Unable to parse a valid color palette (provide an array of HEX codes or a Coolors URL)' };
+    return {
+      ok: false,
+      appliedOnServer: false,
+      error: 'Unable to parse a valid color palette (provide an array of HEX codes or a Coolors URL)',
+    };
+  }
+
+  // Validate target workbook BEFORE mutating settings.json so invalid workbookId never pollutes customThemes
+  const targetId = resolveTargetWorkbookId(params.workbookId);
+  if (!targetId) {
+    return {
+      ok: false,
+      appliedOnServer: false,
+      targetWorkbookId: null,
+      appliedToWorkbookId: null,
+      error: 'Target workbook not found; open a file first or provide workbookId',
+    };
+  }
+  const existingWb = await loadAuthoritativeWorkbook(targetId, workbooksDir);
+  if (!existingWb) {
+    return {
+      ok: false,
+      appliedOnServer: false,
+      targetWorkbookId: targetId,
+      appliedToWorkbookId: null,
+      error: `Workbook "${targetId}" not found`,
+    };
   }
 
   const derived = deriveThemeFromPalette({
@@ -1256,7 +1595,7 @@ export async function applyThemePaletteOnServer(
   const cmdRes = await executeAuthoritativeAgentCommand(
     {
       type: 'switch_view',
-      workbookId: params.workbookId,
+      workbookId: targetId,
       source: params.source || 'MCP Agent',
       payload: {
         themeId: derived.id,
@@ -1269,10 +1608,34 @@ export async function applyThemePaletteOnServer(
     }
   );
 
+  if (!cmdRes.ok || !cmdRes.appliedOnServer) {
+    return {
+      ok: false,
+      error: cmdRes.summary || 'Failed to apply theme to target workbook',
+      theme: derived,
+      commandId: cmdRes.commandId,
+      revision: cmdRes.revision,
+      deliveredClients: cmdRes.deliveredClients,
+      appliedOnServer: false,
+      queued: cmdRes.queued,
+      targetWorkbookId: cmdRes.targetWorkbookId,
+      appliedToWorkbookId: null,
+    };
+  }
+
   return {
     ok: true,
-    theme: derived,
+    commandId: cmdRes.commandId,
+    revision: cmdRes.revision,
+    deliveredClients: cmdRes.deliveredClients,
+    appliedOnServer: cmdRes.appliedOnServer,
+    queued: cmdRes.queued,
+    summary: cmdRes.summary,
+    ...(cmdRes.warning ? { warning: cmdRes.warning } : {}),
+    targetWorkbookId: cmdRes.targetWorkbookId,
     appliedToWorkbookId: cmdRes.targetWorkbookId,
+    ...(cmdRes.meta ? { meta: cmdRes.meta } : {}),
+    theme: derived,
   };
 }
 
@@ -1400,6 +1763,7 @@ export async function handleMcpBridgeHttp(
           subscribersByWorkbook[wbId] = (subscribersByWorkbook[wbId] ?? 0) + 1;
         }
       }
+      const bundleStatus = getMcpBundleStatus();
       res.statusCode = 200;
       res.end(
         JSON.stringify({
@@ -1414,7 +1778,10 @@ export async function handleMcpBridgeHttp(
           subscribersByWorkbook,
           mcpServerPath: RESOLVED_MCP_SERVER_PATH,
           bundledMcpServerPath: RESOLVED_BUNDLED_MCP_SERVER_PATH,
-          bundledMcpReady: fsSync.existsSync(RESOLVED_BUNDLED_MCP_SERVER_PATH),
+          bundledMcpReady: bundleStatus.ready,
+          bundleMtime: bundleStatus.mtime,
+          newestSourceMtime: bundleStatus.newestSourceMtime,
+          bundleStale: bundleStatus.stale,
           projectRoot: RESOLVED_PROJECT_ROOT,
         })
       );
@@ -1624,11 +1991,21 @@ export async function handleMcpBridgeHttp(
     // 11. Browser uploads rendered PNG snapshot for multimodal MCP vision consumption
     if (pathname === '/api/bridge/canvas-preview' && req.method === 'POST') {
       const body = await readJsonBody(req, 16 * 1024 * 1024);
+      const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : undefined;
       const workbookId = String(body.workbookId ?? '').trim();
       const sheetId = String(body.sheetId ?? '').trim();
       const pngDataUrl = String(body.pngDataUrl ?? '').trim();
       const revision = Number(body.revision ?? 0);
+      if (body.error && requestId) {
+        settlePendingPreviewRenders({ requestId, failed: true });
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true, settledError: true }));
+        return true;
+      }
       if (!workbookId || !sheetId || !pngDataUrl.startsWith('data:image/png;base64,')) {
+        if (requestId) {
+          settlePendingPreviewRenders({ requestId, failed: true });
+        }
         res.statusCode = 400;
         res.end(JSON.stringify({ error: 'Invalid canvas preview image data' }));
         return true;
@@ -1637,6 +2014,13 @@ export async function handleMcpBridgeHttp(
         pngDataUrl,
         revision,
         updatedAt: Date.now(),
+      });
+      settlePendingPreviewRenders({
+        requestId,
+        workbookId,
+        sheetId,
+        revision,
+        pngDataUrl,
       });
       // Optionally also save immediately to exports dir when requested by GUI handoff
       let savedPath: string | null = null;
@@ -1687,7 +2071,11 @@ export async function handleMcpBridgeHttp(
         variant: (typeof body.variant === 'string' ? body.variant : 'balanced') as ThemeVariantMode,
         source: typeof body.source === 'string' ? body.source : 'MCP Agent',
       });
-      res.statusCode = result.ok ? 200 : 400;
+      res.statusCode = result.ok
+        ? 200
+        : result.error?.toLowerCase().includes('not found')
+          ? 404
+          : 400;
       res.end(JSON.stringify(result));
       return true;
     }

@@ -1,6 +1,39 @@
+import fsSync from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+
+declare const __MCP_APP_VERSION__: string | undefined;
+declare const __MCP_BUILD_ID__: string | undefined;
+
+function resolveMcpServerVersion(): string {
+  const injectedVersion =
+    typeof __MCP_APP_VERSION__ === 'string' && __MCP_APP_VERSION__.trim()
+      ? __MCP_APP_VERSION__.trim()
+      : null;
+  const injectedBuildId =
+    typeof __MCP_BUILD_ID__ === 'string' && __MCP_BUILD_ID__.trim()
+      ? __MCP_BUILD_ID__.trim()
+      : null;
+  if (injectedVersion && injectedBuildId) {
+    return `${injectedVersion}+${injectedBuildId}`;
+  }
+  let pkgVersion = injectedVersion ?? '1.2.2';
+  if (!injectedVersion) {
+    try {
+      const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+      const parsed = JSON.parse(fsSync.readFileSync(pkgPath, 'utf8')) as { version?: unknown };
+      if (typeof parsed.version === 'string' && parsed.version.trim()) {
+        pkgVersion = parsed.version.trim();
+      }
+    } catch {
+      // fallback
+    }
+  }
+  return `${pkgVersion}+source`;
+}
+
+export const MCP_SERVER_VERSION = resolveMcpServerVersion();
 
 export interface JsonRpcRequest {
   jsonrpc: '2.0';
@@ -65,7 +98,7 @@ function buildJotbrinkMcpTools(locale: McpLocale) {
     return en;
   };
 
-  return [
+  const tools = [
     {
       name: 'jotbrink_list_open_workbooks',
       title: t('List Open Workbooks', '列出開啟中的工作簿', '列出已打开的工作簿'),
@@ -96,9 +129,9 @@ function buildJotbrinkMcpTools(locale: McpLocale) {
         openWorldHint: false,
       },
       description: t(
-        'Read the complete Markdown outline, selected topic, sheet list, and topic metadata (labels, task status, markers, notes, links, floating topics, logic side) for a Jotbrink workbook (defaults to the focused workbook if workbookId is omitted) and sheet (optional sheetId). Set includeDetails=true to also include boundaries, summaries, relationships, workbook-wide label stats, and spatial ink analysis.',
-        '讀取 Jotbrink 指定檔案（省略 workbookId 時為焦點檔案）與指定畫布（可選 sheetId）的完整 Markdown 大綱、選取節點、所有分頁清單、節點屬性（標籤/任務/標記/備註/連結/自由主題/邏輯側向）；設 includeDetails=true 可一次讀回外框、概要、關聯線、全檔標籤統計與塗鴉空間分析。',
-        '读取 Jotbrink 指定文件（省略 workbookId 时为当前焦点文件）与指定画布（可选 sheetId）的完整 Markdown 大纲、选中节点、所有画布标签页列表及节点属性（标签/任务/标记/备注/链接/自由主题/逻辑侧向）；设置 includeDetails=true 可一次返回外框、概要、关联线、全文件标签统计与涂鸦空间分析。'
+        'Read the complete Markdown outline, selected topic, sheet list, and topic metadata (collapsed, callout/calloutText, labels, task status, markers, notes, links, floating topics, logic side) for a Jotbrink workbook (defaults to the focused workbook if workbookId is omitted) and sheet (optional sheetId). Returns { available, targetWorkbookId, openInWindows, recentOps, snapshot }; set includeDetails=true to also include snapshot.annotations.{boundaries,summaries,relationships}, snapshot.labelStats, and snapshot.inkAnalysis.',
+        '讀取 Jotbrink 指定檔案（省略 workbookId 時為焦點檔案）與指定畫布（可選 sheetId）的完整 Markdown 大綱、選取節點、所有分頁清單、節點屬性（collapsed、callout/calloutText、標籤/任務/標記/備註/連結/自由主題/邏輯側向）。回傳 { available, targetWorkbookId, openInWindows, recentOps, snapshot }；設 includeDetails=true 時附帶 snapshot.annotations.{boundaries,summaries,relationships}、snapshot.labelStats 與 snapshot.inkAnalysis。',
+        '读取 Jotbrink 指定文件（省略 workbookId 时为当前焦点文件）与指定画布（可选 sheetId）的完整 Markdown 大纲、选中节点、所有画布标签页列表及节点属性（collapsed、callout/calloutText、标签/任务/标记/备注/链接/自由主题/逻辑侧向）。返回 { available, targetWorkbookId, openInWindows, recentOps, snapshot }；设置 includeDetails=true 时附带 snapshot.annotations.{boundaries,summaries,relationships}、snapshot.labelStats 与 snapshot.inkAnalysis。'
       ),
       inputSchema: {
         type: 'object',
@@ -141,9 +174,9 @@ function buildJotbrinkMcpTools(locale: McpLocale) {
         openWorldHint: false,
       },
       description: t(
-        'Search and filter across all sheets in a workbook by keyword and conditions (incomplete tasks, links, videos, notes, or a specific #label) to quickly locate matching topic IDs and sheets.',
-        '跨整份檔案所有畫布進行關鍵字搜尋與條件篩選（任務未完成、含連結、含影片、含備註、特定 #標籤），快速鎖定符合的節點 ID 與所屬畫布。',
-        '跨整份文件的所有画布进行关键词搜索与条件筛选（未完成任务、含链接、含视频、含备注、特定 #标签），快速定位匹配的节点 ID 与所属画布。'
+        'Search and filter across all sheets in a workbook by keyword and conditions (incomplete tasks, links, videos, notes, or a specific #label) to quickly locate matching topic IDs and sheets. Returns { ok, workbookId, workbookName, totalMatches, matches[] }.',
+        '跨整份檔案所有畫布進行關鍵字搜尋與條件篩選（任務未完成、含連結、含影片、含備註、特定 #標籤），快速鎖定符合的節點 ID 與所屬畫布。回傳 { ok, workbookId, workbookName, totalMatches, matches[] }。',
+        '跨整份文件的所有画布进行关键词搜索与条件筛选（未完成任务、含链接、含视频、含备注、特定 #标签），快速定位匹配的节点 ID 与所属画布。返回 { ok, workbookId, workbookName, totalMatches, matches[] }。'
       ),
       inputSchema: {
         type: 'object',
@@ -191,9 +224,9 @@ function buildJotbrinkMcpTools(locale: McpLocale) {
         openWorldHint: false,
       },
       description: t(
-        'Create a brand-new standalone Jotbrink mind map workbook (.jotbrink.json), save it to ~/.jotbrink/workbooks/, and automatically notify open Jotbrink windows to open it in a new tab. Ideal for AI workflows that organize sketches or notes into a clean new file.',
-        '建立一份全新的獨立 Jotbrink 心智圖檔案（.jotbrink.json），落盤至 ~/.jotbrink/workbooks/ 並自動通知開啟中的 Jotbrink 介面開啟新分頁。非常適合「AI 整理塗鴉／筆記成全新檔案」工作流！',
-        '创建一份全新的独立 Jotbrink 思维导图文件（.jotbrink.json），保存至 ~/.jotbrink/workbooks/ 并自动通知已打开的 Jotbrink 窗口在新标签页中打开。非常适合“AI 整理涂鸦／笔记为全新文件”工作流。'
+        'Create a brand-new standalone Jotbrink mind map workbook (.jotbrink.json), save it to ~/.jotbrink/workbooks/, and optionally open it in connected Jotbrink windows (openInUi=true by default). Returns { ok, commandId, revision, workbookId, workbookName, activeSheetId, rootTopicId, topicCount, openInUi, deliveredClients, notifiedClients, appliedOnServer, workbook }.',
+        '建立一份全新的獨立 Jotbrink 心智圖檔案（.jotbrink.json），落盤至 ~/.jotbrink/workbooks/ 並可自動通知開啟中的 Jotbrink 介面開啟新分頁（預設 openInUi=true）。回傳 { ok, commandId, revision, workbookId, workbookName, activeSheetId, rootTopicId, topicCount, openInUi, deliveredClients, notifiedClients, appliedOnServer, workbook }。',
+        '创建一份全新的独立 Jotbrink 思维导图文件（.jotbrink.json），保存至 ~/.jotbrink/workbooks/ 并可自动通知已打开的 Jotbrink 窗口新建标签页打开（默认 openInUi=true）。返回 { ok, commandId, revision, workbookId, workbookName, activeSheetId, rootTopicId, topicCount, openInUi, deliveredClients, notifiedClients, appliedOnServer, workbook }。'
       ),
       inputSchema: {
         type: 'object',
@@ -266,9 +299,9 @@ function buildJotbrinkMcpTools(locale: McpLocale) {
         openWorldHint: false,
       },
       description: t(
-        'Add a new sheet tab to the target Jotbrink workbook, optionally populated directly from Markdown with a chosen layout structure. Title vs H1 rule: when title is provided, title becomes both the sheet tab name and root topic title, and any Markdown # H1 headings become top-level child nodes under root; when title is omitted and Markdown has a single top-level # H1 heading, that heading is absorbed as the sheet and root topic title. Switches to the new sheet by default (set activate=false to stay on the current sheet).',
-        '在指定 Jotbrink 檔案新增一張畫布分頁，並可選擇直接以 Markdown 與指定架構建立整張新心智圖。標題與 H1 規則：若傳入 title，則 title 會作為畫布名稱與根節點標題，Markdown 中的 # H1 會成為根節點下的頂層子節點；若省略 title 且 Markdown 僅有單一 # H1，該標題會自動吸收為畫布與根節點標題。預設建立後自動切換至新分頁（傳入 activate=false 可停留於原分頁）。',
-        '在指定 Jotbrink 文件中新增一张画布标签页，并可选择直接以 Markdown 与指定布局结构生成整张新思维导图。标题与 H1 规则：若传入 title，则 title 会作为画布名称与根节点标题，Markdown 中的 # H1 会成为根节点下的顶层子节点；若省略 title 且 Markdown 仅有单个 # H1，该标题会自动吸收为画布与根节点标题。默认创建后自动切换到新标签页（传入 activate=false 可停留在原标签页）。'
+        'Add a new sheet tab to the target Jotbrink workbook, optionally populated directly from Markdown with a chosen layout structure. Title vs H1 rule: when title is provided, title becomes both the sheet tab name and root topic title, and any Markdown # H1 headings become top-level child nodes under root; when title is omitted and Markdown has a single top-level # H1 heading, that heading is absorbed as the sheet and root topic title. Switches to the new sheet by default (set activate=false to stay on the current sheet). Returns write receipt with meta.{sheetId,rootTopicId,rootTopicTitle,topLevelCount,activated}.',
+        '在指定 Jotbrink 檔案新增一張畫布分頁，並可選擇直接以 Markdown 與指定架構建立整張新心智圖。標題與 H1 規則：若傳入 title，則 title 會作為畫布名稱與根節點標題，Markdown 中的 # H1 會成為根節點下的頂層子節點；若省略 title 且 Markdown 僅有單一 # H1，該標題會自動吸收為畫布與根節點標題。預設建立後自動切換至新分頁（傳入 activate=false 可停留於原分頁）。回傳寫入回執與 meta.{sheetId,rootTopicId,rootTopicTitle,topLevelCount,activated}。',
+        '在指定 Jotbrink 文件中新增一张画布标签页，并可选择直接以 Markdown 与指定布局结构生成整张新思维导图。标题与 H1 规则：若传入 title，则 title 会作为画布名称与根节点标题，Markdown 中的 # H1 会成为根节点下的顶层子节点；若省略 title 且 Markdown 仅有单个 # H1，该标题会自动吸收为画布与根节点标题。默认创建后自动切换到新标签页（传入 activate=false 可停留在原标签页）。返回写入回执与 meta.{sheetId,rootTopicId,rootTopicTitle,topLevelCount,activated}。'
       ),
       inputSchema: {
         type: 'object',
@@ -551,9 +584,9 @@ function buildJotbrinkMcpTools(locale: McpLocale) {
         openWorldHint: false,
       },
       description: t(
-        'Restructure a mind map: reparent or reorder topics (move), detach a branch into a floating topic (detach), create a new floating topic with an optional subtree (add_floating), or delete specified topics (delete; creates an automatic restore snapshot first).',
-        '心智圖結構重組工具：移動節點換父節點或調整同層順序（move）、將分支脫離為自由主題（detach）、建立新自由主題與子樹（add_floating）、或刪除指定節點（delete，寫入前自動建立還原快照）。',
-        '思维导图结构重组工具：移动节点更换父节点或调整同级顺序（move）、将分支脱离为自由主题（detach）、创建新自由主题与子树（add_floating），或删除指定节点（delete，写入前自动创建还原快照）。'
+        'Restructure a mind map: reparent or reorder topics (move; moving into a collapsed parent automatically expands the parent by design), detach a branch into a floating topic (detach), create a new floating topic with an optional subtree (add_floating), or delete specified topics (delete; creates an automatic restore snapshot first). Returns write receipt with meta.* (e.g. meta.floatingTopicId, meta.movedCount, meta.deletedCount).',
+        '心智圖結構重組工具：移動節點換父節點或調整同層順序（move；搬入已收合父節點時會依設計自動展開該父節點）、將分支脫離為自由主題（detach）、建立新自由主題與子樹（add_floating）、或刪除指定節點（delete，寫入前自動建立還原快照）。回傳寫入回執與 meta.*（如 meta.floatingTopicId、meta.movedCount、meta.deletedCount）。',
+        '思维导图结构重组工具：移动节点更换父节点或调整同级顺序（move；移入已折叠父节点时会按设计自动展开该父节点）、将分支脱离为自由主题（detach）、创建新自由主题与子树（add_floating），或删除指定节点（delete，写入前自动创建还原快照）。返回写入回执与 meta.*（如 meta.floatingTopicId、meta.movedCount、meta.deletedCount）。'
       ),
       inputSchema: {
         type: 'object',
@@ -702,9 +735,9 @@ function buildJotbrinkMcpTools(locale: McpLocale) {
         openWorldHint: false,
       },
       description: t(
-        'Add, update, or remove visual semantic annotations: cross-branch relationships (relationship), topic boundaries (boundary), and branch summaries (summary).',
-        '新增、更新或移除心智圖視覺語意元素：跨分支關聯線（relationship）、模組外框（boundary）與分支概要（summary）。',
-        '添加、更新或移除思维导图视觉语义元素：跨分支关联线（relationship）、模块外框（boundary）与分支概要（summary）。'
+        'Add, update, or remove visual semantic annotations: cross-branch relationships (relationship), topic boundaries (boundary), and branch summaries (summary). Returns write receipt with meta.* (meta.boundaryId / meta.summaryId / meta.relationshipId).',
+        '新增、更新或移除心智圖視覺語意元素：跨分支關聯線（relationship）、模組外框（boundary）與分支概要（summary）。回傳寫入回執與 meta.*（meta.boundaryId / meta.summaryId / meta.relationshipId）。',
+        '添加、更新或移除思维导图视觉语义元素：跨分支关联线（relationship）、模块外框（boundary）与分支概要（summary）。返回写入回执与 meta.*（meta.boundaryId / meta.summaryId / meta.relationshipId）。'
       ),
       inputSchema: {
         type: 'object',
@@ -884,9 +917,9 @@ function buildJotbrinkMcpTools(locale: McpLocale) {
         openWorldHint: false,
       },
       description: t(
-        'Export a combined "Mind Map + Freehand Ink Layers" canvas snapshot: saves local SVG/PNG image paths (returning any cached PNG preview directly as an MCP image), full Markdown outline, and a spatial ink geometry analysis report (identifying which topics are enclosed by each hand-drawn circle/box and which topics each drawn arrow connects).',
-        '【Phase 12 多模態整理核心】匯出目前畫布「心智圖＋手繪塗鴉圖層」合併快照：自動輸出本機 SVG／PNG 圖片檔路徑（若有 PNG 預覽會直接以 MCP image 回傳）、完整 Markdown 大綱，以及「空間幾何塗鴉解析報告」（明確告訴你每個紅圈／方框圈住了哪幾個節點、每條塗鴉箭頭從哪個節點指向哪個節點）。',
-        '导出当前画布“思维导图＋手绘涂鸦图层”合并快照：自动保存本地 SVG／PNG 图片文件路径（若有缓存 PNG 预览会直接以 MCP image 返回）、完整 Markdown 大纲，以及“空间几何涂鸦解析报告”（明确指出每个手绘红圈／方框圈住了哪些节点、每条涂鸦箭头从哪个节点指向哪个节点）。'
+        'Export a combined "Mind Map + Freehand Ink Layers" canvas snapshot: saves local SVG/PNG image paths, actively requests a fresh browser PNG render over SSE when a live tab is connected (returning it as an MCP image block alongside previewRevision), or reports pngUnavailable (no_browser_client | no_browser_preview | render_timeout | stale_preview) with hint. Always returns full Markdown outline and spatial ink geometry analysis (inkAnalysis / inkAnalysisMarkdown).',
+        '匯出目前畫布「心智圖＋手繪塗鴉圖層」合併快照：自動輸出本機 SVG／PNG 路徑，若有瀏覽器分頁連線會主動經 SSE 請求即時渲染最新 revision 的 PNG 並以 MCP image 回傳（附 previewRevision）；若無可用 PNG 則明確回傳 pngUnavailable（no_browser_client | no_browser_preview | render_timeout | stale_preview）與 hint。一律包含完整 Markdown 大綱與空間幾何塗鴉解析報告（inkAnalysis / inkAnalysisMarkdown）。',
+        '导出当前画布“思维导图＋手绘涂鸦图层”合并快照：自动保存本地 SVG／PNG 路径，若有浏览器标签页在线会主动通过 SSE 请求即时渲染最新 revision 的 PNG 并以 MCP image 返回（附 previewRevision）；若无可用 PNG 则明确返回 pngUnavailable（no_browser_client | no_browser_preview | render_timeout | stale_preview）与 hint。始终包含完整 Markdown 大纲与空间几何涂鸦解析报告（inkAnalysis / inkAnalysisMarkdown）。'
       ),
       inputSchema: {
         type: 'object',
@@ -929,9 +962,9 @@ function buildJotbrinkMcpTools(locale: McpLocale) {
         openWorldHint: false,
       },
       description: t(
-        'Manage canvas ink annotation layers: list layers and spatial analysis (list), rename (rename), toggle visibility (set_visibility), toggle lock (set_lock), reorder z-index (reorder), delete or clear all (delete / clear_all), or generate an AI annotation layer drawing a rectangle, circle, or arrow around specified topics (add_annotation_layer).',
-        '管理畫布塗鴉圖層：列出所有圖層與空間分析（list）、改名（rename）、顯隱（set_visibility）、鎖定（set_lock）、調整上下層級（reorder）、刪除或清空（delete / clear_all），或由 AI 自動在指定節點周圍繪製方框／圓圈／箭頭標註圖層（add_annotation_layer）。',
-        '管理画布涂鸦图层：列出所有图层与空间分析（list）、重命名（rename）、显示/隐藏（set_visibility）、锁定/解锁（set_lock）、调整图层上下顺序（reorder）、删除或清空（delete / clear_all），或由 AI 自动在指定节点周围绘制方框／圆圈／箭头标注图层（add_annotation_layer）。'
+        'Manage canvas ink annotation layers: list layers and spatial analysis (list; returns { ok, workbookId, sheetId, analysis: { layers, ... }, summaryMarkdown }), rename (rename), toggle visibility (set_visibility), toggle lock (set_lock), reorder z-index (reorder), delete or clear all (delete / clear_all), or generate an AI annotation layer drawing a rectangle, circle, or arrow around specified topics (add_annotation_layer; returns write receipt with meta.layerId).',
+        '管理畫布塗鴉圖層：列出所有圖層與空間分析（list；回傳 { ok, workbookId, sheetId, analysis: { layers, ... }, summaryMarkdown }）、改名（rename）、顯隱（set_visibility）、鎖定（set_lock）、調整上下層級（reorder）、刪除或清空（delete / clear_all），或由 AI 自動在指定節點周圍繪製方框／圓圈／箭頭標註圖層（add_annotation_layer；回傳寫入回執與 meta.layerId）。',
+        '管理画布涂鸦图层：列出所有图层与空间分析（list；返回 { ok, workbookId, sheetId, analysis: { layers, ... }, summaryMarkdown }）、重命名（rename）、显示/隐藏（set_visibility）、锁定/解锁（set_lock）、调整图层上下顺序（reorder）、删除或清空（delete / clear_all），或由 AI 自动在指定节点周围绘制方框／圆圈／箭头标注图层（add_annotation_layer；返回写入回执与 meta.layerId）。'
       ),
       inputSchema: {
         type: 'object',
@@ -1055,9 +1088,9 @@ function buildJotbrinkMcpTools(locale: McpLocale) {
         openWorldHint: false,
       },
       description: t(
-        'Automatically derive a WCAG contrast-protected custom theme from an array of HEX colors (or a Coolors palette URL), save it to ~/.jotbrink/settings.json, and apply it immediately to the target mind map sheet.',
-        '依指定的 HEX 色票陣列（或 Coolors 連結）自動推導 WCAG 對比保護的自訂色票主題，儲存至 ~/.jotbrink/settings.json 並立即套用於目標心智圖畫布。',
-        '根据指定的 HEX 色板数组（或 Coolors 配色链接）自动推导具备 WCAG 对比度保护的自定义主题，保存至 ~/.jotbrink/settings.json 并立即应用到目标思维导图画布。'
+        'Automatically derive a WCAG contrast-protected custom theme from an array of HEX colors (or a Coolors palette URL), save it globally to ~/.jotbrink/settings.json, and apply it immediately to the target workbook/sheet (workbook-level sheet theme). Returns unified write receipt { ok, commandId, revision, deliveredClients, appliedOnServer, targetWorkbookId, appliedToWorkbookId, theme } (or { ok: false, error } if target workbook does not exist).',
+        '依指定的 HEX 色票陣列（或 Coolors 連結）自動推導 WCAG 對比保護的自訂色票主題，儲存至 ~/.jotbrink/settings.json 並立即套用於目標工作簿／畫布（workbook 級主題設定）。回傳統一寫入回執 { ok, commandId, revision, deliveredClients, appliedOnServer, targetWorkbookId, appliedToWorkbookId, theme }（目標工作簿不存在時回 { ok: false, error }）。',
+        '根据指定的 HEX 色板数组（或 Coolors 配色链接）自动推导具备 WCAG 对比度保护的自定义主题，保存至 ~/.jotbrink/settings.json 并立即应用到目标工作簿／画布（workbook 级主题设置）。返回统一写入回执 { ok, commandId, revision, deliveredClients, appliedOnServer, targetWorkbookId, appliedToWorkbookId, theme }（目标工作簿不存在时返回 { ok: false, error }）。'
       ),
       inputSchema: {
         type: 'object',
@@ -1104,6 +1137,14 @@ function buildJotbrinkMcpTools(locale: McpLocale) {
       },
     },
   ];
+
+  return tools.map((tool) => ({
+    ...tool,
+    outputSchema: {
+      type: 'object',
+      additionalProperties: true,
+    },
+  }));
 }
 
 export const JOTBRINK_MCP_TOOLS = buildJotbrinkMcpTools('en');
@@ -1168,7 +1209,7 @@ export async function handleMcpJsonRpcMessage(
         },
         serverInfo: {
           name: 'jotbrink-mcp',
-          version: '1.0.0',
+          version: MCP_SERVER_VERSION,
         },
         instructions: getMcpServerInstructions(resolveServerLocale()),
       },
@@ -1201,13 +1242,20 @@ export async function handleMcpJsonRpcMessage(
     const base = resolved.baseUrl;
     const triedUrls = resolved.triedUrls;
 
-    const jsonTextReply = (data: unknown): JsonRpcResponse => ({
-      jsonrpc: '2.0',
-      id,
-      result: {
-        content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
-      },
-    });
+    const jsonTextReply = (data: unknown): JsonRpcResponse => {
+      const structured =
+        data && typeof data === 'object' && !Array.isArray(data)
+          ? (data as Record<string, unknown>)
+          : { data };
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+          structuredContent: structured,
+        },
+      };
+    };
 
     try {
       if (toolName === 'jotbrink_list_open_workbooks') {
@@ -1281,7 +1329,10 @@ export async function handleMcpJsonRpcMessage(
         return {
           jsonrpc: '2.0',
           id,
-          result: { content },
+          result: {
+            content,
+            structuredContent: summaryObj,
+          },
         };
       }
 
@@ -1383,6 +1434,7 @@ export async function handleMcpJsonRpcMessage(
               text: JSON.stringify(errorPayload, null, 2),
             },
           ],
+          structuredContent: errorPayload,
         },
       };
     }

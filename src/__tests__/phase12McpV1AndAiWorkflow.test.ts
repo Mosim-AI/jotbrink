@@ -296,8 +296,8 @@ describe('Phase 12: Spatial Ink Analysis, MCP v1.0 15-Tool Suite & Multimodal AI
     process.env.JOTBRINK_CONFIG_DIR = tmpDir;
 
     const initResp = await handleMcpJsonRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize' });
-    expect((initResp?.result as { serverInfo?: { version?: string } })?.serverInfo?.version).toBe(
-      '1.0.0'
+    expect((initResp?.result as { serverInfo?: { version?: string } })?.serverInfo?.version).toMatch(
+      /^\d+\.\d+\.\d+\+/
     );
 
     const listResp = await handleMcpJsonRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });

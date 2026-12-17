@@ -8,7 +8,7 @@ import { migrateLegacyDataDirIfNeeded, resolveLogFilePath } from './dataPaths.ts
 import { handleFontsHttp } from './fontsHandler.ts';
 import { handleHistoryHttp } from './historyHandler.ts';
 import { handleLinkPreviewHttp } from './linkPreviewHandler.ts';
-import { handleMcpBridgeHttp } from './mcpBridgeHandler.ts';
+import { getMcpBundleStatus, handleMcpBridgeHttp } from './mcpBridgeHandler.ts';
 import { createCollabControlHandler } from './collabControlHandler.ts';
 import {
   attachServerPlugins,
@@ -329,6 +329,13 @@ export function createJotbrinkServer(options: JotbrinkServerOptions = {}): Jotbr
     console.log(
       `Jotbrink local server running at http://${runtimeMeta.host}:${runtimeMeta.port} (pid=${process.pid})`
     );
+
+    const mcpBundle = getMcpBundleStatus();
+    if (mcpBundle.stale) {
+      console.warn(
+        `[Jotbrink] Warning: prebundled MCP server (dist/mcp/server.mjs) is ${mcpBundle.ready ? 'older than server/mcpServer.ts' : 'missing'}. Run "npm run build:mcp" (or "npm run build") to refresh it.`
+      );
+    }
 
     return {
       host: runtimeMeta.host,

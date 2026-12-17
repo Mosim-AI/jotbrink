@@ -100,27 +100,28 @@
 | 類別 | 工具名稱 | 用途說明 |
 | :--- | :--- | :--- |
 | **檔案與檢索** | `jotbrink_list_open_workbooks` | 列出所有開啟中與磁碟內的工作簿（含 `workbookId`、修訂號、畫布與塗鴉數） |
-| | `jotbrink_get_active_map` | 讀取指定工作簿／畫布的 Markdown 大綱（含 X 推文正文）與節點屬性；`includeDetails=true` 可附帶外框／概要／關聯線、標籤統計與塗鴉空間分析 |
-| | `jotbrink_search_workbook` | 跨整份檔案所有畫布以關鍵字、條件（未完成任務／含連結／影片／備註）與 `#標籤` 精準搜尋節點 |
-| | `jotbrink_create_workbook` | 建立全新獨立 `.jotbrink.json` 檔案並通知開啟中的 Jotbrink 自動開新分頁顯示 |
+| | `jotbrink_get_active_map` | 讀取指定工作簿／畫布的 Markdown 大綱（含 X 推文正文）與節點屬性（`collapsed`、`callout`/`calloutText` 等）；`includeDetails=true` 附帶 `snapshot.annotations.{boundaries,summaries,relationships}`、`snapshot.labelStats` 與 `snapshot.inkAnalysis` |
+| | `jotbrink_search_workbook` | 跨整份檔案所有畫布以關鍵字、條件（未完成任務／含連結／影片／備註）與 `#標籤` 精準搜尋節點（回傳 `totalMatches` 與 `matches[]`） |
+| | `jotbrink_create_workbook` | 建立全新獨立 `.jotbrink.json` 檔案並可通知開啟中的 Jotbrink 開新分頁（`openInUi`，回傳 `commandId`、`revision`、`workbookId`、`deliveredClients`、`notifiedClients`） |
 | | `jotbrink_create_sheet` | 在指定檔案新增畫布分頁，可直接以 Markdown 與指定架構建立整張心智圖。預設會自動切換為作用中分頁（`activate: true`）；傳入 `activate: false` 可停留原分頁，或後續搭配 `jotbrink_switch_view` 切換分頁。若同時傳入 `title` 與 Markdown `# H1`，`title` 為根節點且 `# H1` 成為根下子節點；省略 `title` 且僅有單一 `# H1` 時會吸收為畫布與根標題。 |
 | **節點與結構** | `jotbrink_add_branches` | 於指定節點下無衝突插入多層 Markdown 分支（寫入前自動建立安全快照） |
 | | `jotbrink_add_links` | 批次寫入網頁／YouTube／Bilibili／X 推文網址並自動觸發本機標題、縮圖與推文卡片擷取 |
 | | `jotbrink_update_topic` | 單一或批次（`topicIds`）更新標題、備註、任務狀態、標籤、標記、樣式、標註氣泡、收合與邏輯圖側向 |
-| | `jotbrink_organize_topics` | 移動節點換父層或調序（`move`）、脫離為自由主題（`detach`）、建立自由主題（`add_floating`）或刪除（`delete`） |
+| | `jotbrink_organize_topics` | 移動節點換父層或調序（`move`；搬入已收合父節點時會依設計自動展開該父節點）、脫離為自由主題（`detach`）、建立自由主題（`add_floating`）或刪除（`delete`），回傳 `meta.*` |
 | **標籤與標註** | `jotbrink_manage_labels` | 列出全檔標籤統計（`list`）、全檔同步更名並自動合併去重（`rename`）或移除標籤（`delete`） |
 | | `jotbrink_manage_annotations` | 新增、更新或移除跨分支關聯線（`relationship`）、外框（`boundary`）與概要（`summary`） |
 | **視圖與主題** | `jotbrink_switch_view` | 切換畫布架構（心智圖／左右邏輯圖／樹狀圖／樹狀表格）、折線／曲線、主題、手繪風、分頁或連結模式 |
-| | `jotbrink_apply_theme_palette` | 依 HEX 色票或 Coolors 連結自動推導含 WCAG 對比保護的自訂主題並立即套用 |
-| **多模態與塗鴉** | `jotbrink_export_canvas_snapshot` | 匯出「心智圖＋手繪塗鴉」合併 SVG／PNG（支援直接回傳 MCP `image`）與空間幾何塗鴉解析報告 |
-| | `jotbrink_manage_ink_layers` | 列出／改名／顯隱／鎖定／調序／刪除塗鴉圖層，或由 AI 自動在指定節點周圍繪製方框／圓圈／箭頭標註 |
+| | `jotbrink_apply_theme_palette` | 依 HEX 色票或 Coolors 連結自動推導含 WCAG 對比保護的自訂主題，儲存於設定並立即套用至目標工作簿／畫布（回傳統一寫入回執 `commandId`、`revision`、`appliedOnServer`、`theme`；目標不存在時回 `ok: false`） |
+| **多模態與塗鴉** | `jotbrink_export_canvas_snapshot` | 匯出「心智圖＋手繪塗鴉」合併 SVG／PNG：連線中有瀏覽器分頁時主動經 SSE 請求渲染最新 `revision` 的 PNG 並回傳 MCP `image` 與 `previewRevision`；無可用 PNG 時明確回傳 `pngUnavailable`（`no_browser_client`／`no_browser_preview`／`render_timeout`／`stale_preview`）與 `hint` |
+| | `jotbrink_manage_ink_layers` | 列出（`analysis.layers`）／改名／顯隱／鎖定／調序／刪除塗鴉圖層，或由 AI 自動在指定節點周圍繪製方框／圓圈／箭頭標註（`meta.layerId`） |
 
 > [!IMPORTANT]
 > **L2 多視窗＋多 Agent 無衝突協同機制**：
 > - 所有讀寫工具皆支援 `workbookId` 與 `sheetId`；省略時自動鎖定最後焦點檔案，絕不誤寫其他分頁。
 > - 每檔獨立串行佇列＋樂觀鎖修訂號＋節點級 3-Way 合併確保多視窗與多 Agent 併發零衝突。
 > - **唯一寫入成功判據為 `appliedOnServer: true`**：若寫入當下沒有瀏覽器視窗開著該檔，回應會顯示 `deliveredClients: 0` 並附帶 `warning` 提示；資料實際上已落盤，**請勿重複重試**，下次開啟或重整畫布就會呈現最新內容。
-> - **即時通道健檢端點**：可呼叫 `GET /api/bridge/health` 查看目前連線中的瀏覽器 `clients[]`、`activeWorkbookId`、`openWorkbookIds` 與 `lastSeenAt`。
+> - **即時通道健檢端點**：可呼叫 `GET /api/bridge/health` 查看 `version`、`bundle` 是否落後（`ready`/`mtime`/`stale`）、`exportsDir`、`previews[]`（修訂號與位元組數）、`clients[]`、`activeWorkbookId`、`openWorkbookIds` 與 `lastSeenAt`。
+> - **OpenCode MCP 格式**：於右側「MCP 反向接入」分頁可一鍵切換 **標準格式（`mcpServers`）** 與 **OpenCode 格式（`mcp` ＋ `type: "local"`）** 並複製設定 JSON。
 > - 每次外部 MCP 寫入前強制建立 `pre-mcp` 磁碟安全快照，畫布即時熱更新並納入 `Ctrl+Z` 復原堆疊。
 
 ---

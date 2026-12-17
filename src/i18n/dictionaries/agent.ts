@@ -412,7 +412,13 @@ export const agentMessages = {
     en: ' routing: safe across multiple windows, with automatic pre-write disk safety backups.',
     'zh-TW': ' 路由：多檔多視窗絕不誤播，寫入前自動建立磁碟安全備份。',
   },
+  'agent.mcp.formatStandard': { en: 'Standard (mcpServers)', 'zh-TW': '標準格式 (mcpServers)' },
+  'agent.mcp.formatOpenCode': { en: 'OpenCode (mcp)', 'zh-TW': 'OpenCode 格式 (mcp)' },
   'agent.mcp.copiedJsonToast': { en: 'Copied MCP config JSON!', 'zh-TW': '已複製 MCP 設定 JSON！' },
+  'agent.mcp.copiedOpenCodeJsonToast': {
+    en: 'Copied OpenCode MCP config JSON!',
+    'zh-TW': '已複製 OpenCode MCP 設定 JSON！',
+  },
   'agent.mcp.copyJsonBtn': { en: 'Copy MCP JSON', 'zh-TW': '複製 MCP 設定 JSON' },
   'agent.mcp.syncedSnapshotToast': {
     en: '📸 Synced high-res canvas + ink snapshot to MCP for multimodal Agents!',

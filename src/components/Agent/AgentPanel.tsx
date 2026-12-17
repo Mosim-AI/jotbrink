@@ -131,6 +131,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   const [autoFillSummary, setAutoFillSummary] = useState<string | null>(null);
 
   // UI toggles
+  const [mcpConfigFormat, setMcpConfigFormat] = useState<'standard' | 'opencode'>('standard');
   const [copiedFlag, setCopiedFlag] = useState<'prompt' | 'mcp' | null>(null);
   const [editingProfile, setEditingProfile] = useState<AgentProfile | null>(null);
   const [showQuickGuide, setShowQuickGuide] = useState(true);
@@ -673,7 +674,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
           },
         };
 
-  const mcpSnippet = JSON.stringify(
+  const mcpStandardSnippet = JSON.stringify(
     {
       mcpServers: {
         jotbrink: mcpServerEntry,
@@ -682,6 +683,29 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
     null,
     2
   );
+
+  const mcpOpenCodeSnippet = JSON.stringify(
+    {
+      mcp: {
+        jotbrink: {
+          type: 'local',
+          command:
+            bundledMcpReady && detectedBundledMcpServerPath
+              ? ['node', detectedBundledMcpServerPath]
+              : ['npx', 'tsx', detectedMcpServerPath],
+          environment: {
+            JOTBRINK_URL: window.location.origin,
+          },
+          enabled: true,
+        },
+      },
+    },
+    null,
+    2
+  );
+
+  const mcpSnippet =
+    mcpConfigFormat === 'opencode' ? mcpOpenCodeSnippet : mcpStandardSnippet;
 
   const handleSimulateExternalMcpWrite = async () => {
     try {
@@ -2022,8 +2046,50 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                 </div>
               </div>
 
+              <div
+                className={`mt-2.5 inline-flex rounded-lg border p-0.5 text-[11px] font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900' : 'border-slate-200 bg-slate-100'
+                }`}
+                role="tablist"
+                data-mcp-format-toggle
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mcpConfigFormat === 'standard'}
+                  data-mcp-format="standard"
+                  onClick={() => setMcpConfigFormat('standard')}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    mcpConfigFormat === 'standard'
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : isDark
+                        ? 'text-slate-300 hover:text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {t('agent.mcp.formatStandard')}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mcpConfigFormat === 'opencode'}
+                  data-mcp-format="opencode"
+                  onClick={() => setMcpConfigFormat('opencode')}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    mcpConfigFormat === 'opencode'
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : isDark
+                        ? 'text-slate-300 hover:text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {t('agent.mcp.formatOpenCode')}
+                </button>
+              </div>
+
               <pre
-                className={`mt-2.5 max-h-48 overflow-auto rounded-lg border p-2.5 font-mono text-[10px] leading-relaxed ${inputCls}`}
+                data-mcp-snippet-preview
+                className={`mt-2 max-h-48 overflow-auto rounded-lg border p-2.5 font-mono text-[10px] leading-relaxed ${inputCls}`}
               >
                 {mcpSnippet}
               </pre>
@@ -2034,7 +2100,11 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                   onClick={() => {
                     void navigator.clipboard.writeText(mcpSnippet);
                     setCopiedFlag('mcp');
-                    showToast(t('agent.mcp.copiedJsonToast'));
+                    showToast(
+                      mcpConfigFormat === 'opencode'
+                        ? t('agent.mcp.copiedOpenCodeJsonToast')
+                        : t('agent.mcp.copiedJsonToast')
+                    );
                     setTimeout(() => setCopiedFlag(null), 2000);
                   }}
                   className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 py-2 font-semibold text-white hover:bg-indigo-500"

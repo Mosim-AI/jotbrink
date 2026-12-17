@@ -430,12 +430,12 @@ export const commonMessages = {
   },
   'agentProfile.cli-opencode.name': { en: 'OpenCode CLI', 'zh-TW': 'OpenCode CLI' },
   'agentProfile.cli-opencode.desc': {
-    en: 'Runs reasoning and branch expansion locally via `opencode run`',
-    'zh-TW': '透過本機 opencode run 執行推理與分支展開',
+    en: 'Runs reasoning and branch expansion locally via `opencode run --archived`',
+    'zh-TW': '透過本機 opencode run --archived 執行推理與分支展開',
   },
   'agentProfile.cli-opencode.tip': {
-    en: 'Uses `run {{prompt}}` for non-interactive single-turn tasks.',
-    'zh-TW': '使用 run {{prompt}} 執行非互動單次任務。',
+    en: 'Uses `run --archived {{prompt}}` for non-interactive single-turn tasks without cluttering chat history.',
+    'zh-TW': '使用 run --archived {{prompt}} 執行非互動單次任務（避免洗版對話紀錄）。',
   },
   'agentProfile.cli-claude.name': { en: 'Claude Code CLI', 'zh-TW': 'Claude Code CLI' },
   'agentProfile.cli-claude.desc': {
@@ -482,32 +482,14 @@ export const commonMessages = {
     en: 'Uses `-p {{prompt}}` to output plain-text Markdown directly.',
     'zh-TW': '使用 -p {{prompt}} 直接輸出純文字回覆。',
   },
-  'agentProfile.cli-agy.name': { en: 'Antigravity', 'zh-TW': 'Antigravity' },
-  'agentProfile.cli-agy.desc': {
-    en: 'Supports `agy` CLI, or connect via MCP Reverse Bridge so Antigravity edits your canvas live',
-    'zh-TW': '支援 agy CLI，亦最推薦使用「MCP 反向接入」直接讓 Antigravity 編輯畫布',
-  },
-  'agentProfile.cli-agy.tip': {
-    en: 'If `agy` CLI is not installed locally, use the MCP tab on the right for live two-way canvas editing.',
-    'zh-TW': '若本機未安裝 agy CLI，請直接使用右側「MCP 反向接入」分頁即可雙向編輯心智圖。',
-  },
   'agentProfile.cli-dsh.name': { en: 'DSH (DeepSeek Harness)', 'zh-TW': 'DSH (DeepSeek Harness)' },
   'agentProfile.cli-dsh.desc': {
-    en: 'Supports local CLI or MCP Reverse Bridge to read and write mind maps directly',
-    'zh-TW': '支援本機 CLI 或透過「MCP 反向接入」直接讀寫心智圖',
+    en: 'Runs local `dsh --profile headless -` (via stdin) or connects via MCP Reverse Bridge',
+    'zh-TW': '透過本機 dsh --profile headless -（stdin）執行非互動派工，亦支援 MCP 反向接入',
   },
   'agentProfile.cli-dsh.tip': {
-    en: 'If CLI is installed, enter its path and click "Read --help" to check args; otherwise use MCP.',
-    'zh-TW': '若有裝 CLI 可填入路徑並點「讀取 --help」確認參數；若為宿主環境，推薦直接用「MCP 反向接入」。',
-  },
-  'agentProfile.cli-workbuddy.name': { en: 'Tencent WorkBuddy', 'zh-TW': '騰訊 WorkBuddy' },
-  'agentProfile.cli-workbuddy.desc': {
-    en: 'For desktop app, use MCP Reverse Bridge or GUI Handoff (do not point CLI to desktop GUI .exe)',
-    'zh-TW': '桌面版建議使用「MCP 反向接入」或「GUI 協作交接」（勿填桌面 GUI .exe）',
-  },
-  'agentProfile.cli-workbuddy.tip': {
-    en: 'Note: Never put desktop WorkBuddy.exe in the CLI field — use MCP Reverse Bridge or GUI Handoff instead.',
-    'zh-TW': '注意：若您安裝的是桌面版 GUI，切勿把 WorkBuddy.exe 填入 CLI，請改用「MCP 反向接入」或 GUI 交接。',
+    en: 'Uses `--profile headless -` with stdin enabled; configure your API key/credential in the DSH `headless` profile before running.',
+    'zh-TW': '使用 --profile headless - 並勾選 stdin；使用前請先於 DSH headless profile 設定 API Key／憑證。',
   },
   'agentProfile.http-custom.name': { en: 'Custom OpenAI-Compatible Endpoint', 'zh-TW': '自訂 OpenAI 相容端點' },
   'agentProfile.http-custom.desc': {

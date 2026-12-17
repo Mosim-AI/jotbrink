@@ -56,7 +56,9 @@ export function getCommonCliSearchDirs(extraDirs: string[] = []): string[] {
       path.join(home, '.codex', 'bin'),
       path.join(home, '.pyenv', 'pyenv-win', 'shims'),
       path.join(localAppData, 'Microsoft', 'WinGet', 'Links'),
-      path.join(localAppData, 'Programs')
+      path.join(localAppData, 'Programs'),
+      path.join(localAppData, 'Programs', '@opencode-aidesktop'),
+      path.join(localAppData, 'Programs', 'DeepSeek Harness', 'resources', 'runtime', 'cli', 'bin')
     );
 
     // Scan Python Scripts folders (e.g. Python312/Scripts, Python314/Scripts)
@@ -199,7 +201,16 @@ export async function resolveExecutablePath(
   return detailed?.path ?? null;
 }
 
-function buildSpawnCommand(resolved: string, args: string[]): { bin: string; args: string[] } {
+function quoteCmdArg(arg: string): string {
+  if (!arg) return '""';
+  if (!/[\s"&|<>^()]/.test(arg)) return arg;
+  return `"${arg.replace(/"/g, '\\"')}"`;
+}
+
+function buildSpawnCommand(
+  resolved: string,
+  args: string[]
+): { bin: string; args: string[]; windowsVerbatimArguments?: boolean } {
   if (process.platform === 'win32' && /\.ps1$/i.test(resolved)) {
     return {
       bin: 'pwsh',
@@ -207,9 +218,11 @@ function buildSpawnCommand(resolved: string, args: string[]): { bin: string; arg
     };
   }
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(resolved)) {
+    const cmdLine = [quoteCmdArg(resolved), ...args.map(quoteCmdArg)].join(' ');
     return {
       bin: 'cmd.exe',
-      args: ['/d', '/s', '/c', resolved, ...args],
+      args: ['/d', '/s', '/c', `"${cmdLine}"`],
+      windowsVerbatimArguments: true,
     };
   }
   return { bin: resolved, args };
@@ -220,7 +233,7 @@ function runShortCommand(
   args: string[],
   timeoutMs = 3000
 ): Promise<{ stdout: string; stderr: string; code: number | null }> {
-  const { bin, args: spawnArgs } = buildSpawnCommand(resolved, args);
+  const { bin, args: spawnArgs, windowsVerbatimArguments } = buildSpawnCommand(resolved, args);
   return new Promise((resolve) => {
     let finished = false;
     const outChunks: Buffer[] = [];
@@ -231,6 +244,7 @@ function runShortCommand(
       child = spawn(bin, spawnArgs, {
         shell: false,
         windowsHide: true,
+        ...(windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
         env: { ...process.env, NO_COLOR: '1' },
       });
     } catch {
@@ -422,12 +436,16 @@ export async function runCliAgent(
 
   const useStdin = Boolean(profile.passPromptViaStdin) || !hasPlaceholder;
   const startedAt = Date.now();
-  const { bin: spawnBin, args: spawnArgs } = buildSpawnCommand(resolved, finalArgs);
+  const { bin: spawnBin, args: spawnArgs, windowsVerbatimArguments } = buildSpawnCommand(
+    resolved,
+    finalArgs
+  );
 
   return new Promise((resolve, reject) => {
     const child = spawn(spawnBin, spawnArgs, {
       shell: false,
       windowsHide: true,
+      ...(windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
       env: { ...process.env, NO_COLOR: '1' },
     });
 
