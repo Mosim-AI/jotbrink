@@ -446,16 +446,10 @@ export const App: React.FC = () => {
             <TopToolbar
               agentOpen={agentOpen}
               onToggleAgent={toggleAgentPanel}
-              historyOpen={historyOpen}
-              onToggleHistory={toggleHistoryPanel}
               onStartPitch={() => setPitchOpen(true)}
               onOpenFiles={() => setFilesOpen(true)}
-              onOpenTemplates={() => setTemplatesOpen(true)}
               onOpenSettings={() => openSettingsAt('general')}
               onOpenAbout={() => openSettingsAt('about')}
-              onOpenCustomTheme={openCustomThemeStudio}
-              onOpenInsertLink={() => setInsertLinkOpen(true)}
-              onOpenExport={() => setExportOpen(true)}
             />
             <WorkbookTabBar theme={theme} onOpenCollab={() => setCollabOpen(true)} />
           </>
@@ -601,7 +595,10 @@ export const App: React.FC = () => {
                     onClick={(e) => e.stopPropagation()}
                     className="h-full max-w-[92vw] shadow-2xl"
                   >
-                    <InspectorPanel onOpenCustomTheme={openCustomThemeStudio} />
+                    <InspectorPanel
+                      onOpenCustomTheme={openCustomThemeStudio}
+                      onOpenSettings={() => openSettingsAt('links')}
+                    />
                   </div>
                 </div>
               )}
@@ -644,7 +641,10 @@ export const App: React.FC = () => {
             </>
           ) : (
             <>
-              <InspectorPanel onOpenCustomTheme={openCustomThemeStudio} />
+              <InspectorPanel
+                onOpenCustomTheme={openCustomThemeStudio}
+                onOpenSettings={() => openSettingsAt('links')}
+              />
 
               <AgentPanel
                 open={agentOpen}
@@ -724,6 +724,12 @@ export const App: React.FC = () => {
         open={filesOpen}
         theme={theme}
         onOpenTemplates={() => setTemplatesOpen(true)}
+        onOpenExport={() => setExportOpen(true)}
+        onOpenHistory={() => {
+          setInspectorOpen(false);
+          setAgentOpen(false);
+          setHistoryOpen(true);
+        }}
         onClose={() => setFilesOpen(false)}
       />
 

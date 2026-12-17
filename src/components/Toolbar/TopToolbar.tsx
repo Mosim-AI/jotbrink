@@ -1,81 +1,49 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AlignLeft,
-  ArrowLeftRight,
   BookOpen,
   Bot,
   Bug,
-  Check,
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
   Command,
-  Download,
   ExternalLink,
   Focus,
   FolderOpen,
-  GitBranch,
   HelpCircle,
-  History,
   Info,
-  LayoutTemplate,
-  Link2,
-  ListTree,
   Maximize,
-  Network,
-  Palette,
   PanelLeft,
   PanelRight,
-  PenTool,
-  Pencil,
-  Plus,
   Presentation,
   Redo2,
-  RefreshCw,
   Search,
   Settings,
-  Sparkles,
-  Table2,
   Undo2,
 } from 'lucide-react';
 import { useToolbarActionExtensions } from '../../core/extensions';
-import { getLinkDisplayModeMeta } from '../../core/linkDisplay';
-import { BUILTIN_THEMES, getThemeDisplayName } from '../../core/themes';
-import { getActiveSheet, hasAnyCollapsedTopic, isLogicStructure } from '../../core/treeOps';
-import type { LinkDisplayMode, ThumbnailSize } from '../../core/types';
+import { getActiveSheet, hasAnyCollapsedTopic } from '../../core/treeOps';
 import { useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/useSettingsStore';
-import { useCustomThemes, useUiChromeTheme } from '../../store/useTheme';
+import { useUiChromeTheme } from '../../store/useTheme';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
 interface TopToolbarProps {
   agentOpen: boolean;
   onToggleAgent: () => void;
-  historyOpen: boolean;
-  onToggleHistory: () => void;
   onStartPitch: () => void;
   onOpenFiles: () => void;
-  onOpenTemplates: () => void;
   onOpenSettings: () => void;
   onOpenAbout?: () => void;
-  onOpenCustomTheme: (editThemeId?: string | null) => void;
-  onOpenInsertLink: () => void;
-  onOpenExport: () => void;
 }
 
 export const TopToolbar: React.FC<TopToolbarProps> = ({
   agentOpen,
   onToggleAgent,
-  historyOpen,
-  onToggleHistory,
   onStartPitch,
   onOpenFiles,
-  onOpenTemplates,
   onOpenSettings,
   onOpenAbout,
-  onOpenCustomTheme,
-  onOpenInsertLink,
-  onOpenExport,
 }) => {
   const workbook = useWorkbookStore((s) => s.workbook);
   const viewMode = useWorkbookStore((s) => s.viewMode);
@@ -90,9 +58,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const pastLen = useWorkbookStore((s) => s.past.length);
   const futureLen = useWorkbookStore((s) => s.future.length);
   const renameWorkbook = useWorkbookStore((s) => s.renameWorkbook);
-  const setStructure = useWorkbookStore((s) => s.setStructure);
-  const toggleLogicDirection = useWorkbookStore((s) => s.toggleLogicDirection);
-  const setViewMode = useWorkbookStore((s) => s.setViewMode);
   const toggleInspector = useWorkbookStore((s) => s.toggleInspector);
   const toggleOutlineSidebar = useWorkbookStore((s) => s.toggleOutlineSidebar);
   const toggleZenMode = useWorkbookStore((s) => s.toggleZenMode);
@@ -101,12 +66,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const setCommandPaletteOpen = useWorkbookStore((s) => s.setCommandPaletteOpen);
   const openSearch = useWorkbookStore((s) => s.openSearch);
   const closeSearch = useWorkbookStore((s) => s.closeSearch);
-  const setTheme = useWorkbookStore((s) => s.setTheme);
-  const toggleHandDrawn = useWorkbookStore((s) => s.toggleHandDrawn);
-  const setWorkbookLinkDisplayMode = useWorkbookStore((s) => s.setWorkbookLinkDisplayMode);
-  const setWorkbookThumbnailSize = useWorkbookStore((s) => s.setWorkbookThumbnailSize);
-  const refreshAllLinksInSheet = useWorkbookStore((s) => s.refreshAllLinksInSheet);
-  const addChild = useWorkbookStore((s) => s.addChild);
   const expandAllTopicsAction = useWorkbookStore((s) => s.expandAllTopicsAction);
   const collapseAllTopicsAction = useWorkbookStore((s) => s.collapseAllTopicsAction);
   const toggleExpandCollapseAll = useWorkbookStore((s) => s.toggleExpandCollapseAll);
@@ -120,12 +79,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
   const sheet = getActiveSheet(workbook);
   const theme = useUiChromeTheme(sheet.themeId);
-  const customThemes = useCustomThemes();
   const isDark = theme.isDark;
 
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(workbook.name);
-  const [openMenu, setOpenMenu] = useState<'link' | 'theme' | 'fold' | 'help' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'fold' | 'help' | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const anyCollapsed = hasAnyCollapsedTopic(sheet);
 
@@ -143,21 +101,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
     window.addEventListener('mousedown', onOutside);
     return () => window.removeEventListener('mousedown', onOutside);
   }, [openMenu]);
-
-  const fileLinkMode = workbook.linkSettings.displayMode;
-  const fileThumbSize = workbook.linkSettings.thumbnailSize;
-
-  const globalSummaryText = globalSettings.separateMediaLinkRules
-    ? t('toolbar.link.globalSeparateSummary', {
-        video: getLinkDisplayModeMeta(globalSettings.videoLinkDisplayMode, locale).shortLabel,
-        web: getLinkDisplayModeMeta(globalSettings.webpageLinkDisplayMode, locale).shortLabel,
-      })
-    : getLinkDisplayModeMeta(globalSettings.defaultLinkDisplayMode, locale).shortLabel;
-
-  const linkButtonLabel =
-    fileLinkMode === 'inherit'
-      ? t('toolbar.link.followGlobal')
-      : getLinkDisplayModeMeta(fileLinkMode, locale).shortLabel;
 
   const surfaceCls = isDark
     ? 'border-slate-800 mf-surface-glass text-slate-100'
@@ -202,18 +145,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title={t('toolbar.files.title')}
           className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-semibold transition ${subtleBtnCls}`}
         >
-          <FolderOpen className="h-4 w-4 shrink-0 text-indigo-500" />
+          <FolderOpen className="h-4 w-4 shrink-0" />
           <span className="hidden sm:inline">{t('toolbar.files.label')}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenTemplates}
-          title={t('toolbar.templates.title')}
-          className={`hidden h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-semibold transition 2xl:flex ${subtleBtnCls}`}
-        >
-          <LayoutTemplate className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
-          <span>{t('toolbar.templates.label')}</span>
         </button>
 
         <div className="h-5 w-px bg-slate-400/25" />
@@ -264,298 +197,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         </span>
       </div>
 
-      {/* Center: Structure Switcher + Per-File Link Display Switcher */}
-      <div className="flex shrink-0 items-center gap-1.5">
-        {/* 3 Core Structures + Outliner Dual-View */}
-        <div
-          className={`flex shrink-0 items-center rounded-lg border p-0.5 ${
-            isDark ? 'border-slate-700 bg-slate-950/70' : 'border-slate-200 bg-slate-100/80'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setStructure('mind-map')}
-            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold transition 2xl:px-2 ${
-              viewMode === 'canvas' && sheet.structure === 'mind-map'
-                ? isDark
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'bg-white text-indigo-600 shadow-xs'
-                : subtleBtnCls
-            }`}
-          >
-            <Network className="h-3.5 w-3.5 shrink-0" />
-            <span>{t('toolbar.structure.mindMap')}</span>
-          </button>
-
-          <div className="flex shrink-0 items-center">
-            <button
-              type="button"
-              data-toolbar-structure-logic
-              onClick={() =>
-                setStructure(
-                  isLogicStructure(sheet.structure) ? sheet.structure : 'logic-right'
-                )
-              }
-              title={t('toolbar.structure.logicTitle')}
-              className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold transition 2xl:px-2 ${
-                viewMode === 'canvas' && isLogicStructure(sheet.structure)
-                  ? isDark
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'bg-white text-indigo-600 shadow-xs'
-                  : subtleBtnCls
-              }`}
-            >
-              <GitBranch className="h-3.5 w-3.5 shrink-0" />
-              <span>{t('toolbar.structure.logic')}</span>
-            </button>
-            {viewMode === 'canvas' && isLogicStructure(sheet.structure) && (
-              <button
-                type="button"
-                data-toolbar-toggle-logic-dir
-                onClick={toggleLogicDirection}
-                title={t('toolbar.structure.toggleLogicDirTitle')}
-                className={`ml-0.5 flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] font-bold transition ${
-                  isDark
-                    ? 'bg-indigo-500/25 text-indigo-200 hover:bg-indigo-500/40'
-                    : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-                }`}
-              >
-                <ArrowLeftRight className="h-3 w-3 shrink-0" />
-                <span>
-                  {sheet.structure === 'logic-left'
-                    ? t('toolbar.structure.allLeft')
-                    : t('toolbar.structure.allRight')}
-                </span>
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setStructure('tree-chart')}
-            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold transition 2xl:px-2 ${
-              viewMode === 'canvas' && sheet.structure === 'tree-chart'
-                ? isDark
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'bg-white text-indigo-600 shadow-xs'
-                : subtleBtnCls
-            }`}
-          >
-            <ListTree className="h-3.5 w-3.5 shrink-0" />
-            <span>{t('toolbar.structure.treeChart')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStructure('tree-table')}
-            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold transition 2xl:px-2 ${
-              viewMode === 'canvas' && sheet.structure === 'tree-table'
-                ? isDark
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'bg-white text-indigo-600 shadow-xs'
-                : subtleBtnCls
-            }`}
-          >
-            <Table2 className="h-3.5 w-3.5 shrink-0" />
-            <span>{t('toolbar.structure.treeTable')}</span>
-          </button>
-
-          <div className="mx-0.5 h-4 w-px bg-slate-400/30" />
-
-          <button
-            type="button"
-            onClick={() => setViewMode(viewMode === 'outliner' ? 'canvas' : 'outliner')}
-            title={t('toolbar.structure.outlinerTitle')}
-            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold transition 2xl:px-2 ${
-              viewMode === 'outliner'
-                ? isDark
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'bg-white text-indigo-600 shadow-xs'
-                : subtleBtnCls
-            }`}
-          >
-            <AlignLeft className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden md:inline">{t('toolbar.structure.outliner')}</span>
-          </button>
-        </div>
-
-        {/* Per-File Link Display Mode Popover */}
-        <div className="relative shrink-0">
-          <button
-            type="button"
-            onClick={() => setOpenMenu((m) => (m === 'link' ? null : 'link'))}
-            className={`flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-xs font-semibold transition ${
-              fileLinkMode !== 'inherit'
-                ? 'border-indigo-500/50 bg-indigo-500/10 text-indigo-500'
-                : isDark
-                  ? 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-800'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-            title={t('toolbar.link.buttonTitle', { summary: globalSummaryText })}
-          >
-            <Link2 className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
-            <span className="max-w-[120px] truncate">{linkButtonLabel}</span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
-          </button>
-
-          {openMenu === 'link' && (
-            <div
-              className={`absolute right-0 top-full mt-2 w-72 rounded-xl border p-2.5 shadow-2xl ${popoverCls}`}
-            >
-              <div className="mb-1.5 flex items-center justify-between px-1">
-                <span className="text-xs font-bold">{t('toolbar.link.popoverTitle')}</span>
-                <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-500">
-                  {t('toolbar.link.thisFileOnly')}
-                </span>
-              </div>
-
-              <div className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWorkbookLinkDisplayMode('inherit');
-                    showToast(t('toolbar.link.toastFollowGlobal'));
-                    setOpenMenu(null);
-                  }}
-                  className={`flex w-full items-start justify-between rounded-lg px-2.5 py-2 text-left transition ${
-                    fileLinkMode === 'inherit'
-                      ? 'bg-indigo-500/15 text-indigo-500'
-                      : isDark
-                        ? 'hover:bg-slate-800'
-                        : 'hover:bg-slate-100'
-                  }`}
-                >
-                  <div>
-                    <div className="text-xs font-semibold">{t('toolbar.link.followGlobalOption')}</div>
-                    <div className="mt-0.5 text-[11px] opacity-70">{globalSummaryText}</div>
-                  </div>
-                  {fileLinkMode === 'inherit' && <Check className="mt-0.5 h-4 w-4 shrink-0" />}
-                </button>
-
-                {(['both', 'title-only', 'thumbnail-only', 'url-raw'] as LinkDisplayMode[]).map(
-                  (mode) => {
-                    const modeMeta = getLinkDisplayModeMeta(mode, locale);
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => {
-                          setWorkbookLinkDisplayMode(mode);
-                          showToast(t('toolbar.link.toastSwitched', { mode: modeMeta.label }));
-                          setOpenMenu(null);
-                        }}
-                        className={`flex w-full items-start justify-between rounded-lg px-2.5 py-2 text-left transition ${
-                          fileLinkMode === mode
-                            ? 'bg-indigo-500/15 text-indigo-500'
-                            : isDark
-                              ? 'hover:bg-slate-800'
-                              : 'hover:bg-slate-100'
-                        }`}
-                      >
-                        <div>
-                          <div className="text-xs font-semibold">{modeMeta.label}</div>
-                          <div className="mt-0.5 text-[11px] opacity-65">
-                            {modeMeta.description}
-                          </div>
-                        </div>
-                        {fileLinkMode === mode && <Check className="mt-0.5 h-4 w-4 shrink-0" />}
-                      </button>
-                    );
-                  }
-                )}
-              </div>
-
-              <div className="my-2.5 h-px bg-slate-400/20" />
-
-              <div className="px-1">
-                <div className="mb-1.5 text-[11px] font-semibold opacity-75">
-                  {t('toolbar.link.thumbSizeTitle')}
-                </div>
-                <div className="grid grid-cols-5 gap-1">
-                  {(
-                    [
-                      { value: 'inherit', label: t('toolbar.link.thumb.inherit') },
-                      { value: 'xs', label: '64px' },
-                      { value: 'sm', label: t('toolbar.link.thumb.sm') },
-                      { value: 'md', label: t('toolbar.link.thumb.md') },
-                      { value: 'lg', label: t('toolbar.link.thumb.lg') },
-                    ] as { value: 'inherit' | ThumbnailSize; label: string }[]
-                  ).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setWorkbookThumbnailSize(opt.value)}
-                      className={`rounded-md py-1 text-xs font-medium transition ${
-                        fileThumbSize === opt.value
-                          ? 'bg-indigo-600 text-white'
-                          : isDark
-                            ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                data-batch-refresh-links
-                onClick={() => {
-                  setOpenMenu(null);
-                  refreshAllLinksInSheet();
-                }}
-                className={`mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border py-1.5 text-xs font-semibold transition ${
-                  isDark
-                    ? 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-800'
-                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <RefreshCw className="h-3.5 w-3.5 text-indigo-500" />
-                <span>{t('toolbar.link.batchRefresh')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  onOpenSettings();
-                }}
-                className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-500/30 py-1.5 text-xs font-semibold text-indigo-500 transition hover:bg-indigo-500/10"
-              >
-                <Settings className="h-3.5 w-3.5" />
-                <span>{t('toolbar.link.openGlobalSettings')}</span>
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Right: Quick Actions + Undo/Redo + Theme + Export + Settings */}
+      {/* Right: Undo/Redo + Fold + Tools + Help + Settings + Inspector */}
       <div className="flex shrink-0 items-center gap-0.5">
-        <button
-          type="button"
-          onClick={() => addChild(undefined, true)}
-          title={t('toolbar.addSubtopic.title')}
-          className={`hidden h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-medium transition 2xl:flex ${subtleBtnCls}`}
-        >
-          <GitBranch className="h-3.5 w-3.5 shrink-0" />
-          <span>{t('toolbar.addSubtopic.label')}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenInsertLink}
-          title={t('toolbar.insertLink.title')}
-          className="flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-indigo-600 px-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500"
-        >
-          <Plus className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden xl:inline">{t('toolbar.insertLink.label')}</span>
-        </button>
-
-        <div className="mx-0.5 h-5 w-px bg-slate-400/25" />
-
         <button
           type="button"
           onClick={undo}
@@ -657,166 +300,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           )}
         </div>
 
-        {/* Theme Dropdown */}
-        <div className="relative">
-          <button
-            type="button"
-            data-toolbar-theme-menu-btn
-            onClick={() => setOpenMenu((m) => (m === 'theme' ? null : 'theme'))}
-            title={t('toolbar.theme.menuTitle')}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${subtleBtnCls}`}
-          >
-            <Palette className="h-4 w-4" />
-          </button>
-
-          {openMenu === 'theme' && (
-            <div
-              className={`absolute right-0 top-full mt-2 w-60 rounded-xl border p-1.5 shadow-2xl ${popoverCls}`}
-            >
-              <div className="mb-1 px-2 py-1 text-[11px] font-bold opacity-65">
-                {t('toolbar.theme.builtinHeader')}
-              </div>
-              {BUILTIN_THEMES.map((themeItem) => (
-                <button
-                  key={themeItem.id}
-                  type="button"
-                  onClick={() => {
-                    setTheme(themeItem.id);
-                    setOpenMenu(null);
-                  }}
-                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-                    sheet.themeId === themeItem.id
-                      ? 'bg-indigo-500/15 text-indigo-500'
-                      : isDark
-                        ? 'hover:bg-slate-800'
-                        : 'hover:bg-slate-100'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="flex h-4 w-4 items-center justify-center rounded-full border"
-                      style={{
-                        backgroundColor: themeItem.canvasBg,
-                        borderColor: themeItem.branchColors[0],
-                      }}
-                    >
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: themeItem.branchColors[0] }}
-                      />
-                    </span>
-                    <span>{getThemeDisplayName(themeItem, locale)}</span>
-                  </div>
-                  {sheet.themeId === themeItem.id && <Check className="h-3.5 w-3.5" />}
-                </button>
-              ))}
-
-              {customThemes.length > 0 && (
-                <>
-                  <div className="my-1.5 h-px bg-slate-400/20" />
-                  <div className="mb-1 px-2 py-0.5 text-[11px] font-bold opacity-65">
-                    {t('toolbar.theme.customHeader', { count: customThemes.length })}
-                  </div>
-                  <div className="max-h-44 space-y-0.5 overflow-y-auto">
-                    {customThemes.map((themeItem) => (
-                      <div
-                        key={themeItem.id}
-                        className={`flex items-center justify-between rounded-lg pr-1 transition ${
-                          sheet.themeId === themeItem.id
-                            ? 'bg-indigo-500/15 text-indigo-500'
-                            : isDark
-                              ? 'hover:bg-slate-800'
-                              : 'hover:bg-slate-100'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTheme(themeItem.id);
-                            setOpenMenu(null);
-                          }}
-                          className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left text-xs font-medium"
-                        >
-                          <span className="flex shrink-0 -space-x-1">
-                            {[themeItem.rootBg, ...themeItem.branchColors.slice(0, 2)].map(
-                              (hex, i) => (
-                                <span
-                                  key={`${themeItem.id}-${i}`}
-                                  className="h-3.5 w-3.5 rounded-full border border-white/70"
-                                  style={{ backgroundColor: hex }}
-                                />
-                              )
-                            )}
-                          </span>
-                          <span className="truncate">{getThemeDisplayName(themeItem, locale)}</span>
-                          {sheet.themeId === themeItem.id && (
-                            <Check className="h-3.5 w-3.5 shrink-0" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenu(null);
-                            onOpenCustomTheme(themeItem.id);
-                          }}
-                          title={t('toolbar.theme.editCustomTitle')}
-                          className="rounded p-1 opacity-55 transition hover:bg-slate-500/20 hover:opacity-100"
-                        >
-                          <Pencil className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              <div className="my-1.5 h-px bg-slate-400/20" />
-              <button
-                type="button"
-                data-toolbar-open-custom-theme
-                onClick={() => {
-                  setOpenMenu(null);
-                  onOpenCustomTheme(null);
-                }}
-                className="flex w-full items-center justify-between rounded-lg bg-indigo-500/10 px-2.5 py-2 text-xs font-semibold text-indigo-500 transition hover:bg-indigo-500/20"
-              >
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>{t('toolbar.theme.openGenerator')}</span>
-                </div>
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-
-              <div className="my-1.5 h-px bg-slate-400/20" />
-              <button
-                type="button"
-                data-toolbar-toggle-hand-drawn
-                onClick={() => {
-                  toggleHandDrawn();
-                  setOpenMenu(null);
-                }}
-                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
-                  sheet.handDrawn
-                    ? 'bg-indigo-500/15 text-indigo-600'
-                    : isDark
-                      ? 'hover:bg-slate-800'
-                      : 'hover:bg-slate-100'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <PenTool className="h-3.5 w-3.5 text-indigo-500" />
-                  <span>{t('toolbar.theme.handDrawn')}</span>
-                </div>
-                <span className="text-[10px] font-bold">
-                  {sheet.handDrawn
-                    ? t('toolbar.theme.handDrawnOn')
-                    : t('toolbar.theme.handDrawnOff')}
-                </span>
-              </button>
-            </div>
-          )}
-        </div>
-
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
@@ -855,7 +338,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title={t('toolbar.pitch.title')}
           className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${subtleBtnCls}`}
         >
-          <Presentation className="h-4 w-4 text-indigo-500" />
+          <Presentation className="h-4 w-4" />
         </button>
 
         <button
@@ -867,18 +350,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           }`}
         >
           <Bot className="h-4 w-4" />
-        </button>
-
-        <button
-          type="button"
-          data-open-history
-          onClick={onToggleHistory}
-          title={t('toolbar.history.title')}
-          className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${
-            historyOpen ? 'bg-indigo-600 text-white' : subtleBtnCls
-          }`}
-        >
-          <History className="h-4 w-4" />
         </button>
 
         <button
@@ -903,15 +374,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             <Search className="h-4 w-4" />
           </button>
         )}
-
-        <button
-          type="button"
-          onClick={onOpenExport}
-          title={t('toolbar.export.title')}
-          className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${subtleBtnCls}`}
-        >
-          <Download className="h-4 w-4" />
-        </button>
 
         {toolbarActionExtensions.length > 0 &&
           (() => {

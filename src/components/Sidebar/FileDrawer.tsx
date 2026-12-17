@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
+  Download,
   FilePlus2,
   FolderOpen,
   GitBranch,
   GripVertical,
   HardDrive,
+  History,
   LayoutTemplate,
   Link2,
   ListTree,
@@ -39,6 +41,8 @@ interface FileDrawerProps {
   open: boolean;
   theme: MindMapTheme;
   onOpenTemplates: () => void;
+  onOpenExport: () => void;
+  onOpenHistory: () => void;
   onClose: () => void;
 }
 
@@ -46,6 +50,8 @@ export const FileDrawer: React.FC<FileDrawerProps> = ({
   open,
   theme,
   onOpenTemplates,
+  onOpenExport,
+  onOpenHistory,
   onClose,
 }) => {
   const { t, locale, formatDateTime } = useI18n();
@@ -163,6 +169,7 @@ export const FileDrawer: React.FC<FileDrawerProps> = ({
 
             <button
               type="button"
+              data-file-drawer-import
               onClick={() => fileInputRef.current?.click()}
               title={t('sidebar.files.importTitle')}
               className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
@@ -171,8 +178,47 @@ export const FileDrawer: React.FC<FileDrawerProps> = ({
                   : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
               }`}
             >
-              <Upload className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5" />
               <span>{t('sidebar.files.importBtn')}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              data-file-drawer-export
+              onClick={() => {
+                onClose();
+                onOpenExport();
+              }}
+              title={t('toolbar.export.title')}
+              className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                isDark
+                  ? 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+                  : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+              }`}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>{t('sidebar.files.exportBtn')}</span>
+            </button>
+
+            <button
+              type="button"
+              data-file-drawer-history
+              data-open-history
+              onClick={() => {
+                onClose();
+                onOpenHistory();
+              }}
+              title={t('toolbar.history.title')}
+              className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                isDark
+                  ? 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+                  : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+              }`}
+            >
+              <History className="h-3.5 w-3.5" />
+              <span>{t('sidebar.files.historyBtn')}</span>
             </button>
           </div>
 

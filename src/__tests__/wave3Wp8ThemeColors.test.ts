@@ -44,13 +44,16 @@ describe('WP8 (F10): Theme-Adaptive UI Chrome Colors & Semantic Preservation', (
     expect(violations).toEqual([]);
   });
 
-  it('uses theme-adaptive indigo classes for Templates and Pitch Mode buttons in TopToolbar', () => {
+  it('keeps TopToolbar default icons monochrome via subtleBtnCls and preserves semantic save badges', () => {
     const toolbarSrc = fs.readFileSync(
       path.resolve(COMPONENTS_ROOT, 'Toolbar/TopToolbar.tsx'),
       'utf8'
     );
-    expect(toolbarSrc).toContain('<LayoutTemplate className="h-3.5 w-3.5 shrink-0 text-indigo-500" />');
-    expect(toolbarSrc).toContain('<Presentation className="h-4 w-4 text-indigo-500" />');
+    expect(toolbarSrc).toContain('<FolderOpen className="h-4 w-4 shrink-0" />');
+    expect(toolbarSrc).toContain('<Presentation className="h-4 w-4" />');
+    expect(toolbarSrc).not.toContain('<LayoutTemplate');
+    expect(toolbarSrc).not.toContain('<Presentation className="h-4 w-4 text-indigo-500" />');
+    expect(toolbarSrc).not.toContain('<FolderOpen className="h-4 w-4 shrink-0 text-indigo-500" />');
     // Semantic save status badges remain protected
     expect(toolbarSrc).toContain('bg-amber-500/15 text-amber-500');
     expect(toolbarSrc).toContain('text-emerald-600');

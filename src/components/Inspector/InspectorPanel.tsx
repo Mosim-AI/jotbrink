@@ -22,6 +22,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Settings,
   SlidersHorizontal,
   Sparkles,
   SquareDashed,
@@ -57,6 +58,7 @@ import {
 import type {
   LinkDisplayMode,
   TaskStatus,
+  ThumbnailSize,
   TopicShape,
   TweetCardWidth,
 } from '../../core/types';
@@ -75,11 +77,13 @@ import {
   type InspectorTopicSectionId,
 } from '../../core/uiReorder';
 import { useI18n } from '../../i18n';
+import { useSettingsStore } from '../../store/useSettingsStore';
 import { useAllThemes, useUiChromeTheme } from '../../store/useTheme';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
 interface InspectorPanelProps {
   onOpenCustomTheme?: (editThemeId?: string | null) => void;
+  onOpenSettings?: () => void;
 }
 
 const INSPECTOR_SECTIONS_STORAGE_KEY = 'jotbrink:inspector-sections-v1';
@@ -214,12 +218,16 @@ const InspectorAccordion: React.FC<InspectorAccordionProps> = ({
   </section>
 );
 
-export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomTheme }) => {
+export const InspectorPanel: React.FC<InspectorPanelProps> = ({
+  onOpenCustomTheme,
+  onOpenSettings,
+}) => {
   const { t, locale } = useI18n();
   const inspectorSectionExtensions = useInspectorSectionExtensions();
   const inspectorOpen = useWorkbookStore((s) => s.inspectorOpen);
   const setInspectorOpen = useWorkbookStore((s) => s.setInspectorOpen);
   const workbook = useWorkbookStore((s) => s.workbook);
+  const viewMode = useWorkbookStore((s) => s.viewMode);
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
   const selectedTopicIds = useWorkbookStore((s) => s.selectedTopicIds);
 
@@ -264,12 +272,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
   const setTopicLinkCustomThumbnail = useWorkbookStore((s) => s.setTopicLinkCustomThumbnail);
   const detachTopicLink = useWorkbookStore((s) => s.detachTopicLink);
   const setStructure = useWorkbookStore((s) => s.setStructure);
+  const setViewMode = useWorkbookStore((s) => s.setViewMode);
   const flipLogicBranchSide = useWorkbookStore((s) => s.flipLogicBranchSide);
   const setLogicLineStyle = useWorkbookStore((s) => s.setLogicLineStyle);
   const setTheme = useWorkbookStore((s) => s.setTheme);
   const toggleHandDrawn = useWorkbookStore((s) => s.toggleHandDrawn);
   const setWorkbookLinkDisplayMode = useWorkbookStore((s) => s.setWorkbookLinkDisplayMode);
+  const setWorkbookThumbnailSize = useWorkbookStore((s) => s.setWorkbookThumbnailSize);
+  const refreshAllLinksInSheet = useWorkbookStore((s) => s.refreshAllLinksInSheet);
   const showToast = useWorkbookStore((s) => s.showToast);
+  const globalSettings = useSettingsStore((s) => s.settings);
 
   const [tab, setTab] = useState<'topic' | 'sheet'>('topic');
   const [openSections, setOpenSections] = useState<Record<string, boolean>>(loadInspectorSections);
@@ -1726,9 +1738,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   <button
                     key={s.value}
                     type="button"
+                    data-inspector-structure={s.value}
                     onClick={() => setStructure(s.value)}
                     className={`rounded-lg border py-2 text-xs font-semibold transition ${
-                      sheet.structure === s.value
+                      viewMode === 'canvas' && sheet.structure === s.value
                         ? 'border-indigo-500 bg-indigo-600 text-white'
                         : isDark
                           ? 'border-slate-700 bg-slate-900 hover:bg-slate-800'
@@ -1738,8 +1751,23 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                     {s.label}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  data-inspector-structure="outliner"
+                  onClick={() => setViewMode('outliner')}
+                  title={t('toolbar.structure.outlinerTitle')}
+                  className={`rounded-lg border py-2 text-xs font-semibold transition ${
+                    viewMode === 'outliner'
+                      ? 'border-indigo-500 bg-indigo-600 text-white'
+                      : isDark
+                        ? 'border-slate-700 bg-slate-900 hover:bg-slate-800'
+                        : 'border-slate-200 bg-white hover:bg-slate-100'
+                  }`}
+                >
+                  {t('structure.outliner')}
+                </button>
               </div>
-              {isLogicStructure(sheet.structure) && (
+              {viewMode === 'canvas' && isLogicStructure(sheet.structure) && (
                 <div className="mt-2.5 border-t border-slate-400/15 pt-2.5">
                   <div className="mb-1.5 text-[11px] font-semibold opacity-75">
                     {t('inspector.sheet.logicLineStyle')}
@@ -1772,37 +1800,154 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onOpenCustomThem
                   </InspectorAccordion>
                 ),
 
-                'sheet-link': (
-                  <InspectorAccordion
-                    id="sheet-link"
-                    open={Boolean(openSections['sheet-link'])}
-                    onToggle={toggleSection}
-                    sectionCls={sectionCls}
-                    {...getSectionDragProps('sheet', 'sheet-link')}
-                    headerLeft={<span>{t('inspector.sheet.linkMode')}</span>}
-                  >
-              <select
-                value={workbook.linkSettings.displayMode}
-                onChange={(e) =>
-                  setWorkbookLinkDisplayMode(e.target.value as 'inherit' | LinkDisplayMode)
-                }
-                className={`w-full rounded-lg border px-2.5 py-2 text-xs outline-none ${
-                  isDark
-                    ? 'border-slate-700 bg-slate-900 text-slate-100'
-                    : 'border-slate-200 bg-white text-slate-800'
-                }`}
-              >
-                <option value="inherit">{t('inspector.sheet.linkModeInherit')}</option>
-                {(['both', 'title-only', 'thumbnail-only', 'url-raw'] as LinkDisplayMode[]).map(
-                  (m) => (
-                    <option key={m} value={m}>
-                      {getLinkDisplayModeMeta(m, locale).label}
-                    </option>
-                  )
-                )}
-              </select>
-                  </InspectorAccordion>
-                ),
+                'sheet-link': (() => {
+                  const fileLinkMode = workbook.linkSettings.displayMode;
+                  const fileThumbSize = workbook.linkSettings.thumbnailSize;
+                  const globalSummaryText = globalSettings.separateMediaLinkRules
+                    ? t('toolbar.link.globalSeparateSummary', {
+                        video: getLinkDisplayModeMeta(globalSettings.videoLinkDisplayMode, locale)
+                          .shortLabel,
+                        web: getLinkDisplayModeMeta(globalSettings.webpageLinkDisplayMode, locale)
+                          .shortLabel,
+                      })
+                    : getLinkDisplayModeMeta(globalSettings.defaultLinkDisplayMode, locale)
+                        .shortLabel;
+                  const linkModeBadge =
+                    fileLinkMode === 'inherit'
+                      ? t('toolbar.link.followGlobal')
+                      : getLinkDisplayModeMeta(fileLinkMode, locale).shortLabel;
+
+                  return (
+                    <InspectorAccordion
+                      id="sheet-link"
+                      open={Boolean(openSections['sheet-link'])}
+                      onToggle={toggleSection}
+                      sectionCls={sectionCls}
+                      {...getSectionDragProps('sheet', 'sheet-link')}
+                      headerLeft={
+                        <>
+                          <Link2 className="h-3.5 w-3.5 text-indigo-500" />
+                          <span>{t('inspector.sheet.linkMode')}</span>
+                        </>
+                      }
+                      headerRight={
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                            fileLinkMode !== 'inherit'
+                              ? 'bg-indigo-500/15 text-indigo-500'
+                              : isDark
+                                ? 'bg-slate-800 text-slate-300'
+                                : 'bg-slate-200/80 text-slate-600'
+                          }`}
+                        >
+                          {linkModeBadge}
+                        </span>
+                      }
+                    >
+                      <select
+                        data-inspector-file-link-mode
+                        value={fileLinkMode}
+                        onChange={(e) => {
+                          const nextMode = e.target.value as 'inherit' | LinkDisplayMode;
+                          setWorkbookLinkDisplayMode(nextMode);
+                          if (nextMode === 'inherit') {
+                            showToast(t('toolbar.link.toastFollowGlobal'));
+                          } else {
+                            showToast(
+                              t('toolbar.link.toastSwitched', {
+                                mode: getLinkDisplayModeMeta(nextMode, locale).label,
+                              })
+                            );
+                          }
+                        }}
+                        className={`w-full rounded-lg border px-2.5 py-2 text-xs outline-none ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-900 text-slate-100'
+                            : 'border-slate-200 bg-white text-slate-800'
+                        }`}
+                      >
+                        <option value="inherit">{t('inspector.sheet.linkModeInherit')}</option>
+                        {(['both', 'title-only', 'thumbnail-only', 'url-raw'] as LinkDisplayMode[]).map(
+                          (m) => (
+                            <option key={m} value={m}>
+                              {getLinkDisplayModeMeta(m, locale).label}
+                            </option>
+                          )
+                        )}
+                      </select>
+
+                      <div
+                        data-inspector-global-link-summary
+                        className={`mt-2 rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug ${
+                          isDark
+                            ? 'border-slate-800 bg-slate-900/70 text-slate-300'
+                            : 'border-slate-200/80 bg-slate-50 text-slate-600'
+                        }`}
+                      >
+                        {t('inspector.sheet.linkGlobalRule', { summary: globalSummaryText })}
+                      </div>
+
+                      <div className="mt-3">
+                        <div className="mb-1.5 text-[11px] font-semibold opacity-75">
+                          {t('toolbar.link.thumbSizeTitle')}
+                        </div>
+                        <div data-inspector-file-thumb-size className="grid grid-cols-5 gap-1">
+                          {(
+                            [
+                              { value: 'inherit', label: t('toolbar.link.thumb.inherit') },
+                              { value: 'xs', label: '64px' },
+                              { value: 'sm', label: t('toolbar.link.thumb.sm') },
+                              { value: 'md', label: t('toolbar.link.thumb.md') },
+                              { value: 'lg', label: t('toolbar.link.thumb.lg') },
+                            ] as { value: 'inherit' | ThumbnailSize; label: string }[]
+                          ).map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              data-inspector-thumb-size={opt.value}
+                              onClick={() => setWorkbookThumbnailSize(opt.value)}
+                              className={`rounded-md py-1 text-xs font-medium transition ${
+                                fileThumbSize === opt.value
+                                  ? 'bg-indigo-600 text-white'
+                                  : isDark
+                                    ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        data-batch-refresh-links
+                        onClick={() => refreshAllLinksInSheet()}
+                        className={`mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border py-1.5 text-xs font-semibold transition ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-800'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 text-indigo-500" />
+                        <span>{t('toolbar.link.batchRefresh')}</span>
+                      </button>
+
+                      {onOpenSettings && (
+                        <button
+                          type="button"
+                          data-inspector-open-global-link-settings
+                          onClick={onOpenSettings}
+                          className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-500/30 py-1.5 text-xs font-semibold text-indigo-500 transition hover:bg-indigo-500/10"
+                        >
+                          <Settings className="h-3.5 w-3.5" />
+                          <span>{t('toolbar.link.openGlobalSettings')}</span>
+                        </button>
+                      )}
+                    </InspectorAccordion>
+                  );
+                })(),
 
                 'sheet-handdrawn': (
                   <InspectorAccordion

@@ -103,6 +103,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const commandExtensions = useCommandExtensions();
   const focusedTopicId = useWorkbookStore((s) => s.focusedTopicId);
 
+  const addChild = useWorkbookStore((s) => s.addChild);
   const createRootTopicAction = useWorkbookStore((s) => s.createRootTopicAction);
   const clearCanvasTopics = useWorkbookStore((s) => s.clearCanvasTopics);
   const setStructure = useWorkbookStore((s) => s.setStructure);
@@ -165,7 +166,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       );
     };
     const items: CommandItem[] = [
-      // Empty Canvas / Clear Canvas
+      // Quick Create & Insert Actions (U7)
       ...(!hasRootTopic(sheet)
         ? [
             {
@@ -178,6 +179,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             },
           ]
         : []),
+      {
+        id: 'add-subtopic',
+        group: t('palette.group.structure'),
+        label: t('palette.cmd.addSubtopic'),
+        keywords: t('palette.kw.addSubtopic'),
+        shortcut: sc('topic.addChild'),
+        icon: <GitBranch className="h-4 w-4 text-indigo-500" />,
+        run: () => addChild(undefined, true),
+      },
+      {
+        id: 'insert-link',
+        group: t('palette.group.linksAndFiles'),
+        label: t('palette.cmd.insertLink'),
+        keywords: t('palette.kw.insertLink'),
+        icon: <Link2 className="h-4 w-4 text-indigo-500" />,
+        run: () => onOpenInsertLink(),
+      },
       ...(Object.keys(sheet.topics).length > 0
         ? [
             {
@@ -515,14 +533,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
       // Link display modes & Actions
       {
-        id: 'insert-link',
-        group: t('palette.group.linksAndFiles'),
-        label: t('palette.cmd.insertLink'),
-        keywords: t('palette.kw.insertLink'),
-        icon: <Link2 className="h-4 w-4 text-indigo-500" />,
-        run: () => onOpenInsertLink(),
-      },
-      {
         id: 'link-both',
         group: t('palette.group.linksAndFiles'),
         label: t('palette.cmd.linkBoth'),
@@ -718,6 +728,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     resetAllBranchOffsets,
     selectSubtree,
     selectSiblings,
+    addChild,
     createRootTopicAction,
     clearCanvasTopics,
     setStructure,

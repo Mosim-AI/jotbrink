@@ -1508,6 +1508,14 @@ export const modalsMessages = {
     en: 'reset align offset branch 重置 對齊 主分支',
     'zh-TW': 'reset align offset branch 重置 對齊 主分支',
   },
+  'palette.cmd.addSubtopic': {
+    en: 'Add Subtopic',
+    'zh-TW': '新增子主題',
+  },
+  'palette.kw.addSubtopic': {
+    en: 'add subtopic child node branch tab 新增 子主題 子節點 分支',
+    'zh-TW': 'add subtopic child node branch tab 新增 子主題 子節點 分支',
+  },
   'palette.cmd.createRootTopic': {
     en: 'Create Central Topic',
     'zh-TW': '建立主節點',

@@ -205,6 +205,7 @@ export const inspectorMessages = {
   'inspector.sheet.logicLineCurve': { en: 'Smooth Curve', 'zh-TW': '單向柔順曲線' },
   'inspector.sheet.linkMode': { en: 'File Link Display Mode', 'zh-TW': '本檔連結顯示模式' },
   'inspector.sheet.linkModeInherit': { en: 'Follow Global Setting', 'zh-TW': '跟隨全局設定' },
+  'inspector.sheet.linkGlobalRule': { en: 'Global rule: {summary}', 'zh-TW': '全局規則：{summary}' },
   'inspector.sheet.handDrawn': { en: 'Hand-Drawn Sketch', 'zh-TW': '手繪草圖風格' },
   'inspector.sheet.handDrawnOn': { en: '✏️ Enabled', 'zh-TW': '✏️ 已開啟' },
   'inspector.sheet.handDrawnOff': { en: 'Standard', 'zh-TW': '標準線條' },
@@ -394,6 +395,8 @@ export const inspectorMessages = {
     en: 'Import .xmind, .opml, Markdown, or JSON file',
     'zh-TW': '匯入 .xmind、.opml、Markdown 或 JSON 檔案',
   },
+  'sidebar.files.exportBtn': { en: 'Export', 'zh-TW': '匯出檔案' },
+  'sidebar.files.historyBtn': { en: 'Version History', 'zh-TW': '版本歷史' },
   'sidebar.files.fromTemplates': {
     en: 'Create from Templates (6 Curated)',
     'zh-TW': '從開箱範本庫建立（6 款精選範本）',
