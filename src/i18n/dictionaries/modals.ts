@@ -158,6 +158,206 @@ export const modalsMessages = {
     en: 'Open GitHub Issues for bug reports or feedback',
     'zh-TW': '前往 GitHub Issues 提交 Bug 或新功能許願',
   },
+  'settings.update.title': {
+    en: 'Software Update',
+    'zh-TW': '軟體更新',
+  },
+  'settings.update.subtitle': {
+    en: 'Check GitHub releases and safely update without touching your notes',
+    'zh-TW': '檢查 GitHub 最新釋出版本，安全更新且不影響您的筆記資料',
+  },
+  'settings.update.checkBtn': {
+    en: 'Check for Updates',
+    'zh-TW': '檢查更新',
+  },
+  'settings.update.checking': {
+    en: 'Checking…',
+    'zh-TW': '檢查中…',
+  },
+  'settings.update.upToDateBadge': {
+    en: 'Up to date',
+    'zh-TW': '已是最新版',
+  },
+  'settings.update.upToDateDesc': {
+    en: 'You are running the latest version (v{version}).',
+    'zh-TW': '您目前已是最新版本（v{version}）。',
+  },
+  'settings.update.aheadBadge': {
+    en: 'Ahead of release',
+    'zh-TW': '開發版領先',
+  },
+  'settings.update.aheadDesc': {
+    en: 'Local version v{current} is newer than the latest published release (v{latest}).',
+    'zh-TW': '本機版本 v{current} 較最新公開版本（v{latest}）更新。',
+  },
+  'settings.update.availableBadge': {
+    en: 'Update available · v{version}',
+    'zh-TW': '有新版本 · v{version}',
+  },
+  'settings.update.availableDesc': {
+    en: 'Version v{latest} is available (currently v{current}).',
+    'zh-TW': '偵測到新版本 v{latest}（目前為 v{current}）。',
+  },
+  'settings.update.restartRecommended': {
+    en: 'Disk files are already at v{disk} while this server started on v{running}. Restart the background service to load the newer build.',
+    'zh-TW': '磁碟程式碼已為 v{disk}，目前執行中的服務為 v{running}；重啟背景服務即可套用新版本。',
+  },
+  'settings.update.viewRelease': {
+    en: 'View Release on GitHub',
+    'zh-TW': '前往 GitHub 查看更新說明',
+  },
+  'settings.update.openReleases': {
+    en: 'Open GitHub Releases',
+    'zh-TW': '開啟 GitHub Releases',
+  },
+  'settings.update.releaseNotesToggle': {
+    en: 'Release Notes',
+    'zh-TW': '版本更新內容',
+  },
+  'settings.update.applyBtn': {
+    en: 'Update & Restart',
+    'zh-TW': '一鍵更新並重啟',
+  },
+  'settings.update.confirmTitle': {
+    en: 'Ready to update to v{version}?',
+    'zh-TW': '確定要更新至 v{version} 並重啟服務嗎？',
+  },
+  'settings.update.confirmDesc': {
+    en: 'Runs git pull --ff-only, updates dependencies if needed, rebuilds dist & MCP bundle, and restarts automatically. Your workbooks and settings in ~/.jotbrink will not be touched.',
+    'zh-TW': '將自動執行 git pull --ff-only、於必要時同步套件、重建前端與 MCP 伺服器並平滑重啟。您的所有筆記、設定與字體（~/.jotbrink）皆會完整保留。',
+  },
+  'settings.update.confirmBtn': {
+    en: 'Confirm Update & Restart',
+    'zh-TW': '確認更新並重啟',
+  },
+  'settings.update.dataSafeNote': {
+    en: 'User data in ~/.jotbrink is stored separately and is never modified during updates.',
+    'zh-TW': '使用者資料（~/.jotbrink）獨立存放，更新流程絕不會改動您的筆記與設定。',
+  },
+  'settings.update.loopbackOnly': {
+    en: 'Security notice: checking and applying updates is only allowed from localhost (127.0.0.1 / localhost) on the host machine.',
+    'zh-TW': '安全限制：檢查與套用更新僅限在本機（127.0.0.1 / localhost）操作，區網裝置不可觸發。',
+  },
+  'settings.update.offlineHint': {
+    en: 'Local server API is unavailable. Open GitHub Releases to check for newer versions manually.',
+    'zh-TW': '目前無法連線至本機服務 API，請直接前往 GitHub Releases 查看最新版本。',
+  },
+  'settings.update.rateLimited': {
+    en: 'GitHub API rate limit reached. Try again in about {seconds}s, or open Releases directly.',
+    'zh-TW': '已達 GitHub API 查詢上限，請約 {seconds} 秒後再試，或直接前往 GitHub Releases 查看。',
+  },
+  'settings.update.checkFailed': {
+    en: 'Could not check GitHub releases: {reason}',
+    'zh-TW': '檢查更新失敗：{reason}',
+  },
+  'settings.update.reason.docker': {
+    en: 'Running inside Docker — one-click self-update is disabled. Pull the latest image and recreate the container:',
+    'zh-TW': '偵測到 Docker 容器環境，已停用一鍵更新。請改用以下指令拉取最新映像檔並重啟容器：',
+  },
+  'settings.update.reason.dev_mode': {
+    en: 'Running in Vite dev mode — one-click restart is disabled. Stop the dev server and run:',
+    'zh-TW': '目前處於 Vite 開發模式，已停用自動重啟。請於終端機手動執行：',
+  },
+  'settings.update.reason.not_git': {
+    en: 'Installed from a source archive (non-Git folder). Download the latest release from GitHub and replace the app folder (your ~/.jotbrink data stays intact).',
+    'zh-TW': '目前為壓縮檔安裝（非 Git 儲存庫）。請前往 GitHub Releases 下載新版覆蓋程式資料夾，~/.jotbrink 筆記資料不會受影響。',
+  },
+  'settings.update.reason.dirty_worktree': {
+    en: 'Detected {count} uncommitted local file(s) in this Git repository. Commit or stash your changes first so one-click update will not overwrite local edits.',
+    'zh-TW': '偵測到本機 Git 儲存庫有 {count} 項未提交變更。為避免覆蓋您的本機修改，請先 commit 或 stash 後再使用一鍵更新。',
+  },
+  'settings.update.reason.detached_head': {
+    en: 'Repository is on a detached HEAD. Switch back to your tracking branch before updating:',
+    'zh-TW': '目前 Git 處於 detached HEAD 狀態，請先切回追蹤分支後再更新：',
+  },
+  'settings.update.reason.no_upstream': {
+    en: 'Current Git branch has no upstream remote configured. Set an upstream branch first:',
+    'zh-TW': '目前 Git 分支尚未設定遠端追蹤上游（upstream），請先設定後再更新：',
+  },
+  'settings.update.reason.no_shutdown_hook': {
+    en: 'This runtime does not expose automated restart. Please update manually in your terminal:',
+    'zh-TW': '目前執行環境不支援自動重啟，請於終端機手動執行更新指令：',
+  },
+  'settings.update.copyCmd': {
+    en: 'Copy',
+    'zh-TW': '複製',
+  },
+  'settings.update.copiedToast': {
+    en: 'Update command copied to clipboard',
+    'zh-TW': '已複製更新指令至剪貼簿',
+  },
+  'settings.update.step.preflight': {
+    en: 'Verify Git & environment',
+    'zh-TW': '安全檢查 Git 與環境',
+  },
+  'settings.update.step.pulling': {
+    en: 'Pull latest code (git pull --ff-only)',
+    'zh-TW': '拉取最新程式碼（git pull --ff-only）',
+  },
+  'settings.update.step.installing': {
+    en: 'Sync dependencies (if changed)',
+    'zh-TW': '同步相依套件（若有變更）',
+  },
+  'settings.update.step.building': {
+    en: 'Rebuild app & MCP server',
+    'zh-TW': '重建前端與 MCP 伺服器',
+  },
+  'settings.update.step.restarting': {
+    en: 'Restart service & reload page',
+    'zh-TW': '平滑重啟服務並自動重載',
+  },
+  'settings.update.inProgressBanner': {
+    en: 'Updating Jotbrink… Please keep this window open.',
+    'zh-TW': '正在更新 Jotbrink… 請勿關閉此視窗。',
+  },
+  'settings.update.reconnectingBanner': {
+    en: 'Server is restarting… Waiting to reconnect and reload automatically.',
+    'zh-TW': '正在平滑重啟本機服務… 等待恢復連線後將自動重新載入。',
+  },
+  'settings.update.reloadedToast': {
+    en: 'Jotbrink restarted successfully — reloading…',
+    'zh-TW': 'Jotbrink 已重啟完成，正在重新載入介面…',
+  },
+  'settings.update.reconnectTimeout': {
+    en: 'The server took longer than expected to come back online. Please launch Jotbrink again (Jotbrink.vbs / npm start) or inspect server.log.',
+    'zh-TW': '等待背景服務恢復逾時。請重新啟動 Jotbrink（Jotbrink.vbs / npm start）或檢視 server.log。',
+  },
+  'settings.update.branchUpToDate': {
+    en: 'Your Git branch is already at the latest upstream commit — no restart needed.',
+    'zh-TW': '目前 Git 分支已與遠端最新提交同步，無須重啟。',
+  },
+  'settings.update.failedTitle': {
+    en: 'Update did not complete',
+    'zh-TW': '更新未完成',
+  },
+  'settings.update.rolledBackBadge': {
+    en: 'Safely rolled back to previous commit',
+    'zh-TW': '已安全回滾至更新前版本',
+  },
+  'settings.update.showLogs': {
+    en: 'Show logs ({count})',
+    'zh-TW': '檢視執行紀錄（{count}）',
+  },
+  'settings.update.hideLogs': {
+    en: 'Hide logs',
+    'zh-TW': '隱藏執行紀錄',
+  },
+  'settings.update.metaBranch': {
+    en: 'Branch {branch}',
+    'zh-TW': '分支 {branch}',
+  },
+  'settings.update.metaCached': {
+    en: 'Cached',
+    'zh-TW': '快取結果',
+  },
+  'settings.update.metaDirty': {
+    en: '{count} local changes',
+    'zh-TW': '{count} 項本機變更',
+  },
+  'settings.update.metaClean': {
+    en: 'Clean worktree',
+    'zh-TW': '工作區乾淨',
+  },
   'settings.fonts.activeLabel': {
     en: 'Active Font',
     'zh-TW': '目前字體',

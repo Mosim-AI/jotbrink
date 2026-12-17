@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { resolveDataBaseDir } from './dataPaths.ts';
+import { createUpdateHandler, type UpdateHandlerOptions } from './updateHandler.ts';
 
 export interface RuntimeServerMeta {
   app: 'jotbrink';
@@ -21,6 +22,7 @@ export interface RuntimeServerMeta {
 export interface RuntimeControlOptions {
   getMeta: () => RuntimeServerMeta;
   onShutdown?: () => Promise<void> | void;
+  updateOptions?: Partial<Omit<UpdateHandlerOptions, 'getMeta' | 'onShutdown'>>;
 }
 
 export function getDefaultRuntimeDir(): string {
@@ -87,6 +89,11 @@ export async function removeRuntimePidFileIfOwned(
 
 export function createRuntimeControlHandler(options: RuntimeControlOptions) {
   let shuttingDown = false;
+  const handleUpdateHttp = createUpdateHandler({
+    ...options.updateOptions,
+    getMeta: options.getMeta,
+    onShutdown: options.onShutdown,
+  });
 
   return async function handleRuntimeControlHttp(
     req: IncomingMessage,
@@ -98,6 +105,10 @@ export function createRuntimeControlHandler(options: RuntimeControlOptions) {
 
     if (!pathname.startsWith('/api/runtime/')) {
       return false;
+    }
+
+    if (pathname.startsWith('/api/runtime/update')) {
+      return handleUpdateHttp(req, res);
     }
 
     res.setHeader('Content-Type', 'application/json; charset=utf-8');

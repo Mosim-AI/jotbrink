@@ -52,6 +52,7 @@ import { downloadTextFile } from '../../io/exportSvg';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useAllThemes } from '../../store/useTheme';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
+import { AboutUpdateCard } from './AboutUpdateCard';
 import { FontSettingsSection } from './FontSettingsSection';
 import { ShortcutSettingsTab } from './ShortcutSettingsTab';
 
@@ -258,7 +259,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         icon: Info,
         label: t('settings.nav.about'),
         subtitle: t('settings.nav.aboutSubtitle'),
-        keywords: `${t('settings.nav.about')} version license github docs issues changelog v${APP_VERSION}`,
+        keywords: `${t('settings.nav.about')} ${t('settings.update.title')} ${t('settings.update.checkBtn')} update release upgrade version license github docs issues changelog v${APP_VERSION}`,
       },
     ],
     [t]
@@ -1687,6 +1688,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </p>
                   </div>
                 </div>
+
+                {/* Software Update Card (F14) */}
+                <AboutUpdateCard
+                  isDark={isDark}
+                  subtleBtnCls={subtleBtnCls}
+                  active={open && activeTab === 'about'}
+                />
 
                 {/* Clean Key-Value Info Rows */}
                 <div className={`divide-y ${dividerCls}`}>
