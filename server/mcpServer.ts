@@ -18,7 +18,7 @@ function resolveMcpServerVersion(): string {
   if (injectedVersion && injectedBuildId) {
     return `${injectedVersion}+${injectedBuildId}`;
   }
-  let pkgVersion = injectedVersion ?? '1.2.2';
+  let pkgVersion = injectedVersion ?? '1.3.0';
   if (!injectedVersion) {
     try {
       const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json');

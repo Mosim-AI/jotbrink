@@ -13,9 +13,9 @@ const pkgVersion = (() => {
     const parsed = JSON.parse(raw) as { version?: unknown };
     return typeof parsed.version === 'string' && parsed.version.trim()
       ? parsed.version.trim()
-      : '1.2.2';
+      : '1.3.0';
   } catch {
-    return '1.2.2';
+    return '1.3.0';
   }
 })();
 

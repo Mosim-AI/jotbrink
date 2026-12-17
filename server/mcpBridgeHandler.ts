@@ -257,7 +257,7 @@ function readBridgeAppVersion(): string {
   } catch {
     // fallback
   }
-  cachedBridgeAppVersion = '1.2.2';
+  cachedBridgeAppVersion = '1.3.0';
   return cachedBridgeAppVersion;
 }
 

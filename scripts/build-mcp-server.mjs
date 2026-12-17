@@ -9,7 +9,7 @@ const projectRoot = path.resolve(__dirname, '..');
 const entryPoint = path.join(projectRoot, 'server', 'mcpServer.ts');
 const outFile = path.join(projectRoot, 'dist', 'mcp', 'server.mjs');
 
-let appVersion = '1.2.2';
+let appVersion = '1.3.0';
 try {
   const pkgRaw = await fs.readFile(path.join(projectRoot, 'package.json'), 'utf8');
   const pkg = JSON.parse(pkgRaw);

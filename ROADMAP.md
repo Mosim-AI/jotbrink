@@ -12,10 +12,14 @@ This roadmap outlines upcoming open-source milestones for **Jotbrink** (`AGPL-3.
 - [x] Define **Jotbrink Language Pack v1** JSON specification (`docs/i18n-language-pack-spec.md`), JSON Schema, CLI validator (`npm run i18n:validate`), and live custom `.json` pack import/export in Global Settings.
 - [x] Expand starter templates (8 localized templates) and onboarding welcome workbooks across all 3 built-in locales.
 
-### `v1.3.0` — UI/UX Streamline & Core Extension Hooks
-- Simplify top toolbar and inspector ergonomics with progressive disclosure for power-user controls.
-- Introduce clean internal extension points (`CanvasOverlayRegistry`, `SidebarPanelRegistry`, `NodeCardRendererRegistry`, and `ServerPluginRouter`) so vertical workflows can plug into the core canvas cleanly without coupling.
-- Improve accessibility (ARIA landmarks, focus traps, keyboard navigation) and performance for 2,000+ node maps.
+### `v1.2.2` — Non-Invasive Frontend Extension Registry & Server Plugin Hooks ✅
+- [x] Introduce zero-overhead frontend extension slots (`TopToolbar`, `TopicNodeView`, `InspectorPanel`, `ExportModal`, `CommandPalette`, side panels, and overlays) and namespaced JSON metadata preservation.
+- [x] Export composable `createJotbrinkServer` and `createJotbrinkLocalApiPlugin` factories with `pre-core` / `post-core` HTTP routes, custom WebSocket upgrade channels, and lifecycle hooks.
+
+### `v1.3.0` — UI/UX Streamline, Collaboration Controls & MCP `2025-06-18` Workstation ✅
+- [x] Streamline top toolbar and progressive-disclosure XMind-style collapsible Inspector, OpenCode-style dual-pane Global Settings (custom `.ttf/.woff2` fonts + built-in safe GitHub updater), PureRef floating Ink Toolbar, and 6-surface manual UI drag reordering.
+- [x] Upgrade canvas ergonomics (0-node empty canvas, free root dragging, MindNode sibling drag-reorder & dynamic 4-side relationship snapping, standalone HTML export, and keyless IG / FB / Threads link previews).
+- [x] Ship 3-mode Collaboration Host Controls (LAN toggle, `:443`-safe Tailscale Serve, managed Cloudflare Quick Tunnel, offline SVG QR, and fast summary boot), prebundled `dist/mcp/server.mjs` (`2025-06-18`, live SSE PNG rendering, `outputSchema`/`structuredContent`), and loopback/remote-masking security hardening.
 
 ### `v1.4.0` — Enhanced Agent & Research Workflows
 - Richer MCP batch operations (diff previews, structured multi-sheet templates, and selective ink-region exports).

@@ -52,7 +52,7 @@ export function readAppVersion(rootDir: string = defaultProjectRoot): string {
   } catch {
     // Fallback to latest known release version
   }
-  return '1.2.2';
+  return '1.3.0';
 }
 
 function attachFileLogger(logFilePath: string): void {

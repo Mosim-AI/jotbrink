@@ -39,7 +39,7 @@ function readPackageVersion(rootDir: string): string {
   } catch {
     // Fallback to latest known release version
   }
-  return '1.2.2';
+  return '1.3.0';
 }
 
 export interface JotbrinkLocalApiPluginOptions {

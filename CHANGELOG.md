@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.3.0] — 2026-12-17
+
+Major UI/UX streamline, MindNode & PureRef canvas ergonomics, OpenCode-style dual-pane settings with custom fonts & one-click safe updater, 3-mode collaboration host controls, standalone HTML export, Meta social link previews, prebundled MCP `2025-06-18` server with live browser PNG rendering, and runtime security hardening.
+
+### Added
+- **Streamlined Workspace UI & Progressive Disclosure**: Consolidated top toolbar controls into an XMind-style collapsible accordion Inspector (including Outliner & full sheet link settings), File Drawer (Export `↑`, Import `↓`, Version History), and Command Palette (`Ctrl+K`), with unified theme-synced chrome colors and drag-and-drop manual reordering across 6 UI surfaces (open workbook tabs, sheet tabs with `Ctrl+Z`, inspector sections, left sidebar tabs, ink layers, and file drawer cards).
+- **OpenCode-Style Dual-Pane Settings, Custom Font System & Built-In Safe Updater**: Rebuilt Global Settings with sidebar search, unified `__APP_VERSION__` injection, 7 built-in font presets, `queryLocalFonts()` system font picker, binary `.ttf`/`.otf`/`.woff`/`.woff2` font uploads (`~/.jotbrink/fonts/` via `/api/fonts`), and an About update card (`/api/runtime/update/check` & `/api/runtime/update/apply`) supporting `git pull --ff-only`, automatic lockfile-aware dependency install, build rollback safety, and silent detached restart.
+- **3-Mode Collaboration Host Controls & Offline SVG QR (`server/collabControlHandler.ts`, `src/core/qrCode.ts`)**: Added one-click LAN mode (`127.0.0.1` ⇄ `0.0.0.0`) smooth restart toggle, Tailscale Serve status & one-click HTTPS toggle (automatically protecting occupied port `:443` by isolating Jotbrink on `:8443` without `tailscale serve reset`), managed zero-orphan Cloudflare Quick Tunnel process control, zero-dependency ISO/IEC 18004 offline SVG QR codes, `?wb=&sheet=` deep links, and lightweight `GET /api/workbooks?summary=1` fast startup.
+- **MindNode & PureRef Canvas Interactions**: Added 0-node empty canvas support with root paste-overwrite, free 60fps root node dragging across all layouts, MindNode-style 2-handle node selection, sibling gap drag-reordering with world-space insertion guides, dynamic 4-side Voronoi relationship anchor snapping with double-click inline label editing & optional borders, default mouse-wheel zoom, and a minimalist PureRef-style floating bottom Ink Toolbar with upward popovers.
+- **Standalone HTML Export & Keyless Meta Link Previews**: Added self-contained interactive HTML export (`src/io/exportHtml.ts`), keyless Instagram / Facebook / Threads OpenGraph & embed thumbnail previews with MIME magic-byte & post-redirect SSRF validation, batch X/Twitter card display overrides, and a Top Toolbar Help menu.
+- **Prebundled Standalone MCP Server (`dist/mcp/server.mjs`) & Protocol `2025-06-18`**: Added esbuild standalone MCP bundle with build stamps (`1.3.0+<timestamp>-<hash>`) and staleness detection, MCP `2025-06-18` protocol negotiation, `instructions`, structured `APP_UNREACHABLE` hints, localized `title` / `annotations` / `outputSchema` / `structuredContent` across all 15 tools, on-demand SSE browser-rendered PNG snapshots (`jotbrink_export_canvas_snapshot`) with `revision` cache validation, `collapsed` & structured `callout` topic fields, `/api/bridge/health` diagnostics, Standard `mcpServers` / OpenCode `mcp` config snippet switcher, and improved OpenCode Desktop & DeepSeek Harness (`dsh`) CLI auto-discovery.
+
+### Fixed & Security
+- **Loopback & Origin Hardening**: Enforced `isLoopbackRemoteAddress` and `isLoopbackOriginHeader` guards across `/api/agent/*`, `/api/collab/*`, and `/api/runtime/*` control endpoints, and masked host filesystem paths (`projectRoot`, `exportsDir`, `logPath`, MCP bundle paths) for non-loopback remote callers.
+- **Reliable Multi-Tab & MCP SSE Sync**: Persisted `openWorkbookIds` across reloads, fixed SSE session close race conditions and reconnect presence reporting, fixed click-away text edit commit (`handleCanvasMouseDown` before `onBlur`), fixed `Escape` exit after adjusting Ink range sliders, and fixed dark-mode Markdown split-note layout width.
+
+---
+
 ## [1.2.2] — 2026-12-16
 
 Non-invasive frontend **Extension Registry** and backend **Server Plugin Hooks** architecture, allowing downstream extensions and integrations to compose cleanly on top of the open-source Jotbrink core with zero runtime overhead when unused.

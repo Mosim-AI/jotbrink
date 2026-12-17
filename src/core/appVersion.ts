@@ -10,4 +10,4 @@ export const APP_VERSION: string =
     ? __APP_VERSION__.trim()
     : typeof packageJson.version === 'string' && packageJson.version.trim()
       ? packageJson.version.trim()
-      : '1.2.2';
+      : '1.3.0';
