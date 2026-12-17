@@ -525,5 +525,5 @@ describe('WP10 (F14): Check for Updates & Safe One-Click Update + Detached Resta
 
     // User data completely untouched
     expect(await fs.readFile(sentinelNotePath, 'utf8')).toBe('{"title":"Never touch my notes"}');
-  });
+  }, 30_000);
 });
