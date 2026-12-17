@@ -108,7 +108,7 @@ describe('Phase 14 (Option A) — Native Windows ICO, Runtime Control & Silent D
     expect(isLoopbackRemoteAddress('127.0.0.1')).toBe(true);
     expect(isLoopbackRemoteAddress('::1')).toBe(true);
     expect(isLoopbackRemoteAddress('::ffff:127.0.0.1')).toBe(true);
-    expect(isLoopbackRemoteAddress('192.168.1.126')).toBe(false);
+    expect(isLoopbackRemoteAddress('198.51.100.10')).toBe(false);
     expect(isLoopbackRemoteAddress('100.90.1.5')).toBe(false);
     expect(isLoopbackRemoteAddress(null)).toBe(false);
 

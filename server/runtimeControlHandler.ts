@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { resolveDataBaseDir } from './dataPaths.ts';
-import { createUpdateHandler, type UpdateHandlerOptions } from './updateHandler.ts';
+import { createUpdateHandler, isLoopbackOriginHeader, type UpdateHandlerOptions } from './updateHandler.ts';
 
 export interface RuntimeServerMeta {
   app: 'jotbrink';
@@ -116,13 +116,21 @@ export function createRuntimeControlHandler(options: RuntimeControlOptions) {
 
     if (pathname === '/api/runtime/status' && req.method === 'GET') {
       const meta = options.getMeta();
+      const isLoopback = isLoopbackRemoteAddress(req.socket?.remoteAddress);
+      const safeMeta = isLoopback
+        ? meta
+        : {
+            ...meta,
+            projectRoot: undefined,
+            logPath: undefined,
+          };
       res.statusCode = 200;
       res.end(
         JSON.stringify({
           ok: true,
-          ...meta,
+          ...safeMeta,
           uptimeMs: Math.max(0, Date.now() - meta.startedAt),
-          canShutdown: Boolean(options.onShutdown),
+          canShutdown: isLoopback && Boolean(options.onShutdown),
           shuttingDown,
         })
       );
@@ -137,6 +145,18 @@ export function createRuntimeControlHandler(options: RuntimeControlOptions) {
           JSON.stringify({
             ok: false,
             error: 'Shutdown is only allowed from localhost (127.0.0.1 / ::1)',
+          })
+        );
+        return true;
+      }
+
+      if (!isLoopbackOriginHeader(req.headers?.origin)) {
+        res.statusCode = 403;
+        res.end(
+          JSON.stringify({
+            ok: false,
+            code: 'INVALID_ORIGIN',
+            error: 'Cross-origin shutdown request rejected.',
           })
         );
         return true;

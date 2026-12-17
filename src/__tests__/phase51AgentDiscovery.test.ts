@@ -31,9 +31,9 @@ afterEach(() => {
 
 describe('Phase 5.1 — Agent CLI auto-discovery, registry, and auto-fill', () => {
   it('extractCommandStem & findCliRegistryEntry handle Windows paths and extensions', () => {
-    expect(extractCommandStem('C:\\Users\\User\\AppData\\Roaming\\npm\\gemini.ps1')).toBe('gemini');
-    expect(extractCommandStem('"C:\\Users\\User\\.local\\bin\\claude.exe"')).toBe('claude');
-    expect(findCliRegistryEntry('C:\\Users\\User\\AppData\\Local\\hermes\\bin\\hermes.exe')?.profileId).toBe(
+    expect(extractCommandStem('C:\\Users\\dev\\AppData\\Roaming\\npm\\gemini.ps1')).toBe('gemini');
+    expect(extractCommandStem('"C:\\Users\\dev\\.local\\bin\\claude.exe"')).toBe('claude');
+    expect(findCliRegistryEntry('C:\\Users\\dev\\AppData\\Local\\hermes\\bin\\hermes.exe')?.profileId).toBe(
       'cli-hermes'
     );
     expect(findCliRegistryEntry('kimi')?.args).toEqual(['-p', '{{prompt}}']);
@@ -55,7 +55,7 @@ describe('Phase 5.1 — Agent CLI auto-discovery, registry, and auto-fill', () =
         profileId: 'cli-claude',
         name: 'Claude Code CLI',
         command: 'claude',
-        resolvedPath: 'C:\\Users\\User\\.local\\bin\\claude.exe',
+        resolvedPath: 'C:\\Users\\dev\\.local\\bin\\claude.exe',
         source: 'path',
         version: 'claude 2.1.0',
         args: ['-p', '{{prompt}}'],
@@ -67,7 +67,7 @@ describe('Phase 5.1 — Agent CLI auto-discovery, registry, and auto-fill', () =
         profileId: 'cli-kimi',
         name: 'Kimi Code CLI',
         command: 'kimi',
-        resolvedPath: 'C:\\Users\\User\\.local\\bin\\kimi.exe',
+        resolvedPath: 'C:\\Users\\dev\\.local\\bin\\kimi.exe',
         source: 'common-dir',
         version: 'kimi 0.9.4',
         args: ['-p', '{{prompt}}'],
@@ -80,14 +80,14 @@ describe('Phase 5.1 — Agent CLI auto-discovery, registry, and auto-fill', () =
     const merged = applyDiscoveredAgentsToProfiles(initial, discovered);
 
     const claude = merged.profiles.find((p) => p.id === 'cli-claude');
-    expect(claude?.command).toBe('C:\\Users\\User\\.local\\bin\\claude.exe');
+    expect(claude?.command).toBe('C:\\Users\\dev\\.local\\bin\\claude.exe');
     expect(claude?.detectedVersion).toBe('claude 2.1.0');
     // User's custom args preserved!
     expect(claude?.args).toEqual(['-p', '{{prompt}}', '--model', 'sonnet']);
 
     // Newly discovered kimi added automatically
     const kimi = merged.profiles.find((p) => p.id === 'cli-kimi');
-    expect(kimi?.command).toBe('C:\\Users\\User\\.local\\bin\\kimi.exe');
+    expect(kimi?.command).toBe('C:\\Users\\dev\\.local\\bin\\kimi.exe');
     expect(kimi?.args).toEqual(['-p', '{{prompt}}']);
     expect(merged.addedNames).toEqual(['Kimi Code CLI']);
     expect(merged.updatedNames).toEqual(['Claude Code CLI']);

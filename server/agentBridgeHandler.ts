@@ -11,6 +11,8 @@ import {
 } from '../src/core/agentRegistry.ts';
 import type { AgentProfile } from '../src/core/types.ts';
 import { resolveDataBaseDir } from './dataPaths.ts';
+import { isLoopbackRemoteAddress } from './runtimeControlHandler.ts';
+import { isLoopbackOriginHeader } from './updateHandler.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -655,6 +657,30 @@ export async function handleAgentBridgeHttp(
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
 
+  if (!isLoopbackRemoteAddress(req.socket?.remoteAddress)) {
+    res.statusCode = 403;
+    res.end(
+      JSON.stringify({
+        ok: false,
+        code: 'LOOPBACK_ONLY',
+        error: 'Local agent bridge is only accessible from localhost (127.0.0.1 / ::1).',
+      })
+    );
+    return true;
+  }
+
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !isLoopbackOriginHeader(req.headers?.origin)) {
+    res.statusCode = 403;
+    res.end(
+      JSON.stringify({
+        ok: false,
+        code: 'INVALID_ORIGIN',
+        error: 'Cross-origin agent bridge request rejected.',
+      })
+    );
+    return true;
+  }
+
   try {
     // 1. Deep discovery of local CLIs (PATH + Windows/Unix common dirs + version check)
     if (reqUrl.startsWith('/api/agent/discover') && req.method === 'GET') {
@@ -676,7 +702,7 @@ export async function handleAgentBridgeHttp(
       const parsed = new URL(reqUrl, 'http://localhost');
       const rawList =
         parsed.searchParams.get('commands') ??
-        'claude,gemini,hermes,codex,opencode,kimi,grok,dsh,workbuddy,agy';
+        'claude,gemini,hermes,codex,opencode,kimi,grok,dsh';
       const commands = rawList
         .split(',')
         .map((c) => c.trim())

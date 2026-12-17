@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { nanoid } from 'nanoid';
 import { resolveDataBaseDir } from './dataPaths.ts';
+import { isLoopbackRemoteAddress } from './runtimeControlHandler.ts';
 import {
   applyAtomicOpToWorkbook,
   mergeWorkbooksThreeWay,
@@ -188,7 +189,7 @@ export interface BridgeHealthStatus {
   connectedClients: number;
   activeWorkbookId: string | null;
   bundle: McpBundleStatus;
-  exportsDir: string;
+  exportsDir: string | null;
   previews: BridgePreviewCacheEntry[];
   clients: BridgeHealthClientInfo[];
 }
@@ -1746,10 +1747,22 @@ export async function handleMcpBridgeHttp(
   res.setHeader('Cache-Control', 'no-store');
 
   try {
+    const isLoopbackClient = isLoopbackRemoteAddress(req.socket?.remoteAddress);
+
     // 2a. Detailed Bridge Health endpoint (M2: exposes live SSE clients[], openWorkbookIds, lastSeenAt)
     if (pathname === '/api/bridge/health' && req.method === 'GET') {
+      const health = getBridgeHealthStatus();
       res.statusCode = 200;
-      res.end(JSON.stringify(getBridgeHealthStatus()));
+      res.end(
+        JSON.stringify(
+          isLoopbackClient
+            ? health
+            : {
+                ...health,
+                exportsDir: null,
+              }
+        )
+      );
       return true;
     }
 
@@ -1776,13 +1789,13 @@ export async function handleMcpBridgeHttp(
             ? authoritativeWorkbooks.get(activeId)?.revision ?? activeSnap?.revision ?? 0
             : 0,
           subscribersByWorkbook,
-          mcpServerPath: RESOLVED_MCP_SERVER_PATH,
-          bundledMcpServerPath: RESOLVED_BUNDLED_MCP_SERVER_PATH,
+          mcpServerPath: isLoopbackClient ? RESOLVED_MCP_SERVER_PATH : null,
+          bundledMcpServerPath: isLoopbackClient ? RESOLVED_BUNDLED_MCP_SERVER_PATH : null,
           bundledMcpReady: bundleStatus.ready,
           bundleMtime: bundleStatus.mtime,
           newestSourceMtime: bundleStatus.newestSourceMtime,
           bundleStale: bundleStatus.stale,
-          projectRoot: RESOLVED_PROJECT_ROOT,
+          projectRoot: isLoopbackClient ? RESOLVED_PROJECT_ROOT : null,
         })
       );
       return true;
