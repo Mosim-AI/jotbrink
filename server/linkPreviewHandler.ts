@@ -28,11 +28,16 @@ interface CacheEntry {
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const MAX_CACHE_SIZE = 200;
 const MAX_HTML_BYTES = 256 * 1024;
-const MAX_THUMBNAIL_BYTES = 700 * 1024;
+const MAX_META_HTML_BYTES = 384 * 1024;
+const MAX_EMBED_HTML_BYTES = 384 * 1024;
+const MAX_THUMBNAIL_BYTES = 900 * 1024;
 const MAX_FAVICON_BYTES = 64 * 1024;
 
 const DEFAULT_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const META_PREVIEW_UA = 'WhatsApp/2.23.20.0';
+const META_FB_BOT_UA =
+  'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
 
 const previewCache = new Map<string, CacheEntry>();
 
@@ -142,14 +147,18 @@ export function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => {
       const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : _;
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : _;
     })
     .replace(/&#([0-9]+);/g, (_, dec: string) => {
       const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : _;
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : _;
     })
     .replace(/&[a-zA-Z0-9#]+;/g, (entity) => named[entity] ?? entity)
-    .replace(/\s+/g, ' ')
+    .replace(/[\s\u00a0]+/g, ' ')
     .trim();
 }
 
@@ -268,12 +277,278 @@ export function isKnownVideoUrl(url: URL): boolean {
   return KNOWN_VIDEO_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
 }
 
+export interface InstagramUrlInfo {
+  kind: 'post' | 'reel' | 'tv' | 'story' | 'share' | 'profile' | 'other';
+  shortcode?: string;
+  username?: string;
+}
+
+export interface FacebookUrlInfo {
+  kind: 'post' | 'reel' | 'video' | 'photo' | 'group-post' | 'share' | 'profile' | 'other';
+  pageName?: string;
+  contentId?: string;
+  isShareLink?: boolean;
+}
+
+export interface ThreadsUrlInfo {
+  kind: 'post' | 'profile' | 'other';
+  username?: string;
+  shortcode?: string;
+}
+
+const INSTAGRAM_HOSTS = new Set(['instagram.com', 'instagr.am']);
+const INSTAGRAM_RESERVED_PATHS = new Set([
+  'p',
+  'reel',
+  'reels',
+  'tv',
+  'stories',
+  'share',
+  'explore',
+  'accounts',
+  'direct',
+  'about',
+  'legal',
+  'developer',
+  'developers',
+  'api',
+  'oauth',
+  'privacy',
+  'terms',
+  'directory',
+  'nametag',
+  'challenge',
+  'session',
+  'web',
+]);
+
+export function extractInstagramInfo(url: URL): InstagramUrlInfo | null {
+  const host = url.hostname
+    .replace(/^www\./, '')
+    .replace(/^m\./, '')
+    .replace(/^mobile\./, '')
+    .toLowerCase();
+  if (!INSTAGRAM_HOSTS.has(host)) return null;
+
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (parts.length === 0) {
+    return { kind: 'other' };
+  }
+
+  const p0 = parts[0].toLowerCase();
+  if (p0 === 'p' && parts[1]) {
+    return { kind: 'post', shortcode: parts[1] };
+  }
+  if ((p0 === 'reel' || p0 === 'reels') && parts[1]) {
+    return { kind: 'reel', shortcode: parts[1] };
+  }
+  if (p0 === 'tv' && parts[1]) {
+    return { kind: 'tv', shortcode: parts[1] };
+  }
+  if (p0 === 'stories' && parts[1]) {
+    return { kind: 'story', username: parts[1], shortcode: parts[2] };
+  }
+  if (p0 === 'share') {
+    const sub = parts[1]?.toLowerCase();
+    if ((sub === 'reel' || sub === 'p') && parts[2]) {
+      return { kind: sub === 'reel' ? 'reel' : 'post', shortcode: parts[2] };
+    }
+    return { kind: 'share', shortcode: parts[1] };
+  }
+
+  // /<username>/p/<shortcode> or /<username>/reel/<shortcode>
+  if (!INSTAGRAM_RESERVED_PATHS.has(p0) && parts.length >= 3) {
+    const p1 = parts[1].toLowerCase();
+    if (p1 === 'p' && parts[2]) {
+      return { kind: 'post', username: parts[0], shortcode: parts[2] };
+    }
+    if ((p1 === 'reel' || p1 === 'reels') && parts[2]) {
+      return { kind: 'reel', username: parts[0], shortcode: parts[2] };
+    }
+    if (p1 === 'tv' && parts[2]) {
+      return { kind: 'tv', username: parts[0], shortcode: parts[2] };
+    }
+  }
+
+  if (!INSTAGRAM_RESERVED_PATHS.has(p0) && /^[A-Za-z0-9._]{1,40}$/.test(parts[0])) {
+    return { kind: 'profile', username: parts[0] };
+  }
+
+  return { kind: 'other' };
+}
+
+const FACEBOOK_HOSTS = new Set(['facebook.com', 'fb.com', 'fb.watch']);
+const FACEBOOK_RESERVED_PATHS = new Set([
+  'watch',
+  'reel',
+  'reels',
+  'share',
+  'photo',
+  'photo.php',
+  'photos',
+  'permalink.php',
+  'story.php',
+  'video.php',
+  'videos',
+  'login',
+  'login.php',
+  'sharer',
+  'sharer.php',
+  'plugins',
+  'groups',
+  'events',
+  'marketplace',
+  'gaming',
+  'help',
+  'privacy',
+  'policies',
+  'profile.php',
+  'people',
+  'pages',
+  'hashtag',
+  'search',
+  'notifications',
+  'messages',
+  'friends',
+  'bookmarks',
+  'settings',
+]);
+
+export function extractFacebookInfo(url: URL): FacebookUrlInfo | null {
+  const rawHost = url.hostname.toLowerCase();
+  if (rawHost === 'l.facebook.com' || rawHost === 'lm.facebook.com') {
+    return null;
+  }
+  const host = rawHost
+    .replace(/^www\./, '')
+    .replace(/^m\./, '')
+    .replace(/^mbasic\./, '')
+    .replace(/^mobile\./, '')
+    .replace(/^web\./, '')
+    .replace(/^touch\./, '');
+  if (!FACEBOOK_HOSTS.has(host)) return null;
+
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (host === 'fb.watch') {
+    return { kind: 'video', contentId: parts[0], isShareLink: true };
+  }
+  if (parts.length === 0) {
+    return { kind: 'other' };
+  }
+
+  const p0 = parts[0].toLowerCase();
+  if ((p0 === 'reel' || p0 === 'reels') && parts[1]) {
+    return { kind: 'reel', contentId: parts[1] };
+  }
+  if (p0 === 'watch') {
+    const vid = url.searchParams.get('v') || parts[1];
+    return { kind: 'video', contentId: vid || undefined };
+  }
+  if (p0 === 'videos' && parts[1]) {
+    return { kind: 'video', contentId: parts[1] };
+  }
+  if (p0 === 'video.php') {
+    return { kind: 'video', contentId: url.searchParams.get('v') || undefined };
+  }
+  if (p0 === 'share') {
+    const sub = parts[1]?.toLowerCase();
+    if (sub === 'r' && parts[2]) {
+      return { kind: 'reel', contentId: parts[2], isShareLink: true };
+    }
+    if (sub === 'v' && parts[2]) {
+      return { kind: 'video', contentId: parts[2], isShareLink: true };
+    }
+    if (sub === 'p' && parts[2]) {
+      return { kind: 'post', contentId: parts[2], isShareLink: true };
+    }
+    return { kind: 'share', contentId: parts[2] || parts[1], isShareLink: true };
+  }
+  if (p0 === 'photo' || p0 === 'photo.php') {
+    return { kind: 'photo', contentId: url.searchParams.get('fbid') || undefined };
+  }
+  if (p0 === 'permalink.php' || p0 === 'story.php') {
+    return {
+      kind: 'post',
+      contentId: url.searchParams.get('story_fbid') || url.searchParams.get('id') || undefined,
+    };
+  }
+  if (p0 === 'groups' && parts[1]) {
+    const p2 = parts[2]?.toLowerCase();
+    if ((p2 === 'posts' || p2 === 'permalink') && parts[3]) {
+      return { kind: 'group-post', pageName: decodeSafeSegment(parts[1]), contentId: parts[3] };
+    }
+    return { kind: 'profile', pageName: decodeSafeSegment(parts[1]) };
+  }
+  if (p0 === 'profile.php') {
+    return { kind: 'profile', contentId: url.searchParams.get('id') || undefined };
+  }
+  if (p0 === 'people' && parts[1]) {
+    return { kind: 'profile', pageName: decodeSafeSegment(parts[1]), contentId: parts[2] };
+  }
+
+  if (!FACEBOOK_RESERVED_PATHS.has(p0)) {
+    const pageName = decodeSafeSegment(parts[0]);
+    const p1 = parts[1]?.toLowerCase();
+    if (p1 === 'posts' && parts[2]) {
+      return { kind: 'post', pageName, contentId: parts[2] };
+    }
+    if (p1 === 'videos' && parts[2]) {
+      return { kind: 'video', pageName, contentId: parts[3] || parts[2] };
+    }
+    if (p1 === 'photos' && parts[2]) {
+      return { kind: 'photo', pageName, contentId: parts[parts.length - 1] };
+    }
+    if (p1 === 'reel' && parts[2]) {
+      return { kind: 'reel', pageName, contentId: parts[2] };
+    }
+    return { kind: 'profile', pageName };
+  }
+
+  return { kind: 'other' };
+}
+
+const THREADS_HOSTS = new Set(['threads.net', 'threads.com']);
+
+export function extractThreadsInfo(url: URL): ThreadsUrlInfo | null {
+  const host = url.hostname.replace(/^www\./, '').replace(/^m\./, '').toLowerCase();
+  if (!THREADS_HOSTS.has(host)) return null;
+
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (parts.length === 0) return { kind: 'other' };
+  if (parts[0] === 't' && parts[1]) {
+    return { kind: 'post', shortcode: parts[1] };
+  }
+  if (parts[0].startsWith('@') && parts[0].length > 1) {
+    const username = parts[0].slice(1);
+    if (parts[1]?.toLowerCase() === 'post' && parts[2]) {
+      return { kind: 'post', username, shortcode: parts[2] };
+    }
+    return { kind: 'profile', username };
+  }
+  return { kind: 'other' };
+}
+
+function decodeSafeSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export interface ParsedHtmlMeta {
   title?: string;
   siteName?: string;
   thumbnailUrl?: string;
   faviconUrl?: string;
   mediaType: 'video' | 'webpage';
+  description?: string;
+  canonicalUrl?: string;
+  ogTitle?: string;
+  twitterTitle?: string;
+  titleTag?: string;
+  ogType?: string;
+  hasOgVideo?: boolean;
 }
 
 function getAttr(tag: string, attrName: string): string | undefined {
@@ -296,7 +571,7 @@ function resolveRelativeUrl(candidate: string | undefined, baseUrl: string): str
 
 export function parseHtmlMetadata(html: string, baseUrl: string): ParsedHtmlMeta {
   const headMatch = html.match(/<head[^>]*>([\s\S]*?)<\/head>/i);
-  const scope = headMatch ? headMatch[1] : html.slice(0, 64 * 1024);
+  const scope = headMatch ? headMatch[1] : html.slice(0, MAX_META_HTML_BYTES);
 
   const metaMap = new Map<string, string>();
   const metaTags = scope.match(/<meta\b[^>]*>/gi) ?? [];
@@ -304,7 +579,10 @@ export function parseHtmlMetadata(html: string, baseUrl: string): ParsedHtmlMeta
     const key = (getAttr(tag, 'property') ?? getAttr(tag, 'name') ?? '').toLowerCase().trim();
     const content = getAttr(tag, 'content');
     if (key && content && !metaMap.has(key)) {
-      metaMap.set(key, decodeHtmlEntities(content));
+      const decoded = decodeHtmlEntities(content);
+      if (decoded) {
+        metaMap.set(key, decoded);
+      }
     }
   }
 
@@ -330,6 +608,9 @@ export function parseHtmlMetadata(html: string, baseUrl: string): ParsedHtmlMeta
 
   const title = metaMap.get('og:title') ?? metaMap.get('twitter:title') ?? titleTagText;
   const siteName = metaMap.get('og:site_name');
+  const description =
+    metaMap.get('og:description') ?? metaMap.get('twitter:description') ?? metaMap.get('description');
+  const canonicalUrl = resolveRelativeUrl(metaMap.get('og:url'), baseUrl);
   const rawThumb =
     metaMap.get('og:image:secure_url') ??
     metaMap.get('og:image') ??
@@ -338,10 +619,16 @@ export function parseHtmlMetadata(html: string, baseUrl: string): ParsedHtmlMeta
     imageSrcCandidate;
 
   const ogType = (metaMap.get('og:type') ?? '').toLowerCase();
+  const hasOgVideo = Boolean(
+    metaMap.get('og:video') ?? metaMap.get('og:video:url') ?? metaMap.get('og:video:secure_url')
+  );
   const twitterCard = (metaMap.get('twitter:card') ?? '').toLowerCase();
   const parsedUrl = new URL(baseUrl);
   const mediaType: 'video' | 'webpage' =
-    ogType.startsWith('video') || twitterCard === 'player' || isKnownVideoUrl(parsedUrl)
+    ogType.startsWith('video') ||
+    hasOgVideo ||
+    twitterCard === 'player' ||
+    isKnownVideoUrl(parsedUrl)
       ? 'video'
       : 'webpage';
 
@@ -353,6 +640,13 @@ export function parseHtmlMetadata(html: string, baseUrl: string): ParsedHtmlMeta
     thumbnailUrl: resolveRelativeUrl(rawThumb, baseUrl),
     faviconUrl: resolveRelativeUrl(faviconCandidate, baseUrl) ?? originFavicon,
     mediaType,
+    description: description || undefined,
+    canonicalUrl,
+    ogTitle: metaMap.get('og:title') || undefined,
+    twitterTitle: metaMap.get('twitter:title') || undefined,
+    titleTag: titleTagText || undefined,
+    ogType: ogType || undefined,
+    hasOgVideo,
   };
 }
 
@@ -439,10 +733,58 @@ async function readLimitedBuffer(response: Response, maxBytes: number): Promise<
   return Buffer.concat(chunks);
 }
 
+function detectImageMimeFromBytes(buf: Buffer): string | null {
+  if (buf.length < 4) return null;
+  // PNG: 89 50 4E 47
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return 'image/png';
+  }
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  // GIF: GIF8
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) {
+    return 'image/gif';
+  }
+  // WEBP: RIFF....WEBP
+  if (
+    buf.length >= 12 &&
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  // ICO: 00 00 01 00
+  if (buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0x01 && buf[3] === 0x00) {
+    return 'image/x-icon';
+  }
+  // AVIF / HEIC ftyp box
+  if (buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.subarray(8, 12).toString('ascii');
+    if (brand === 'avif' || brand === 'avis' || brand === 'mif1') {
+      return 'image/avif';
+    }
+  }
+  // SVG text header
+  const headText = buf.subarray(0, 128).toString('utf-8').trimStart().toLowerCase();
+  if (headText.startsWith('<svg') || (headText.startsWith('<?xml') && headText.includes('<svg'))) {
+    return 'image/svg+xml';
+  }
+  return null;
+}
+
 async function fetchImageAsDataUrl(
   imageUrl: string | undefined,
   maxBytes: number,
-  referer?: string
+  referer?: string,
+  userAgent?: string
 ): Promise<string | undefined> {
   if (!imageUrl) return undefined;
   try {
@@ -453,26 +795,43 @@ async function fetchImageAsDataUrl(
     if (referer) {
       headers.Referer = referer;
     }
-    const res = await fetchWithTimeout(imageUrl, { timeoutMs: 4500, headers });
+    if (userAgent) {
+      headers['User-Agent'] = userAgent;
+    }
+    const res = await fetchWithTimeout(imageUrl, { timeoutMs: 5000, headers });
     if (!res.ok) return undefined;
+    if (res.url) {
+      await assertSafePublicUrl(res.url);
+    }
 
     const contentTypeHeader = res.headers.get('content-type') ?? '';
     const mime = contentTypeHeader.split(';')[0].trim().toLowerCase();
+    // Reject HTML/JSON/text error pages so login walls are never encoded as broken image DataURLs
+    if (mime && !mime.startsWith('image/') && mime !== 'application/octet-stream') {
+      return undefined;
+    }
+
     const contentLength = Number(res.headers.get('content-length') ?? '0');
     if (contentLength > maxBytes) return undefined;
 
     const buf = await readLimitedBuffer(res, maxBytes + 1);
     if (buf.length === 0 || buf.length > maxBytes) return undefined;
 
+    const sniffedMime = detectImageMimeFromBytes(buf);
+    if (!mime.startsWith('image/') && !sniffedMime) {
+      return undefined;
+    }
+
     const resolvedMime = mime.startsWith('image/')
       ? mime
-      : imageUrl.toLowerCase().endsWith('.ico')
-        ? 'image/x-icon'
-        : imageUrl.toLowerCase().endsWith('.png')
-          ? 'image/png'
-          : imageUrl.toLowerCase().endsWith('.webp')
-            ? 'image/webp'
-            : 'image/jpeg';
+      : sniffedMime ??
+        (imageUrl.toLowerCase().endsWith('.ico')
+          ? 'image/x-icon'
+          : imageUrl.toLowerCase().endsWith('.png')
+            ? 'image/png'
+            : imageUrl.toLowerCase().endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg');
 
     return `data:${resolvedMime};base64,${buf.toString('base64')}`;
   } catch {
@@ -978,6 +1337,792 @@ async function resolveTweet(
   };
 }
 
+function truncateClean(text: string, maxChars: number): string {
+  const clean = text.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxChars) return clean;
+  return `${clean.slice(0, Math.max(8, maxChars - 1)).trimEnd()}…`;
+}
+
+function stripOuterQuotes(text: string): string {
+  return text
+    .trim()
+    .replace(/^["""「『']+/, '')
+    .replace(/["""」』']+$/, '')
+    .trim();
+}
+
+function isGenericInstagramTitle(raw?: string): boolean {
+  if (!raw) return true;
+  const low = raw.trim().toLowerCase();
+  return (
+    low === '' ||
+    low === 'instagram' ||
+    low === 'login • instagram' ||
+    low === 'log in • instagram' ||
+    low === '登入 • instagram' ||
+    low === '登录 • instagram' ||
+    low === 'page not found • instagram' ||
+    low === '找不到頁面 • instagram'
+  );
+}
+
+export interface ParsedInstagramEmbed {
+  thumbnailUrl?: string;
+  username?: string;
+  caption?: string;
+  isVideo: boolean;
+}
+
+export function parseInstagramEmbedHtml(html: string): ParsedInstagramEmbed {
+  const imgTagMatch = html.match(/<img\b[^>]*class=["'][^"']*EmbeddedMediaImage[^"']*["'][^>]*>/i)?.[0];
+  const rawImgSrc = imgTagMatch ? getAttr(imgTagMatch, 'src') : undefined;
+  const thumbnailUrl = rawImgSrc ? decodeHtmlEntities(rawImgSrc) : undefined;
+
+  const userMatch = html.match(/class=["'][^"']*UsernameText[^"']*["'][^>]*>([^<]+)</i)?.[1];
+  const username = userMatch ? decodeHtmlEntities(userMatch).replace(/^@/, '').trim() : undefined;
+
+  let caption: string | undefined;
+  const captionBlock = html.match(/class=["'][^"']*Caption["'][^>]*>([\s\S]{0,1600})<\/div>/i)?.[1];
+  if (captionBlock) {
+    // Strip username link & comment-count boilerplate inside embed caption
+    const cleaned = captionBlock
+      .replace(/<a\b[^>]*class=["'][^"']*(?:CaptionUsername|CaptionComments)[^"']*["'][^>]*>[\s\S]*?<\/a>/gi, ' ')
+      .replace(/<div\b[^>]*class=["'][^"']*CaptionComments[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, ' ')
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ');
+    const text = decodeHtmlEntities(cleaned)
+      .replace(/(?:查看所有|檢視全部|View all)\s*[\d,.]+\s*(?:則留言|条评论|comments)/gi, '')
+      .replace(/(?:View more on Instagram|在 Instagram 查看更多)/gi, '')
+      .trim();
+    if (text.length >= 2) {
+      caption = truncateClean(text, 90);
+    }
+  }
+
+  const isVideo = /EmbeddedMediaVideo|video_url|WatchOnInstagram|video-play-icon/i.test(html);
+  return { thumbnailUrl, username, caption, isVideo };
+}
+
+export function buildInstagramFallbackTitle(info: InstagramUrlInfo): string {
+  const kindLabel =
+    info.kind === 'reel'
+      ? 'Reel'
+      : info.kind === 'tv'
+        ? 'Video'
+        : info.kind === 'story'
+          ? 'Story'
+          : info.kind === 'post'
+            ? 'Post'
+            : info.kind === 'share'
+              ? 'Share'
+              : null;
+
+  const shortId = info.shortcode
+    ? info.shortcode.length > 14
+      ? `${info.shortcode.slice(0, 12)}…`
+      : info.shortcode
+    : undefined;
+
+  if (info.username && kindLabel && shortId) {
+    return `@${info.username} · Instagram ${kindLabel} (${shortId})`;
+  }
+  if (info.username && kindLabel) {
+    return `@${info.username} · Instagram ${kindLabel}`;
+  }
+  if (info.username) {
+    return `@${info.username} · Instagram`;
+  }
+  if (kindLabel && shortId) {
+    return `Instagram ${kindLabel} · ${shortId}`;
+  }
+  if (shortId) {
+    return `Instagram · ${shortId}`;
+  }
+  return 'Instagram';
+}
+
+export function formatInstagramPreviewTitle(params: {
+  ogTitle?: string;
+  twitterTitle?: string;
+  titleTag?: string;
+  description?: string;
+  embedCaption?: string;
+  info: InstagramUrlInfo;
+}): { title: string; author?: string; username?: string } {
+  const { ogTitle, twitterTitle, titleTag, description, embedCaption, info } = params;
+  let username = info.username;
+  let author: string | undefined;
+
+  const rawPrimary = [ogTitle, twitterTitle, titleTag].find((t) => !isGenericInstagramTitle(t));
+
+  if (rawPrimary) {
+    // Pattern 1: "Leo Messi 在 Instagram: \"CAMPEONES...\"" or "Leo Messi on Instagram: \"...\""
+    const postMatch = rawPrimary.match(
+      /^(.+?)\s*(?:在\s*Instagram\s*[:：]|on\s*Instagram\s*[:：]|在\s*Instagram\s*上發布了(?:一則|.*?)\s*[:：]?)\s*([\s\S]*)$/i
+    );
+    if (postMatch) {
+      author = postMatch[1].trim();
+      const caption = stripOuterQuotes(postMatch[2]);
+      if (caption) {
+        return {
+          title: `${author}：${truncateClean(caption, 86)}`,
+          author,
+          username,
+        };
+      }
+    }
+
+    // Pattern 2: Profile title "NASA（@nasa）• Instagram 個人檔案" / "NASA (@nasa) • Instagram photos and videos"
+    const profileMatch = rawPrimary.match(
+      /^(.+?)\s*[（(]@([A-Za-z0-9._]+)[）)]\s*[•·\-|].*Instagram/i
+    );
+    if (profileMatch) {
+      author = profileMatch[1].trim();
+      username = username || profileMatch[2].trim();
+      return {
+        title: `${author} (@${username})`,
+        author,
+        username,
+      };
+    }
+
+    // Pattern 3: Any non-generic title (strip trailing "• Instagram ...")
+    const cleaned = rawPrimary
+      .replace(/\s*[•·]\s*Instagram(?:\s+(?:photos and videos|相片與影片|相片和影片|個人檔案|个人主页))?\s*$/i, '')
+      .trim();
+    if (cleaned && !isGenericInstagramTitle(cleaned)) {
+      return { title: truncateClean(cleaned, 96), author, username };
+    }
+  }
+
+  // Try extracting caption from og:description: "74M likes, 2M comments - leomessi 於 ... : \"...\""
+  if (description) {
+    const descMatch = description.match(/-\s*([A-Za-z0-9._]+)\s+[^:：]{2,45}[:：]\s*([\s\S]+)$/);
+    if (descMatch) {
+      username = username || descMatch[1].trim();
+      const cap = stripOuterQuotes(descMatch[2]);
+      if (cap) {
+        return {
+          title: `@${username}：${truncateClean(cap, 86)}`,
+          author: author || `@${username}`,
+          username,
+        };
+      }
+    }
+  }
+
+  if (embedCaption) {
+    const prefix = author || (username ? `@${username}` : undefined);
+    return {
+      title: prefix ? `${prefix}：${truncateClean(embedCaption, 86)}` : truncateClean(embedCaption, 96),
+      author: author || (username ? `@${username}` : undefined),
+      username,
+    };
+  }
+
+  return {
+    title: buildInstagramFallbackTitle({ ...info, username }),
+    author: author || (username ? `@${username}` : undefined),
+    username,
+  };
+}
+
+function isGenericFacebookTitle(raw?: string): boolean {
+  if (!raw) return true;
+  const low = raw.trim().toLowerCase();
+  return (
+    low === '' ||
+    low === 'facebook' ||
+    low === 'error' ||
+    low === 'watch' ||
+    low === 'reels' ||
+    low === 'facebook watch' ||
+    low.startsWith('log in or sign up') ||
+    low.startsWith('log into facebook') ||
+    low.startsWith('登入或註冊') ||
+    low.startsWith('登入 facebook') ||
+    low.startsWith('登录或注册') ||
+    low.startsWith('登录 facebook')
+  );
+}
+
+export function isFacebookMetricOnlyTitle(raw?: string): boolean {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  return /^[\d.,]+\s*(?:[kmbKMB]|[萬万億亿])?\s*(?:(?:views?|reactions?|likes?|comments?|shares?)\b|次觀看|次观看|個心情|个心情|個讚|个赞)/i.test(
+    trimmed
+  );
+}
+
+function isFacebookFollowerBoilerplate(desc?: string): boolean {
+  if (!desc) return true;
+  const trimmed = desc.trim();
+  if (!trimmed) return true;
+  // e.g. "NASA 。 28,739,237 位粉絲 · 227,409 人正在談論這個" or "Meta. 107,104,199 likes · 203,926 talking about this."
+  return /(?:位粉絲|位粉丝|個讚|个赞|likes\s*·\s*[\d,]+\s*talking about|人正在談論|人正在讨论)/i.test(
+    trimmed
+  );
+}
+
+export function buildFacebookFallbackTitle(info: FacebookUrlInfo): string {
+  const kindLabel =
+    info.kind === 'reel'
+      ? 'Reel'
+      : info.kind === 'video'
+        ? 'Video'
+        : info.kind === 'photo'
+          ? 'Photo'
+          : info.kind === 'group-post'
+            ? 'Group Post'
+            : info.kind === 'post'
+              ? 'Post'
+              : info.kind === 'share'
+                ? 'Share'
+                : null;
+
+  const shortId = info.contentId
+    ? info.contentId.length > 14
+      ? `${info.contentId.slice(0, 12)}…`
+      : info.contentId
+    : undefined;
+
+  if (info.pageName && kindLabel && shortId) {
+    return `${info.pageName} · Facebook ${kindLabel} (${shortId})`;
+  }
+  if (info.pageName && kindLabel) {
+    return `${info.pageName} · Facebook ${kindLabel}`;
+  }
+  if (info.pageName) {
+    return `${info.pageName} · Facebook`;
+  }
+  if (kindLabel && shortId) {
+    return `Facebook ${kindLabel} · ${shortId}`;
+  }
+  if (shortId) {
+    return `Facebook · ${shortId}`;
+  }
+  return 'Facebook';
+}
+
+export function formatFacebookPreviewTitle(params: {
+  ogTitle?: string;
+  titleTag?: string;
+  description?: string;
+  info: FacebookUrlInfo;
+}): { title: string; siteName: string; author?: string } {
+  const { ogTitle, titleTag, description, info } = params;
+
+  const cleanTag = titleTag?.replace(/\s*[|\-–]\s*Facebook\s*$/i, '').trim();
+  const cleanOgTitle = ogTitle?.replace(/\s*[|\-–]\s*Facebook\s*$/i, '').trim();
+  const cleanDesc = description?.trim();
+
+  let pageAuthor = info.pageName;
+
+  // Case 1: Metric-only og:title (e.g. "282 萬次觀看 · 1,325 個心情 | How to share with just friends. | Facebook")
+  if (cleanOgTitle && isFacebookMetricOnlyTitle(cleanOgTitle)) {
+    // Check if pipe-delimited real title exists after the metrics
+    const segments = cleanOgTitle
+      .split('|')
+      .map((s) => s.trim())
+      .filter((s) => s && !isFacebookMetricOnlyTitle(s) && !isGenericFacebookTitle(s));
+    const metricCaption =
+      (cleanDesc && !isFacebookFollowerBoilerplate(cleanDesc) ? cleanDesc : undefined) ??
+      (cleanTag && !isGenericFacebookTitle(cleanTag) && !isFacebookMetricOnlyTitle(cleanTag)
+        ? cleanTag
+        : undefined) ??
+      segments[0];
+
+    // Try extracting creator from "Reel 創作者 <Name>" or "by <Name>"
+    if (!pageAuthor) {
+      const creatorMatch = cleanOgTitle.match(/(?:Reel\s*創作者|Reel\s*创作者|Reel\s*by)\s+(.+)$/i);
+      if (creatorMatch?.[1] && !isGenericFacebookTitle(creatorMatch[1])) {
+        pageAuthor = creatorMatch[1].trim();
+      }
+    }
+
+    if (metricCaption) {
+      const siteName = pageAuthor ? `Facebook · ${pageAuthor}` : 'Facebook';
+      const title =
+        pageAuthor && !metricCaption.toLowerCase().startsWith(pageAuthor.toLowerCase())
+          ? `${pageAuthor}：${truncateClean(metricCaption, 86)}`
+          : truncateClean(metricCaption, 96);
+      return { title, siteName, author: pageAuthor };
+    }
+  }
+
+  // Case 2: Post / Photo / Group Post where og:title is the Page name and og:description holds the real caption
+  const isIndividualContent =
+    info.kind === 'post' ||
+    info.kind === 'photo' ||
+    info.kind === 'group-post' ||
+    info.kind === 'reel' ||
+    info.kind === 'video';
+
+  if (
+    isIndividualContent &&
+    cleanOgTitle &&
+    !isGenericFacebookTitle(cleanOgTitle) &&
+    !isFacebookMetricOnlyTitle(cleanOgTitle)
+  ) {
+    if (cleanDesc && !isFacebookFollowerBoilerplate(cleanDesc)) {
+      const shortAuthor =
+        cleanOgTitle.length > 26 && info.pageName && info.pageName.length < cleanOgTitle.length
+          ? info.pageName
+          : cleanOgTitle;
+      pageAuthor = cleanOgTitle;
+      return {
+        title: `${shortAuthor}：${truncateClean(cleanDesc, 84)}`,
+        siteName: `Facebook · ${cleanOgTitle}`,
+        author: cleanOgTitle,
+      };
+    }
+
+    // If cleanTag has more post text than bare page name (e.g. "Snap... - NASA")
+    if (cleanTag && !isGenericFacebookTitle(cleanTag) && cleanTag !== cleanOgTitle) {
+      return {
+        title: truncateClean(cleanTag, 96),
+        siteName: `Facebook · ${cleanOgTitle}`,
+        author: cleanOgTitle,
+      };
+    }
+
+    return {
+      title: truncateClean(cleanOgTitle, 96),
+      siteName: pageAuthor ? `Facebook · ${pageAuthor}` : 'Facebook',
+      author: cleanOgTitle,
+    };
+  }
+
+  // Case 3: Profile / Page or general non-generic title
+  const bestTitle = [cleanOgTitle, cleanTag].find(
+    (t) => t && !isGenericFacebookTitle(t) && !isFacebookMetricOnlyTitle(t)
+  );
+  if (bestTitle) {
+    return {
+      title: truncateClean(bestTitle, 96),
+      siteName: info.kind === 'profile' ? 'Facebook' : pageAuthor ? `Facebook · ${pageAuthor}` : 'Facebook',
+      author: bestTitle,
+    };
+  }
+
+  if (cleanDesc && !isFacebookFollowerBoilerplate(cleanDesc)) {
+    const siteName = pageAuthor ? `Facebook · ${pageAuthor}` : 'Facebook';
+    return {
+      title: pageAuthor
+        ? `${pageAuthor}：${truncateClean(cleanDesc, 86)}`
+        : truncateClean(cleanDesc, 96),
+      siteName,
+      author: pageAuthor,
+    };
+  }
+
+  return {
+    title: buildFacebookFallbackTitle(info),
+    siteName: pageAuthor ? `Facebook · ${pageAuthor}` : 'Facebook',
+    author: pageAuthor,
+  };
+}
+
+function extractFacebookPreloadOrJsonThumbnail(
+  html: string,
+  expectedContentId?: string
+): string | undefined {
+  if (!expectedContentId) return undefined;
+  const escapedId = expectedContentId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const idPattern = new RegExp(`media_id=${escapedId}(?:&|$)`, 'i');
+
+  const preloadTags = html.match(/<link\b[^>]*rel=["']preload["'][^>]*>/gi) ?? [];
+  for (const tag of preloadTags) {
+    const asAttr = (getAttr(tag, 'as') ?? '').toLowerCase();
+    if (asAttr !== 'image') continue;
+    const href = getAttr(tag, 'href');
+    if (!href) continue;
+    const decoded = decodeHtmlEntities(href);
+    if (/lookaside\.fbsbx\.com\/lookaside\/crawler\/media/i.test(decoded) && idPattern.test(decoded)) {
+      return decoded;
+    }
+  }
+  return undefined;
+}
+
+async function resolveInstagram(
+  url: URL,
+  initialInfo: InstagramUrlInfo
+): Promise<LinkPreviewResult> {
+  let info: InstagramUrlInfo = { ...initialInfo };
+  let parsed: ParsedHtmlMeta | null = null;
+  let finalUrl = url;
+
+  // Tier 1: Official OpenGraph via social preview User-Agent (WhatsApp)
+  try {
+    const res = await fetchWithTimeout(url.href, {
+      timeoutMs: 6500,
+      headers: {
+        'User-Agent': META_PREVIEW_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+    });
+    if (res.url) {
+      finalUrl = new URL(res.url);
+      await assertSafePublicUrl(finalUrl.href);
+    }
+    if (res.ok) {
+      const htmlBuf = await readLimitedBuffer(res, MAX_META_HTML_BYTES);
+      const html = htmlBuf.toString('utf-8');
+      parsed = parseHtmlMetadata(html, finalUrl.href);
+
+      const redirectedInfo = extractInstagramInfo(finalUrl);
+      if (redirectedInfo) {
+        info = {
+          kind: redirectedInfo.kind !== 'other' ? redirectedInfo.kind : info.kind,
+          shortcode: redirectedInfo.shortcode ?? info.shortcode,
+          username: redirectedInfo.username ?? info.username,
+        };
+      }
+      if (parsed.canonicalUrl) {
+        try {
+          const canonInfo = extractInstagramInfo(new URL(parsed.canonicalUrl));
+          if (canonInfo) {
+            info = {
+              kind: info.kind === 'reel' ? 'reel' : canonInfo.kind !== 'other' ? canonInfo.kind : info.kind,
+              shortcode: canonInfo.shortcode ?? info.shortcode,
+              username: canonInfo.username ?? info.username,
+            };
+          }
+        } catch {
+          // ignore malformed canonical URL
+        }
+      }
+    }
+  } catch {
+    // Fall through to Tier 2 / graceful fallback
+  }
+
+  let thumbnailUrl = parsed?.thumbnailUrl;
+  let embedCaption: string | undefined;
+  let embedIsVideo = false;
+  let triedEmbed = false;
+
+  const tryInstagramEmbed = async (): Promise<void> => {
+    if (triedEmbed || !info.shortcode) return;
+    if (info.kind !== 'post' && info.kind !== 'reel' && info.kind !== 'tv') return;
+    triedEmbed = true;
+    try {
+      const seg = info.kind === 'reel' ? 'reel' : info.kind === 'tv' ? 'tv' : 'p';
+      const embedUrl = `https://www.instagram.com/${seg}/${encodeURIComponent(info.shortcode)}/embed/captioned/`;
+      const embedRes = await fetchWithTimeout(embedUrl, {
+        timeoutMs: 6000,
+        headers: {
+          'User-Agent': META_PREVIEW_UA,
+          Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+        },
+      });
+      if (embedRes.ok) {
+        const embedBuf = await readLimitedBuffer(embedRes, MAX_EMBED_HTML_BYTES);
+        const embedParsed = parseInstagramEmbedHtml(embedBuf.toString('utf-8'));
+        if (embedParsed.thumbnailUrl) {
+          thumbnailUrl = embedParsed.thumbnailUrl;
+        }
+        if (embedParsed.username && !info.username) {
+          info.username = embedParsed.username;
+        }
+        if (embedParsed.caption) {
+          embedCaption = embedParsed.caption;
+        }
+        embedIsVideo = embedParsed.isVideo;
+      }
+    } catch {
+      // Graceful fallback below
+    }
+  };
+
+  // Tier 2: Official /embed/captioned/ fallback when Tier 1 lacks thumbnail or useful title
+  if (!thumbnailUrl || isGenericInstagramTitle(parsed?.ogTitle ?? parsed?.title)) {
+    await tryInstagramEmbed();
+  }
+
+  let [thumbnailDataUrl, faviconDataUrl] = await Promise.all([
+    fetchImageAsDataUrl(thumbnailUrl, MAX_THUMBNAIL_BYTES, 'https://www.instagram.com/', META_PREVIEW_UA),
+    fetchImageAsDataUrl(
+      parsed?.faviconUrl || 'https://www.instagram.com/favicon.ico',
+      MAX_FAVICON_BYTES,
+      'https://www.instagram.com/',
+      META_PREVIEW_UA
+    ),
+  ]);
+
+  // If Tier 1's og:image URL failed to download (e.g. expired CDN signature), retry via /embed/captioned/
+  if (!thumbnailDataUrl && !triedEmbed && info.shortcode) {
+    const prevThumb = thumbnailUrl;
+    await tryInstagramEmbed();
+    if (thumbnailUrl && thumbnailUrl !== prevThumb) {
+      thumbnailDataUrl = await fetchImageAsDataUrl(
+        thumbnailUrl,
+        MAX_THUMBNAIL_BYTES,
+        'https://www.instagram.com/',
+        META_PREVIEW_UA
+      );
+    }
+  }
+
+  if (!faviconDataUrl && parsed?.faviconUrl && parsed.faviconUrl !== 'https://www.instagram.com/favicon.ico') {
+    faviconDataUrl = await fetchImageAsDataUrl(
+      'https://www.instagram.com/favicon.ico',
+      MAX_FAVICON_BYTES,
+      'https://www.instagram.com/',
+      META_PREVIEW_UA
+    );
+  }
+
+  const formatted = formatInstagramPreviewTitle({
+    ogTitle: parsed?.ogTitle,
+    twitterTitle: parsed?.twitterTitle,
+    titleTag: parsed?.titleTag,
+    description: parsed?.description,
+    embedCaption,
+    info,
+  });
+
+  const resolvedUsername = formatted.username || info.username;
+  const mediaType: LinkMediaType =
+    info.kind === 'reel' ||
+    info.kind === 'tv' ||
+    Boolean(parsed?.ogType?.startsWith('video')) ||
+    Boolean(parsed?.hasOgVideo) ||
+    embedIsVideo
+      ? 'video'
+      : 'webpage';
+
+  return {
+    url: url.href,
+    mediaType,
+    title: formatted.title,
+    siteName: resolvedUsername ? `Instagram · @${resolvedUsername}` : 'Instagram',
+    author: formatted.author,
+    thumbnailDataUrl,
+    faviconDataUrl,
+  };
+}
+
+async function resolveFacebook(
+  url: URL,
+  initialInfo: FacebookUrlInfo
+): Promise<LinkPreviewResult> {
+  let info: FacebookUrlInfo = { ...initialInfo };
+  let parsed: ParsedHtmlMeta | null = null;
+  let finalUrl = url;
+  let fallbackHtmlThumb: string | undefined;
+
+  const mergeUrlInfo = (candidateUrl: string) => {
+    try {
+      const next = extractFacebookInfo(new URL(candidateUrl));
+      if (!next) return;
+      info = {
+        kind:
+          next.kind === 'reel' || next.kind === 'video'
+            ? next.kind
+            : info.kind === 'share' || info.kind === 'other'
+              ? next.kind
+              : info.kind,
+        pageName: next.pageName ?? info.pageName,
+        contentId: next.contentId ?? info.contentId,
+        isShareLink: info.isShareLink,
+      };
+    } catch {
+      // ignore invalid URL
+    }
+  };
+
+  // Tier 1: WhatsApp preview UA (serves compact OpenGraph + direct scontent.*.fbcdn.net images)
+  try {
+    const res = await fetchWithTimeout(url.href, {
+      timeoutMs: 6500,
+      headers: {
+        'User-Agent': META_PREVIEW_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+    });
+    if (res.url) {
+      finalUrl = new URL(res.url);
+      await assertSafePublicUrl(finalUrl.href);
+      mergeUrlInfo(finalUrl.href);
+    }
+    if (res.ok) {
+      const htmlBuf = await readLimitedBuffer(res, MAX_META_HTML_BYTES);
+      const html = htmlBuf.toString('utf-8');
+      parsed = parseHtmlMetadata(html, finalUrl.href);
+      if (parsed.canonicalUrl) {
+        mergeUrlInfo(parsed.canonicalUrl);
+      }
+    }
+  } catch {
+    // Fall through to Tier 2
+  }
+
+  // Tier 2: facebookexternalhit UA when Tier 1 lacks image, has generic/metric-only title, or misses post caption
+  const isIndividualFbContent =
+    info.kind === 'post' ||
+    info.kind === 'photo' ||
+    info.kind === 'group-post' ||
+    info.kind === 'reel' ||
+    info.kind === 'video';
+  const tier1NeedsMore =
+    !parsed ||
+    !parsed.thumbnailUrl ||
+    isGenericFacebookTitle(parsed.ogTitle ?? parsed.titleTag) ||
+    (isFacebookMetricOnlyTitle(parsed.ogTitle) &&
+      (!parsed.description || isFacebookFollowerBoilerplate(parsed.description)) &&
+      isGenericFacebookTitle(parsed.titleTag)) ||
+    (isIndividualFbContent &&
+      (!parsed.description || isFacebookFollowerBoilerplate(parsed.description)));
+
+  if (tier1NeedsMore) {
+    try {
+      const res2 = await fetchWithTimeout(finalUrl.href, {
+        timeoutMs: 6500,
+        headers: {
+          'User-Agent': META_FB_BOT_UA,
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+      });
+      if (res2.url) {
+        const res2Url = new URL(res2.url);
+        await assertSafePublicUrl(res2Url.href);
+        mergeUrlInfo(res2Url.href);
+      }
+      if (res2.ok) {
+        const htmlBuf2 = await readLimitedBuffer(res2, MAX_META_HTML_BYTES);
+        const html2 = htmlBuf2.toString('utf-8');
+        const parsed2 = parseHtmlMetadata(html2, finalUrl.href);
+        if (parsed2.canonicalUrl) {
+          mergeUrlInfo(parsed2.canonicalUrl);
+        }
+        if (!parsed) {
+          parsed = parsed2;
+        } else {
+          parsed = {
+            ...parsed,
+            thumbnailUrl: parsed.thumbnailUrl || parsed2.thumbnailUrl,
+            faviconUrl: parsed.faviconUrl || parsed2.faviconUrl,
+            ogTitle:
+              !isGenericFacebookTitle(parsed.ogTitle) && !isFacebookMetricOnlyTitle(parsed.ogTitle)
+                ? parsed.ogTitle
+                : parsed2.ogTitle || parsed.ogTitle,
+            titleTag: !isGenericFacebookTitle(parsed.titleTag)
+              ? parsed.titleTag
+              : parsed2.titleTag || parsed.titleTag,
+            description:
+              parsed.description && !isFacebookFollowerBoilerplate(parsed.description)
+                ? parsed.description
+                : parsed2.description || parsed.description,
+            hasOgVideo: parsed.hasOgVideo || parsed2.hasOgVideo,
+          };
+        }
+        if (!parsed.thumbnailUrl) {
+          fallbackHtmlThumb = extractFacebookPreloadOrJsonThumbnail(html2, info.contentId);
+        }
+      }
+    } catch {
+      // Continue with Tier 1 data or graceful fallback
+    }
+  }
+
+  const formatted = formatFacebookPreviewTitle({
+    ogTitle: parsed?.ogTitle,
+    titleTag: parsed?.titleTag,
+    description: parsed?.description,
+    info,
+  });
+
+  // Note: Facebook sets og:type="video.other" even on regular photo posts and pages,
+  // so classify as 'video' only from explicit video/reel URL shapes or og:video.
+  const mediaType: LinkMediaType =
+    info.kind === 'reel' || info.kind === 'video' || Boolean(parsed?.hasOgVideo)
+      ? 'video'
+      : 'webpage';
+
+  const thumbUrl = parsed?.thumbnailUrl || fallbackHtmlThumb;
+  const thumbUa =
+    thumbUrl && /lookaside\.fbsbx\.com/i.test(thumbUrl) ? META_FB_BOT_UA : META_PREVIEW_UA;
+
+  const [thumbnailDataUrl, faviconDataUrl] = await Promise.all([
+    fetchImageAsDataUrl(thumbUrl, MAX_THUMBNAIL_BYTES, 'https://www.facebook.com/', thumbUa),
+    fetchImageAsDataUrl(
+      'https://www.facebook.com/favicon.ico',
+      MAX_FAVICON_BYTES,
+      'https://www.facebook.com/',
+      META_PREVIEW_UA
+    ),
+  ]);
+
+  return {
+    url: url.href,
+    mediaType,
+    title: formatted.title,
+    siteName: formatted.siteName,
+    author: formatted.author,
+    thumbnailDataUrl,
+    faviconDataUrl,
+  };
+}
+
+async function resolveThreads(url: URL, info: ThreadsUrlInfo): Promise<LinkPreviewResult> {
+  let parsed: ParsedHtmlMeta | null = null;
+  let finalUrl = url;
+
+  try {
+    const res = await fetchWithTimeout(url.href, {
+      timeoutMs: 6500,
+      headers: {
+        'User-Agent': META_PREVIEW_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+    });
+    if (res.url) {
+      finalUrl = new URL(res.url);
+      await assertSafePublicUrl(finalUrl.href);
+    }
+    if (res.ok) {
+      const htmlBuf = await readLimitedBuffer(res, MAX_HTML_BYTES);
+      parsed = parseHtmlMetadata(htmlBuf.toString('utf-8'), finalUrl.href);
+    }
+  } catch {
+    // Graceful fallback
+  }
+
+  const rawTitle = parsed?.ogTitle || parsed?.titleTag;
+  const isGeneric = !rawTitle || rawTitle.trim().toLowerCase() === 'threads';
+  const cleanTitle = !isGeneric
+    ? truncateClean(rawTitle.replace(/\s*[•·]\s*Threads.*$/i, '').trim() || rawTitle, 96)
+    : info.username
+      ? info.shortcode
+        ? `@${info.username} · Threads (${info.shortcode.slice(0, 12)})`
+        : `@${info.username} · Threads`
+      : info.shortcode
+        ? `Threads · ${info.shortcode.slice(0, 12)}`
+        : 'Threads';
+
+  const [thumbnailDataUrl, faviconDataUrl] = await Promise.all([
+    fetchImageAsDataUrl(parsed?.thumbnailUrl, MAX_THUMBNAIL_BYTES, 'https://www.threads.com/', META_PREVIEW_UA),
+    fetchImageAsDataUrl(
+      'https://www.threads.com/favicon.ico',
+      MAX_FAVICON_BYTES,
+      'https://www.threads.com/',
+      META_PREVIEW_UA
+    ),
+  ]);
+
+  return {
+    url: url.href,
+    mediaType: parsed?.hasOgVideo ? 'video' : 'webpage',
+    title: cleanTitle,
+    siteName: info.username ? `Threads · @${info.username}` : 'Threads',
+    author: info.username ? `@${info.username}` : undefined,
+    thumbnailDataUrl,
+    faviconDataUrl,
+  };
+}
+
 export async function resolveLinkPreview(
   rawUrl: string,
   options: { bypassCache?: boolean } = {}
@@ -998,6 +2143,26 @@ export async function resolveLinkPreview(
   const tweetInfo = extractTweetInfo(safeUrl);
   if (tweetInfo) {
     result = await resolveTweet(safeUrl, tweetInfo);
+  }
+
+  // 0.5. Fast-path: Meta family (Instagram / Facebook / Threads) via preview bot OpenGraph + embed fallback
+  if (!result) {
+    const igInfo = extractInstagramInfo(safeUrl);
+    if (igInfo) {
+      result = await resolveInstagram(safeUrl, igInfo);
+    }
+  }
+  if (!result) {
+    const fbInfo = extractFacebookInfo(safeUrl);
+    if (fbInfo) {
+      result = await resolveFacebook(safeUrl, fbInfo);
+    }
+  }
+  if (!result) {
+    const threadsInfo = extractThreadsInfo(safeUrl);
+    if (threadsInfo) {
+      result = await resolveThreads(safeUrl, threadsInfo);
+    }
   }
 
   // 1. Fast-path: YouTube
@@ -1021,7 +2186,7 @@ export async function resolveLinkPreview(
     result = await resolveVimeo(safeUrl);
   }
 
-  // 4. Generic HTML / OpenGraph scraping (also follows b23.tv short links)
+  // 4. Generic HTML / OpenGraph scraping (also follows b23.tv / bit.ly short links)
   if (!result) {
     const res = await fetchWithTimeout(safeUrl.href, {
       timeoutMs: 6500,
@@ -1033,18 +2198,33 @@ export async function resolveLinkPreview(
     const finalUrl = res.url ? new URL(res.url) : safeUrl;
     await assertSafePublicUrl(finalUrl.href);
 
-    // Check if redirect (e.g. t.co / b23.tv) landed on X/Twitter, YouTube, or Bilibili
+    // Check if redirect (e.g. t.co / b23.tv / bit.ly / l.facebook.com) landed on a specialized platform
     const redirectedTweet = extractTweetInfo(finalUrl);
     if (redirectedTweet) {
       result = await resolveTweet(finalUrl, redirectedTweet);
     } else {
-      const redirectedYt = extractYouTubeVideoId(finalUrl);
-      if (redirectedYt) {
-        result = await resolveYouTube(finalUrl, redirectedYt);
+      const redirectedIg = extractInstagramInfo(finalUrl);
+      if (redirectedIg) {
+        result = await resolveInstagram(finalUrl, redirectedIg);
       } else {
-        const redirectedBvid = extractBilibiliBvid(finalUrl);
-        if (redirectedBvid) {
-          result = await resolveBilibili(finalUrl, redirectedBvid);
+        const redirectedFb = extractFacebookInfo(finalUrl);
+        if (redirectedFb) {
+          result = await resolveFacebook(finalUrl, redirectedFb);
+        } else {
+          const redirectedThreads = extractThreadsInfo(finalUrl);
+          if (redirectedThreads) {
+            result = await resolveThreads(finalUrl, redirectedThreads);
+          } else {
+            const redirectedYt = extractYouTubeVideoId(finalUrl);
+            if (redirectedYt) {
+              result = await resolveYouTube(finalUrl, redirectedYt);
+            } else {
+              const redirectedBvid = extractBilibiliBvid(finalUrl);
+              if (redirectedBvid) {
+                result = await resolveBilibili(finalUrl, redirectedBvid);
+              }
+            }
+          }
         }
       }
     }

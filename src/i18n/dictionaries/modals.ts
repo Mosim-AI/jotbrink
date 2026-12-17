@@ -492,20 +492,20 @@ export const modalsMessages = {
     'zh-TW': '貼上連結時自動擷取網頁標題與縮圖',
   },
   'settings.links.autoFetchDesc': {
-    en: 'Uses the local parser service to fetch YouTube, Bilibili, and webpage metadata without CORS blocks',
-    'zh-TW': '透過本機解析服務自動抓取 YouTube / Bilibili / 一般網頁資訊，免 CORS 封鎖',
+    en: 'Uses the local parser service to fetch YouTube, Bilibili, Instagram, Facebook, X, and webpage metadata without CORS blocks',
+    'zh-TW': '透過本機解析服務自動抓取 YouTube / Bilibili / IG / FB / X 與一般網頁資訊，免 CORS 封鎖',
   },
   'settings.links.separateRulesTitle': {
-    en: 'Use separate display rules for Video links vs. Webpages',
-    'zh-TW': '區分「影片連結」與「一般網頁」的顯示規則',
+    en: 'Use separate display rules for Video / Social links vs. Webpages',
+    'zh-TW': '區分「影片／社群連結」與「一般網頁」的顯示規則',
   },
   'settings.links.separateRulesDesc': {
-    en: 'Show Thumbnail + Title for videos while keeping webpages compact as Title Only (Recommended)',
-    'zh-TW': '開啟後可設定影片顯示縮圖＋標題、一般網頁僅顯示標題（推薦）',
+    en: 'Show Thumbnail + Title for videos and IG/FB social posts while keeping general webpages compact as Title Only (Recommended)',
+    'zh-TW': '開啟後可設定影片與 IG / FB 社群貼文顯示縮圖＋標題、一般網頁僅顯示標題（推薦）',
   },
   'settings.links.videoDefault': {
-    en: 'Global Default for Video Links',
-    'zh-TW': '影片連結全局預設',
+    en: 'Global Default for Video & Social Links',
+    'zh-TW': '影片與社群連結全局預設',
   },
   'settings.links.webpageDefault': {
     en: 'Global Default for Webpages',

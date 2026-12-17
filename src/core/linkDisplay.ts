@@ -175,6 +175,63 @@ const TWEET_HOSTS = new Set([
   'fixvx.com',
 ]);
 
+const META_SOCIAL_HOSTS = new Set([
+  'instagram.com',
+  'instagr.am',
+  'facebook.com',
+  'fb.com',
+  'fb.watch',
+  'threads.net',
+  'threads.com',
+]);
+
+function normalizeSocialHost(hostname: string): string {
+  return hostname
+    .toLowerCase()
+    .replace(/^www\./, '')
+    .replace(/^m\./, '')
+    .replace(/^mbasic\./, '')
+    .replace(/^mobile\./, '')
+    .replace(/^web\./, '')
+    .replace(/^touch\./, '');
+}
+
+/**
+ * 辨識 Instagram / Facebook / Threads 等以視覺封面為主的社群連結（不含 l.facebook.com 外連跳轉頁）。
+ */
+export function isMetaSocialPreviewUrl(rawUrl?: string): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const rawHost = parsed.hostname.toLowerCase();
+    if (rawHost === 'l.facebook.com' || rawHost === 'lm.facebook.com') return false;
+    return META_SOCIAL_HOSTS.has(normalizeSocialHost(rawHost));
+  } catch {
+    return false;
+  }
+}
+
+function isMetaVideoOrReelUrl(parsed: URL): boolean {
+  const rawHost = parsed.hostname.toLowerCase();
+  if (rawHost === 'l.facebook.com' || rawHost === 'lm.facebook.com') return false;
+  const host = normalizeSocialHost(rawHost);
+  const path = parsed.pathname.toLowerCase();
+
+  if (host === 'fb.watch') return true;
+  if (host === 'instagram.com' || host === 'instagr.am') {
+    return /^\/(?:[^/]+\/)?(?:reel|reels|tv)\/[^/]+/i.test(path) || /^\/share\/reel\/[^/]+/i.test(path);
+  }
+  if (host === 'facebook.com' || host === 'fb.com') {
+    return (
+      /^\/(?:[^/]+\/)?(?:reel|reels|videos)\/[^/]+/i.test(path) ||
+      /^\/watch(?:\/|$)/i.test(path) ||
+      /^\/video\.php$/i.test(path) ||
+      /^\/share\/[rv]\/[^/]+/i.test(path)
+    );
+  }
+  return false;
+}
+
 /**
  * 辨識 X / Twitter 推文網址並擷取推文 ID 與作者 handle。
  * 支援 x.com / twitter.com / mobile.x.com / fxtwitter.com / vxtwitter.com 與 /i/web/status/<id>。
@@ -209,7 +266,7 @@ export function extractTweetUrlInfo(rawUrl: string): { handle: string; tweetId: 
 }
 
 export function resolveLinkDisplayMode(
-  link: Pick<LinkAttachment, 'mediaType' | 'displayModeOverride'>,
+  link: Pick<LinkAttachment, 'mediaType' | 'displayModeOverride'> & { url?: string },
   workbookSettings: WorkbookLinkSettings,
   globalSettings: GlobalSettings
 ): LinkDisplayMode {
@@ -225,9 +282,9 @@ export function resolveLinkDisplayMode(
   if (link.mediaType === 'tweet') {
     return 'both';
   }
-  // 4. 全局設定（支援區分影片與一般網頁）
+  // 4. 全局設定（支援區分影片／社群視覺卡片與一般網頁）
   if (globalSettings.separateMediaLinkRules) {
-    return link.mediaType === 'video'
+    return link.mediaType === 'video' || isMetaSocialPreviewUrl(link.url)
       ? globalSettings.videoLinkDisplayMode
       : globalSettings.webpageLinkDisplayMode;
   }
@@ -277,6 +334,9 @@ export function detectPreliminaryMediaType(rawUrl: string): LinkMediaType {
     const parsed = new URL(rawUrl);
     const host = parsed.hostname.replace(/^www\./, '').replace(/^m\./, '').toLowerCase();
     if (VIDEO_HOST_PATTERNS.some((domain) => host === domain || host.endsWith(`.${domain}`))) {
+      return 'video';
+    }
+    if (isMetaVideoOrReelUrl(parsed)) {
       return 'video';
     }
     if (/\.(mp4|webm|mov|m3u8)(\?|$)/i.test(parsed.pathname)) {
