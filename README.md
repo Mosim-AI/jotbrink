@@ -1,20 +1,32 @@
-# Jotbrink
+<p align="center">
+  <img src="public/icons/icon-512.png" alt="Jotbrink Logo" width="88" height="88" />
+</p>
 
-**Local-First Visual Thinking, Real-Time Ink Collaboration & 15-Tool MCP v1.0 Workstation for AI Coding Agents**
+<h1 align="center">Jotbrink</h1>
 
-**English** | [繁體中文](README.zh-TW.md)
+<p align="center">
+  <strong>Local-First Visual Thinking, Real-Time Ink Collaboration &amp; 15-Tool MCP v1.0 Workstation for AI Coding Agents</strong>
+</p>
 
-[![CI](https://github.com/Mosim-AI/jotbrink/actions/workflows/ci.yml/badge.svg)](https://github.com/Mosim-AI/jotbrink/actions/workflows/ci.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
-[![Commercial License](https://img.shields.io/badge/Commercial%20License-Available-indigo.svg)](COMMERCIAL-LICENSE.md)
-[![Node.js 20+](https://img.shields.io/badge/Node.js-20%2B-339933.svg)](https://nodejs.org/)
-[![MCP v1.0](https://img.shields.io/badge/MCP%20v1.0-15%20Tools-7C3AED.svg)](docs/agent-mcp-guide.md)
+<p align="center">
+  <strong>English</strong> | <a href="README.zh-TW.md">繁體中文</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Mosim-AI/jotbrink/actions/workflows/ci.yml"><img src="https://github.com/Mosim-AI/jotbrink/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
+  <a href="COMMERCIAL-LICENSE.md"><img src="https://img.shields.io/badge/Commercial%20License-Available-indigo.svg" alt="Commercial License" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-20%2B-339933.svg" alt="Node.js 20+" /></a>
+  <a href="docs/agent-mcp-guide.md"><img src="https://img.shields.io/badge/MCP%20v1.0-15%20Tools-7C3AED.svg" alt="MCP v1.0" /></a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/social-preview.png" alt="Jotbrink — Local-First Mind Mapping & 15-Tool MCP v1.0 Workstation" width="100%" />
+</p>
 
 ---
 
-**Jotbrink** (by **Mosim-AI**) is a local-first mind mapping and visual thinking studio engineered for developers, researchers, and AI-assisted teams. Every workbook, version snapshot, theme, and shortcut lives as plain JSON on your own disk (`~/.jotbrink/`), while a built-in **15-tool Model Context Protocol (MCP v1.0)** server lets **Codex CLI, OpenCode, Claude Code, Gemini CLI**, and any MCP-compatible agent read, annotate, reorganize, and synthesize your visual maps in real time.
-
-> **Visual Preview**: *Screenshots and an interactive workflow demo GIF (canvas + ink annotations → MCP AI synthesis) will be added upon the public `v1.2.0` release.*
+**Jotbrink** (by **Mosim-AI**) is a local-first mind mapping and visual thinking studio engineered for developers, researchers, and AI-assisted teams. Every workbook, version snapshot, theme, custom font, and shortcut lives on your own disk (`~/.jotbrink/`), while a built-in **15-tool Model Context Protocol (MCP v1.0)** server lets **Codex CLI, OpenCode, Claude Code, Gemini CLI**, and any MCP-compatible agent read, annotate, reorganize, and synthesize your visual maps in real time.
 
 ---
 
@@ -33,17 +45,17 @@
 - **Multiple Structures**: Mind Map, Right/Left Logic Charts (curved or rounded elbow connectors with per-branch side flip), Tree Chart, Tree Table, and Outline view.
 - **Rich Visual Elements**: Floating topics, snap-to-grid positioning, cross-branch relationships, module boundaries, branch summaries, callout bubbles, priority/symbol markers, `#labels`, and task rollups.
 - **Dual-Pane Productivity**: Side-by-side Dual-File Split (`Alt+S`), TipTap WYSIWYG Markdown Split Notes (`Alt+N`), Version History Drawer with pinned milestones (`Alt+H`), Zen Mode (`Alt+Z`), Pitch Presentation Mode (`F5`), and Branch Drill-Down (`F6`).
-- **Smart Clipboard & Embedded Media**: Paste URLs (YouTube, Bilibili, web pages, and **X / Twitter** public posts) to auto-fetch metadata, thumbnails, and offline-cached tweet cards; paste multi-level Markdown lists directly into subtrees.
+- **Smart Clipboard & Embedded Media**: Paste URLs (YouTube, Bilibili, **Instagram / Facebook / Threads**, web pages, and **X / Twitter** public posts) to auto-fetch metadata, thumbnails, and offline-cached tweet cards; paste multi-level Markdown lists directly into subtrees.
 
 ### AI Agents & MCP v1.0
-- **Local CLI Auto-Discovery**: One-click scan detects installed local coding agents (`Codex CLI`, `OpenCode CLI`, `Claude Code CLI`, `Gemini CLI`, `Hermes`, `Kimi`, `Grok`, etc.) with verified non-interactive flags.
-- **15-Tool MCP Server (`server/mcpServer.ts`)**: Full read/write, search, batch update, reorganization, workbook-wide label governance, visual annotations, theme palette generation, ink layer control, and multimodal SVG/PNG canvas snapshots.
+- **Local CLI Auto-Discovery**: One-click scan detects installed local coding agents (`Codex CLI`, `OpenCode`, `Claude Code`, `Gemini CLI`, `DeepSeek Harness`, `Hermes`, `Kimi`, `Grok`, etc.) with verified non-interactive flags.
+- **15-Tool MCP Server (`dist/mcp/server.mjs` / `server/mcpServer.ts`)**: Full read/write, search, batch update, reorganization, workbook-wide label governance, visual annotations, theme palette generation, ink layer control, and on-demand multimodal SVG/PNG canvas snapshots—with one-click **Standard `mcpServers`** and **OpenCode `mcp`** config snippets.
 - **HTTP & GUI Fallbacks**: Supports any OpenAI-compatible API endpoint plus one-click structured Markdown handoff for GUI-only AI apps.
 
 ### Collaboration, Cross-Platform & Customization
-- **Real-Time WebSocket Collaboration**: Live multi-user cursors, per-node editing locks, and synchronized world-coordinate ink layers over LAN, Tailscale, or Cloudflare Quick Tunnel.
-- **Theme & Shortcut Personalization**: WCAG contrast-protected custom theme generator (supports HEX lists & Coolors URLs) with full UI chrome color sync, plus 35 customizable cross-platform keyboard shortcuts (`e.code` physical key mapping).
-- **Interoperability**: Bidirectional `.xmind` ZIP import/export (including legacy XMind 8 XML), OPML 2.0, Markdown, JSON, Vector SVG, 2x/3x PNG, and Print-to-PDF.
+- **Real-Time WebSocket Collaboration & 3-Mode Host Controls**: Live multi-user cursors, per-node editing locks, synchronized world-coordinate ink layers, offline SVG QR codes, and one-click host controls for **LAN**, **Tailscale Serve** (with automatic port `:443` protection), and **Cloudflare Quick Tunnel**.
+- **Theme, Fonts, Shortcuts & Safe Updates**: WCAG contrast-protected custom theme generator with full UI chrome sync, built-in + local system + custom `.ttf/.woff2` font support, 35 customizable cross-platform shortcuts (`e.code`), OpenCode-style dual-pane Settings, and built-in GitHub update check & one-click safe update.
+- **Interoperability**: Bidirectional `.xmind` ZIP import/export (including legacy XMind 8 XML), standalone **HTML**, OPML 2.0, Markdown, JSON, Vector SVG, 2x/3x PNG, and Print-to-PDF.
 - **Multi-Locale UI & Extensible Language Packs (`en` / `繁體中文` / `简体中文`)**: Full interface, 8 starter templates, onboarding workbook, and 15 MCP tool descriptions with smart browser auto-detection (`auto`), instant switching in Global Settings or Command Palette (`Ctrl+K`), and standard JSON **Language Pack v1** import/export (`docs/i18n-language-pack-spec.md`) for community languages.
 - **Desktop & Mobile Ready**: Windows silent desktop launcher (`Jotbrink.vbs` + native Chromium `--app=` window + multi-res `.ico`), macOS/Linux one-click launcher (`start-jotbrink.command`), installable Mobile/Foldable PWA with adaptive outliner/canvas views, and Docker Compose self-hosting.
 
@@ -84,8 +96,9 @@ Open **[http://127.0.0.1:4173](http://127.0.0.1:4173)** in your browser.
 {
   "mcpServers": {
     "jotbrink": {
-      "command": "npx",
-      "args": ["tsx", "/absolute/path/to/jotbrink/server/mcpServer.ts"],
+      "command": "node",
+      "args": ["/absolute/path/to/jotbrink/dist/mcp/server.mjs"],
+      "cwd": "/absolute/path/to/jotbrink",
       "env": {
         "JOTBRINK_URL": "http://127.0.0.1:4173"
       }
@@ -124,8 +137,8 @@ Jotbrink keeps your personal data strictly separated from source code under **`~
 ## Testing & Verification
 
 ```bash
-npm test        # Runs 29 Vitest suites (128 unit & integration tests)
-npm run build   # Runs TypeScript check (tsc --noEmit) + Vite production build
+npm test        # Runs 44 Vitest suites (202 unit & integration tests)
+npm run build   # Runs tsc --noEmit + Vite production build + dist/mcp/server.mjs bundle
 ```
 
 ---

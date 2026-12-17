@@ -1,19 +1,39 @@
-# Jotbrink — Local-First 智慧心智圖與 AI 視覺思考工作站（v1.2.1）
+<p align="center">
+  <img src="public/icons/icon-512.png" alt="Jotbrink Logo" width="88" height="88" />
+</p>
 
-[English](README.md) | **繁體中文**
+<h1 align="center">Jotbrink — Local-First 智慧心智圖與 AI 視覺思考工作站</h1>
+
+<p align="center">
+  <a href="README.md">English</a> | <strong>繁體中文</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Mosim-AI/jotbrink/actions/workflows/ci.yml"><img src="https://github.com/Mosim-AI/jotbrink/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
+  <a href="COMMERCIAL-LICENSE.md"><img src="https://img.shields.io/badge/Commercial%20License-Available-indigo.svg" alt="Commercial License" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-20%2B-339933.svg" alt="Node.js 20+" /></a>
+  <a href="docs/agent-mcp-guide.zh-TW.md"><img src="https://img.shields.io/badge/MCP%20v1.0-15%20Tools-7C3AED.svg" alt="MCP v1.0" /></a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/social-preview.png" alt="Jotbrink — Local-First 智慧心智圖與 15 支 MCP v1.0 工作站" width="100%" />
+</p>
+
+---
 
 **Jotbrink**（由 **Mosim-AI** 打造）是一套以 **本機優先（Local-First）** 為核心的全功能智慧心智圖與視覺思考工作站，內建 **15 支 MCP v1.0 工具**、多人即時手繪塗鴉協作與跨平台 PWA，支援 Windows、macOS、Linux 與手機／大摺疊屏即時協同作業。
 
 ### 核心亮點
-- **多結構與自由排版**：心智圖、向右／向左邏輯圖（圓角折線／曲線、單支與全圖翻轉）、樹狀圖、樹狀表格、大綱視圖、自由主題、背景網格吸附、關聯線／外框／概要／標註氣泡，並支援 **雙檔左右並排（`Alt+S`）、Markdown 富文本筆記並排（`Alt+N`）、版本歷史自動快照（`Alt+H`）、專注／演說／聚焦模式（`Alt+Z` / `F5` / `F6`）** 與多格式匯出（`.xmind` 雙向讀寫／PNG 2x·3x／向量 SVG／PDF／Markdown／OPML／JSON）。
+- **多結構與自由排版**：心智圖、向右／向左邏輯圖（圓角折線／曲線、單支與全圖翻轉）、樹狀圖、樹狀表格、大綱視圖、自由主題、主節點自由拖曳與 MindNode 風格排序／動態吸附關聯線、背景網格吸附、外框／概要／標註氣泡，並支援 **雙檔左右並排（`Alt+S`）、Markdown 富文本筆記並排（`Alt+N`）、版本歷史自動快照（`Alt+H`）、專注／演說／聚焦模式（`Alt+Z` / `F5` / `F6`）** 與多格式匯出（`.xmind` 雙向讀寫／自包含 **HTML**／PNG 2x·3x／向量 SVG／PDF／Markdown／OPML／JSON）。
 - **智慧剪貼簿貼上規則**：
-  - **`Ctrl+V`（Mac `⌘+V`）**：貼上一般網頁、YouTube／Bilibili 影片或 X 推文連結時，**一律新增為選中節點的下一層子節點**（絕不覆蓋原節點）；貼上圖片／截圖**預設也新增為子節點**（可於全局設定切換為附掛）；多層 Markdown 條列自動解析為子樹。
+  - **`Ctrl+V`（Mac `⌘+V`）**：貼上一般網頁、YouTube／Bilibili 影片、Instagram／Facebook／Threads 或 X 推文連結時，**一律新增為選中節點的下一層子節點**（絕不覆蓋原節點；選中主節點時亦可直接覆蓋）；貼上圖片／截圖**預設也新增為子節點**（可於全局設定切換為附掛）；多層 Markdown 條列自動解析為子樹。
   - **`Ctrl+Shift+V`（Mac `⌘+Shift+V`）**：將單張圖片或單一網址／推文**直接附掛於選中節點本身**（圖片亦可直接拖曳至節點上附掛）。
-- **原生 X / Twitter 嵌入推文卡片**：貼上 `x.com` / `twitter.com` 推文連結自動走三層免 Key 抓取並離線快取頭像、長文、附圖、引用推文與互動數，支援畫布上方直接塗鴉批註、檢查器調整卡片寬度（精巧／標準／寬版）、全文搜尋、SVG 匯出與 AI Agent 一鍵整理收集的推文。
-- **全介面整體配色連動**：自訂色票主題產生器（含 WCAG 對比保護），支援「外圍工具列／側欄／按鈕／彈窗」自動跟隨畫布主題一體換色，或於全局設定鎖定固定介面外觀。
+- **原生社群預覽與 X / Twitter 嵌入推文卡片**：支援 X / Twitter 離線推文卡片（長文、附圖、引用推文、多選批次寬度／樣式調整）與 Instagram／Facebook／Threads 縮圖預覽，支援畫布上方直接塗鴉批註、全文搜尋、SVG 匯出與 AI Agent 一鍵整理。
+- **全介面整體配色連動＋自由字體與雙欄設定**：OpenCode 風格雙欄設定視窗（含內建更新檢查與安全一鍵更新）、自訂色票主題產生器（WCAG 對比保護＋全站 UI 配色連動），並支援內建字體組、本機系統字體與自訂 `.ttf/.woff2` 字體匯入。
 - **完整可自訂快捷鍵總表**：全局設定內建 35 項完整快捷鍵查詢與點擊錄製、瀏覽器保留鍵防護、衝突偵測與一鍵還原，並以實體鍵位 `e.code` 完整相容 Windows `Ctrl` 與 macOS `⌘ / ⌥`。
-- **多人即時協作＋PureRef 風格手繪塗鴉**：WebSocket 雙向即時同步浮動箭頭游標、節點編輯鎖與世界座標塗鴉圖層（左側「綱要／圖層／標籤」三分頁管理），內建區網／Tailscale／Cloudflare Quick Tunnel 免月費協作指南。
-- **AI Agent 與 MCP v1.0（15 支全功能工具）**：支援多模態「畫布＋塗鴉一鍵整理成新檔」、本機 CLI 自動掃描與外部 Agent（Codex / OpenCode / Claude Code / Gemini CLI / Antigravity / DSH 等）即時同步讀寫。
+- **多人即時協作＋PureRef 極簡浮動塗鴉**：WebSocket 雙向即時同步浮動箭頭游標、節點編輯鎖與世界座標塗鴉圖層，協作彈窗內建 **區網／Tailscale Serve（自動保護 `:443`）／Cloudflare Quick Tunnel 三模式一鍵控制** 與離線 SVG QR Code。
+- **AI Agent 與 MCP v1.0（15 支全功能工具）**：支援預編譯獨立 `dist/mcp/server.mjs`、標準 `mcpServers` 與 OpenCode `mcp` 範本一鍵切換、即時請求瀏覽器渲染 PNG 快照、本機 CLI 自動偵測（Codex / OpenCode / Claude Code / Gemini CLI / DSH 等）即時同步讀寫。
 - **多語系介面與可擴充語言包（English / 繁體中文 / 简体中文）**：首次開啟依瀏覽器語系智慧偵測（`auto`：`zh-TW`/`zh-HK`/`zh-Hant` → 繁體中文；`zh-CN`/`zh-SG`/`zh-Hans` → 简体中文；其餘 → English），可於「全局設定」或指令面板（`Ctrl+K`）一鍵即時切換，涵蓋全部介面、8 套三語範本、歡迎工作簿與 15 支 MCP 工具說明（支援 `JOTBRINK_LOCALE=zh-TW` / `zh-CN`），並內建標準 JSON **語言包 v1** 匯出範本與本機匯入（詳見 [`docs/i18n-language-pack-spec.zh-TW.md`](docs/i18n-language-pack-spec.zh-TW.md)）。
 - **無黑框獨立桌面視窗**：Windows 零黑框背景啟動＋Chrome／Edge／Brave 原生 `--app=` 獨立視窗與專屬 `.ico` 桌面／工作列捷徑；手機與摺疊屏支援獨立全螢幕 PWA 安裝與離線快取。
 
@@ -125,7 +145,7 @@ npm run build
 | `start-jotbrink.command` / `--lan` | macOS / Linux 一鍵啟動腳本 |
 | `npm start` | 前景啟動正式版 Node 本機服務（預設 `127.0.0.1:4173`） |
 | `npm run app:status` | *(Windows)* 查詢背景服務 PID、版本、模式與日誌路徑 |
-| `npm run build` | TypeScript 型別檢查並建置正式版 `dist/` |
+| `npm run build` | TypeScript 型別檢查、建置正式版 `dist/` 與獨立 `dist/mcp/server.mjs` |
 | `npm run dev` | 開發熱重載模式（預設埠 `5173`） |
 | `npm run i18n:export` | 匯出英文基準 JSON 語言包範本（供翻譯新語系） |
 | `npm run i18n:validate` | 檢驗自訂或內建 JSON 語言包的格式、佔位符與安全性 |
