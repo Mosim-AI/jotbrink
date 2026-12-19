@@ -81,9 +81,27 @@ Open **[http://127.0.0.1:4173](http://127.0.0.1:4173)** in your browser.
 | :--- | :--- | :--- |
 | **Windows (Silent App)** | `Jotbrink.vbs` or `install-desktop-shortcut.bat` | Zero console window, standalone Chromium `--app=` window, Desktop & Start Menu shortcuts. Stop anytime with `stop-jotbrink.bat`. |
 | **Windows (LAN / Mobile)** | `Jotbrink-LAN.vbs` or `start-jotbrink.bat --lan` | Binds `0.0.0.0:4173` for Wi-Fi / Tailscale mobile collaboration. |
-| **macOS / Linux** | `./start-jotbrink.command` (add `--lan` for LAN) | Auto-installs/builds on first run and opens browser (`chmod +x start-jotbrink.command`). |
-| **Docker (24/7 Self-Host)** | `cd deploy && docker compose up -d --build` | Persists data to `./deploy/jotbrink-data/`. See [`deploy/MOBILE-REMOTE-GUIDE.md`](deploy/MOBILE-REMOTE-GUIDE.md). |
+| **macOS** | `./start-jotbrink.command` (add `--lan` for LAN) | Auto-installs/builds on first run and opens browser (`chmod +x start-jotbrink.command`; double-click in Finder). |
+| **Linux (Ubuntu / Debian)** | `./start-jotbrink.command` or `npm start` (x86_64 & ARM64) | Standard Bash launcher (opens browser via `xdg-open` on desktop; add `--lan` or `HOST=0.0.0.0` for headless / remote hosts). |
+| **Docker (24/7 Self-Host)** | `cd deploy && docker compose up -d --build` | Native `linux/amd64` & `linux/arm64` support; persists data to `./deploy/jotbrink-data/`. See [`deploy/MOBILE-REMOTE-GUIDE.md`](deploy/MOBILE-REMOTE-GUIDE.md). |
 | **Development Mode** | `npm run dev` | Hot-reloading Vite dev server with full local API & WebSocket hub on port `5173`. |
+
+### Linux (Ubuntu / Debian, x86_64 & ARM64)
+
+1. Install **Node.js 20+ LTS** (Ubuntu's default `apt` repository often ships an older version; `nvm` or NodeSource is recommended):
+   ```bash
+   curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
+   source ~/.bashrc
+   nvm install 22
+   ```
+2. Clone and launch:
+   ```bash
+   git clone https://github.com/Mosim-AI/jotbrink.git
+   cd jotbrink
+   chmod +x start-jotbrink.command
+   ./start-jotbrink.command        # or ./start-jotbrink.command --lan for headless / remote access
+   ```
+3. For 24/7 background hosting, run `cd deploy && docker compose up -d --build` (native `amd64` and `arm64`) or wrap `npm start` in a `systemd` user service.
 
 ---
 

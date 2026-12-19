@@ -80,7 +80,7 @@ Jotbrink 將 **「程式碼」與「個人資料」完全分離**（個人資料
 
 ---
 
-### 2. macOS / Linux 安裝與啟用
+### 2. macOS 安裝與啟用
 
 1. 安裝 **Node.js 20+ LTS**（官網或 `brew install node`）。
 2. 初次授權啟動腳本（只需一次）：
@@ -95,7 +95,33 @@ Jotbrink 將 **「程式碼」與「個人資料」完全分離**（個人資料
 
 ---
 
-### 3. 手機／摺疊屏 PWA 與外部夥伴即時協同
+### 3. Linux（Ubuntu / Debian，支援 x86_64 與 ARM64）安裝與啟用
+
+1. 安裝 **Node.js 20+ LTS**（Ubuntu 預設 `apt` 套件庫版本通常偏舊，建議使用 `nvm` 或 NodeSource 安裝）：
+   ```bash
+   # 範例：透過 nvm 安裝 Node.js 22 LTS（同時支援 x86_64 與 ARM64）
+   curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
+   source ~/.bashrc
+   nvm install 22
+   ```
+2. 下載專案並啟動（首次執行會自動完成 `npm install` 與 `npm run build`）：
+   ```bash
+   git clone https://github.com/Mosim-AI/jotbrink.git
+   cd jotbrink
+   chmod +x start-jotbrink.command
+   ./start-jotbrink.command
+   ```
+   - 亦可直接執行 `npm install && npm run build && npm start`。
+   - **無螢幕主機（SSH）／區網或 Tailscale 遠端存取**：請改用 `./start-jotbrink.command --lan`（或 `HOST=0.0.0.0 npm start`），讓服務監聽 `0.0.0.0:4173`。
+3. **桌面獨立視窗（選配）**：若於 Linux 桌面環境使用 Chrome / Chromium，開啟 `http://127.0.0.1:4173/` → 右上角 `⋮` →「將網頁安裝為應用程式…」。
+4. **24H 背景常駐（選配）**：
+   - **Docker Compose（推薦）**：`cd deploy && docker compose up -d --build`（原生支援 `linux/amd64` 與 `linux/arm64`，資料持久化於 `./deploy/jotbrink-data/`，詳見 [`deploy/MOBILE-REMOTE-GUIDE.md`](deploy/MOBILE-REMOTE-GUIDE.md)）。
+   - **systemd 背景服務**：可自行建立 `~/.config/systemd/user/jotbrink.service` 執行 `npm start`（搭配 `Environment=HOST=0.0.0.0`）實現開機常駐。
+5. **關閉服務**：前景終端按 `Ctrl + C`，或在全局設定底部點「關閉背景服務」；Docker 模式請於 `deploy/` 執行 `docker compose down`。
+
+---
+
+### 4. 手機／摺疊屏 PWA 與外部夥伴即時協同
 
 手機與外部夥伴無需安裝程式碼，只需用瀏覽器連上主機即可雙向即時協作：
 
