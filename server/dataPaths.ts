@@ -6,6 +6,8 @@ export const PRIMARY_DATA_DIR_NAME = '.jotbrink';
 export const LEGACY_DATA_DIR_NAME = '.mindflow';
 export const WORKBOOK_FILE_EXT = '.jotbrink.json';
 export const LEGACY_WORKBOOK_FILE_EXT = '.mindflow.json';
+export const PLUGINS_DIR_NAME = 'plugins';
+export const PLUGINS_STATE_FILENAME = 'state.json';
 
 const PERSONAL_DATA_ITEMS = ['workbooks', 'settings.json', 'history', 'exports'] as const;
 
@@ -15,6 +17,20 @@ export function resolveDataBaseDir(
 ): string {
   const customDir = env.JOTBRINK_CONFIG_DIR ?? env.MINDFLOW_CONFIG_DIR;
   return customDir ? path.resolve(customDir) : path.join(homeDir, PRIMARY_DATA_DIR_NAME);
+}
+
+export function resolvePluginsDir(
+  env: NodeJS.ProcessEnv = process.env,
+  homeDir: string = os.homedir()
+): string {
+  return path.join(resolveDataBaseDir(env, homeDir), PLUGINS_DIR_NAME);
+}
+
+export function resolvePluginsStateFilePath(
+  env: NodeJS.ProcessEnv = process.env,
+  homeDir: string = os.homedir()
+): string {
+  return path.join(resolvePluginsDir(env, homeDir), PLUGINS_STATE_FILENAME);
 }
 
 export function resolveLogFilePath(

@@ -18,6 +18,7 @@ import {
   type ServerPlugin,
   type ServerPluginContext,
 } from './pluginHooks.ts';
+import { handlePluginsHttp } from './pluginsHandler.ts';
 import { attachRealtimeCollabServer } from './realtimeCollabHub.ts';
 import {
   createRuntimeControlHandler,
@@ -226,6 +227,7 @@ export function createJotbrinkServer(options: JotbrinkServerOptions = {}): Jotbr
       if (await handleRuntimeControlHttp(req, res)) return;
       if (await handleLinkPreviewHttp(req, res)) return;
       if (await handleSettingsHttp(req, res)) return;
+      if (await handlePluginsHttp(req, res)) return;
       if (await handleFontsHttp(req, res)) return;
       if (await handleWorkbooksHttp(req, res)) return;
       if (await handleHistoryHttp(req, res)) return;
