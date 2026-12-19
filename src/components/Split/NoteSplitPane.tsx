@@ -275,7 +275,7 @@ export const NoteSplitPane: React.FC<NoteSplitPaneProps> = ({
       }`}
     >
       {/* Header */}
-      <div className={`flex items-center justify-between gap-2 border-b px-3.5 py-2 ${subBarCls}`}>
+      <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2 ${subBarCls}`}>
         <div className="min-w-0 flex items-center gap-2">
           <StickyNote className="h-4 w-4 shrink-0 text-indigo-500" />
           <div className="min-w-0">

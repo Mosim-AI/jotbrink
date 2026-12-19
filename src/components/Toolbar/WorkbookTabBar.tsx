@@ -32,6 +32,7 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
   const collabStatus = useWorkbookStore((s) => s.collabStatus);
   const collabClientId = useWorkbookStore((s) => s.collabClientId);
   const splitMode = useWorkbookStore((s) => s.splitMode);
+  const notePaneOpen = useWorkbookStore((s) => s.notePaneOpen);
   const leftWorkbookId = useWorkbookStore((s) => s.leftWorkbookId);
   const rightWorkbookId = useWorkbookStore((s) => s.rightWorkbookId);
   const switchWorkbookTab = useWorkbookStore((s) => s.switchWorkbookTab);
@@ -39,6 +40,8 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
   const reorderWorkbookTabs = useWorkbookStore((s) => s.reorderWorkbookTabs);
   const createNewWorkbook = useWorkbookStore((s) => s.createNewWorkbook);
   const setSplitMode = useWorkbookStore((s) => s.setSplitMode);
+  const toggleNotePane = useWorkbookStore((s) => s.toggleNotePane);
+  const isNoteOpen = notePaneOpen || splitMode === 'note';
 
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{
@@ -330,32 +333,51 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
                 title: t('toolbar.split.viewTitle'),
                 icon: <LayoutPanelLeft className="h-3 w-3" />,
               },
-              {
-                id: 'note',
-                label: t('toolbar.split.note'),
-                title: t('toolbar.split.noteTitle'),
-                icon: <StickyNote className="h-3 w-3" />,
-              },
             ] as Array<{ id: SplitMode; label: string; title: string; icon: React.ReactNode }>
-          ).map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              data-split-mode-btn={opt.id}
-              title={opt.title}
-              onClick={() => void setSplitMode(opt.id)}
-              className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 transition ${
-                splitMode === opt.id
-                  ? isDark
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'bg-white text-indigo-600 shadow-xs'
-                  : 'opacity-70 hover:opacity-100'
-              }`}
-            >
-              {opt.icon}
-              <span>{opt.label}</span>
-            </button>
-          ))}
+          ).map((opt) => {
+            const isSelected =
+              opt.id === 'off' ? splitMode === 'off' && !isNoteOpen : splitMode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-split-mode-btn={opt.id}
+                title={opt.title}
+                onClick={() => void setSplitMode(opt.id)}
+                className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 transition ${
+                  isSelected
+                    ? isDark
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-white text-indigo-600 shadow-xs'
+                    : 'opacity-70 hover:opacity-100'
+                }`}
+              >
+                {opt.icon}
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+          <span
+            aria-hidden="true"
+            className={`mx-0.5 h-3.5 w-px ${isDark ? 'bg-slate-700' : 'bg-slate-300'}`}
+          />
+          <button
+            type="button"
+            data-split-mode-btn="note"
+            aria-pressed={isNoteOpen}
+            title={t('toolbar.split.noteTitle')}
+            onClick={() => toggleNotePane()}
+            className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 transition ${
+              isNoteOpen
+                ? isDark
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-white text-indigo-600 shadow-xs'
+                : 'opacity-70 hover:opacity-100'
+            }`}
+          >
+            <StickyNote className="h-3 w-3" />
+            <span>{t('toolbar.split.note')}</span>
+          </button>
         </div>
         </div>
       </div>

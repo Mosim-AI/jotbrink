@@ -31,6 +31,7 @@ interface WorkspacePaneProps {
   workbook: Workbook | null;
   isActivePane: boolean;
   splitMode: SplitMode;
+  hasNoteSplit?: boolean;
   isSecondaryView?: boolean;
   externalCanvasRef?: React.MutableRefObject<MindMapCanvasHandle | null>;
   onActivate: (selectTopicId?: string) => void;
@@ -47,6 +48,7 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
   workbook,
   isActivePane,
   splitMode,
+  hasNoteSplit = false,
   isSecondaryView = false,
   externalCanvasRef,
   onActivate,
@@ -139,7 +141,7 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
 
   const showDualWorkbookHeader = !zenMode && splitMode === 'workbook';
   const showDualViewHeader = !zenMode && isSecondaryView;
-  const isSplitFrame = !zenMode && splitMode !== 'off';
+  const isSplitFrame = !zenMode && (splitMode !== 'off' || hasNoteSplit);
 
   const headerCls = isDark
     ? isActivePane

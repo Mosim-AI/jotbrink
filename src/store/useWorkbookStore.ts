@@ -152,6 +152,76 @@ export interface NotePinTarget {
   topicId: string;
 }
 
+export interface WorkspacePaneLayout {
+  leftPercent: number;
+  notePercent: number;
+  rightPercent: number;
+}
+
+const NOTE_PANE_RATIO_STORAGE_KEY = 'jotbrink:notePaneRatio';
+const MIN_PANE_RATIO = 0.18;
+
+function readInitialNotePaneRatio(): number {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 0.3;
+    const raw = Number(window.localStorage.getItem(NOTE_PANE_RATIO_STORAGE_KEY));
+    if (Number.isFinite(raw) && raw >= MIN_PANE_RATIO && raw <= 0.65) {
+      return raw;
+    }
+  } catch {
+    // Ignore storage read failures
+  }
+  return 0.3;
+}
+
+function persistNotePaneRatio(ratio: number): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(NOTE_PANE_RATIO_STORAGE_KEY, String(ratio));
+    }
+  } catch {
+    // Ignore storage write failures
+  }
+}
+
+export function computeWorkspacePaneLayout(
+  splitRatio: number,
+  notePaneRatio: number,
+  hasNote: boolean,
+  hasSecondary: boolean
+): WorkspacePaneLayout {
+  if (!hasNote && !hasSecondary) {
+    return { leftPercent: 100, notePercent: 0, rightPercent: 0 };
+  }
+  if (hasNote && !hasSecondary) {
+    const note = Math.min(0.65, Math.max(MIN_PANE_RATIO, notePaneRatio));
+    return { leftPercent: (1 - note) * 100, notePercent: note * 100, rightPercent: 0 };
+  }
+  if (!hasNote && hasSecondary) {
+    const left = Math.min(0.78, Math.max(0.22, splitRatio));
+    return { leftPercent: left * 100, notePercent: 0, rightPercent: (1 - left) * 100 };
+  }
+  const note = Math.min(0.55, Math.max(MIN_PANE_RATIO, notePaneRatio));
+  const rem = 1 - note;
+  const clampedSplit = Math.min(0.78, Math.max(0.22, splitRatio));
+  let left = rem * clampedSplit;
+  let right = rem * (1 - clampedSplit);
+  if (left < MIN_PANE_RATIO) {
+    left = MIN_PANE_RATIO;
+    right = Math.max(MIN_PANE_RATIO, 1 - note - left);
+  } else if (right < MIN_PANE_RATIO) {
+    right = MIN_PANE_RATIO;
+    left = Math.max(MIN_PANE_RATIO, 1 - note - right);
+  }
+  const adjustedNote = Math.max(MIN_PANE_RATIO, 1 - left - right);
+  const sum = left + adjustedNote + right;
+  return {
+    leftPercent: (left / sum) * 100,
+    notePercent: (adjustedNote / sum) * 100,
+    rightPercent: (right / sum) * 100,
+  };
+}
+
 interface PerWorkbookRuntime {
   past: Workbook[];
   future: Workbook[];
@@ -227,9 +297,13 @@ interface WorkbookState {
   openWorkbookIds: string[];
   openWorkbooks: Record<string, Workbook>;
   workbookRuntimes: Record<string, PerWorkbookRuntime>;
-  /** 左右並排 Split View 與獨立 MD 備註分頁狀態 */
+  /** 左右並排 Split View 與獨立 MD 備註分頁狀態（四區並存：左畫布 + 中 MD 備註 + 右副視圖/插件 + 最右檢查器） */
   splitMode: SplitMode;
   splitRatio: number;
+  /** 獨立開關的 MD 備註欄（不與 splitMode='view'/'workbook' 或 inspectorOpen 互斥） */
+  notePaneOpen: boolean;
+  /** MD 備註欄寬度比例（0.18 ~ 0.65，預設 0.30） */
+  notePaneRatio: number;
   activePane: 'left' | 'right';
   leftWorkbookId: string;
   rightWorkbookId: string | null;
@@ -324,7 +398,10 @@ interface WorkbookState {
   createWorkbookFromTemplate: (templateId: string) => Promise<void>;
 
   // Multi-Pane Split View & Independent Markdown Note Split
-  setSplitMode: (mode: SplitMode) => Promise<void>;
+  setSplitMode: (mode: SplitMode, options?: { keepNotePane?: boolean }) => Promise<void>;
+  setNotePaneOpen: (open: boolean) => void;
+  toggleNotePane: () => void;
+  setNotePaneRatio: (ratio: number) => void;
   openNoteInSplit: (topicId?: string, pin?: boolean) => void;
   setNotePinnedTarget: (target: NotePinTarget | null) => void;
   setSplitRatio: (ratio: number) => void;
@@ -810,6 +887,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     workbookRuntimes: {},
     splitMode: 'off',
     splitRatio: 0.5,
+    notePaneOpen: false,
+    notePaneRatio: readInitialNotePaneRatio(),
     activePane: 'left',
     leftWorkbookId: initialWb.id,
     rightWorkbookId: null,
@@ -1420,37 +1499,28 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     },
 
     // Multi-Pane Split View & Independent Markdown Note Split
-    setSplitMode: async (mode) => {
+    setSplitMode: async (mode, options) => {
       const state = get();
       if (mode === 'off') {
+        const nextNotePaneOpen = options?.keepNotePane ? state.notePaneOpen : false;
         if (state.splitMode === 'workbook' && state.activePane === 'right') {
           const leftWb = state.openWorkbooks[state.leftWorkbookId] ?? state.workbook;
           activateWorkbookInState(leftWb, {
             forcePane: 'left',
-            extraState: { splitMode: 'off' },
+            extraState: { splitMode: 'off', notePaneOpen: nextNotePaneOpen },
           });
         } else {
-          set({ splitMode: 'off', activePane: 'left' });
+          set({ splitMode: 'off', notePaneOpen: nextNotePaneOpen, activePane: 'left' });
         }
         return;
       }
 
       if (mode === 'note') {
-        if (state.splitMode === 'workbook' && state.activePane === 'right') {
-          set({
-            splitMode: 'note',
-            activePane: 'left',
-            leftWorkbookId: state.workbook.id,
-            inspectorOpen: false,
-          });
-        } else {
-          set({
-            splitMode: 'note',
-            activePane: 'left',
-            leftWorkbookId: state.workbook.id,
-            inspectorOpen: false,
-          });
-        }
+        // Legacy compatibility: opening MD note toggles notePaneOpen independently
+        // without closing inspectorOpen or clobbering an active view/workbook split.
+        set({
+          notePaneOpen: true,
+        });
         return;
       }
 
@@ -1506,6 +1576,28 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       }));
     },
 
+    setNotePaneOpen: (open) => {
+      set((state) => ({
+        notePaneOpen: open,
+        splitMode: !open && state.splitMode === 'note' ? 'off' : state.splitMode,
+      }));
+    },
+
+    toggleNotePane: () => {
+      const state = get();
+      const isOpen = state.notePaneOpen || state.splitMode === 'note';
+      set({
+        notePaneOpen: !isOpen,
+        splitMode: isOpen && state.splitMode === 'note' ? 'off' : state.splitMode,
+      });
+    },
+
+    setNotePaneRatio: (ratio) => {
+      const clamped = Math.min(0.65, Math.max(MIN_PANE_RATIO, ratio));
+      persistNotePaneRatio(clamped);
+      set({ notePaneRatio: clamped });
+    },
+
     openNoteInSplit: (topicId, pin = false) => {
       const state = get();
       const sheet = getActiveSheet(state.workbook);
@@ -1519,10 +1611,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       set({
         selectedTopicId: targetId,
         selectedTopicIds: targetId ? [targetId] : [],
-        splitMode: 'note',
-        activePane: 'left',
-        leftWorkbookId: state.workbook.id,
-        inspectorOpen: false,
+        notePaneOpen: true,
         notePinnedTarget:
           pin && targetId
             ? { workbookId: state.workbook.id, sheetId: sheet.id, topicId: targetId }
@@ -1533,7 +1622,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     setNotePinnedTarget: (target) => set({ notePinnedTarget: target }),
 
     setSplitRatio: (ratio) => {
-      const clamped = Math.min(0.72, Math.max(0.28, ratio));
+      const clamped = Math.min(0.78, Math.max(0.22, ratio));
       set({ splitRatio: clamped });
     },
 
