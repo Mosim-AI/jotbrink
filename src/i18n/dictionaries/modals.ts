@@ -74,6 +74,14 @@ export const modalsMessages = {
     en: 'Application version, license, and community resources',
     'zh-TW': '應用程式版本號、授權資訊與官方說明連結',
   },
+  'settings.nav.plugins': {
+    en: 'Plugins & Marketplace',
+    'zh-TW': '插件與市集',
+  },
+  'settings.nav.pluginsSubtitle': {
+    en: 'Install community plugins from the marketplace, GitHub, or local archives',
+    'zh-TW': '從官方市集、GitHub 或本機套件安裝並管理擴充插件',
+  },
   'settings.appearance.themeGroup': {
     en: 'Theme & Chrome',
     'zh-TW': '主題與介面配色',
@@ -2586,5 +2594,491 @@ export const modalsMessages = {
   'lightbox.closeTitle': {
     en: 'Close Preview (Esc)',
     'zh-TW': '關閉預覽 (Esc)',
+  },
+
+  // ── PluginMarketplaceSection & PluginSettingsForm (Wave 2B) ──
+  'settings.plugins.tab.installed': {
+    en: 'Installed',
+    'zh-TW': '已安裝',
+  },
+  'settings.plugins.tab.explore': {
+    en: 'Explore Marketplace',
+    'zh-TW': '探索市集',
+  },
+  'settings.plugins.tab.sideload': {
+    en: 'Developer Sideload',
+    'zh-TW': '開發者側載',
+  },
+  'settings.plugins.checkUpdatesBtn': {
+    en: 'Check Updates',
+    'zh-TW': '檢查更新',
+  },
+  'settings.plugins.checkingUpdates': {
+    en: 'Checking…',
+    'zh-TW': '檢查中…',
+  },
+  'settings.plugins.refreshCatalogBtn': {
+    en: 'Refresh',
+    'zh-TW': '重新整理',
+  },
+  'settings.plugins.refreshingCatalog': {
+    en: 'Refreshing…',
+    'zh-TW': '整理中…',
+  },
+  'settings.plugins.loading': {
+    en: 'Loading plugins…',
+    'zh-TW': '載入插件清單中…',
+  },
+  'settings.plugins.loopbackBlockedTitle': {
+    en: 'Plugin management is host-only',
+    'zh-TW': '插件管理僅限本機主端操作',
+  },
+  'settings.plugins.loopbackBlockedDesc': {
+    en: 'For security, installing, toggling, configuring, or removing plugins is only permitted from localhost (127.0.0.1).',
+    'zh-TW': '基於安全原則，安裝、啟停、設定或移除插件僅允許於本機主端（localhost）執行。',
+  },
+  'settings.plugins.serverOfflineTitle': {
+    en: 'Local plugin API unavailable',
+    'zh-TW': '無法連線至本機插件管理服務',
+  },
+  'settings.plugins.serverOfflineDesc': {
+    en: 'Make sure the Jotbrink local server is running and try again.',
+    'zh-TW': '請確認 Jotbrink 本機服務正在執行後再試一次。',
+  },
+  'settings.plugins.retryBtn': {
+    en: 'Retry',
+    'zh-TW': '重試',
+  },
+  'settings.plugins.installedSummary': {
+    en: '{total} installed · {enabled} enabled',
+    'zh-TW': '已安裝 {total} 個 · 已啟用 {enabled} 個',
+  },
+  'settings.plugins.emptyInstalledTitle': {
+    en: 'No plugins installed yet',
+    'zh-TW': '尚未安裝任何插件',
+  },
+  'settings.plugins.emptyInstalledDesc': {
+    en: 'Browse the official marketplace, install directly from any public GitHub repo, or sideload a local .jbplugin package.',
+    'zh-TW': '可前往探索市集一鍵安裝、直接輸入 GitHub 倉庫安裝，或匯入本機 .jbplugin 套件。',
+  },
+  'settings.plugins.goExploreBtn': {
+    en: 'Browse Marketplace',
+    'zh-TW': '探索市集',
+  },
+  'settings.plugins.goSideloadBtn': {
+    en: 'Sideload Package',
+    'zh-TW': '匯入本機套件',
+  },
+  'settings.plugins.source.official': {
+    en: 'Official',
+    'zh-TW': '官方市集',
+  },
+  'settings.plugins.source.github': {
+    en: 'GitHub',
+    'zh-TW': 'GitHub',
+  },
+  'settings.plugins.source.custom': {
+    en: 'Custom Registry',
+    'zh-TW': '自訂市集',
+  },
+  'settings.plugins.source.local': {
+    en: 'Local',
+    'zh-TW': '本機側載',
+  },
+  'settings.plugins.toggleAria': {
+    en: 'Toggle plugin {name}',
+    'zh-TW': '切換啟用插件 {name}',
+  },
+  'settings.plugins.enabledBadge': {
+    en: 'Enabled',
+    'zh-TW': '已啟用',
+  },
+  'settings.plugins.disabledBadge': {
+    en: 'Disabled',
+    'zh-TW': '已停用',
+  },
+  'settings.plugins.updateBadge': {
+    en: 'Update v{version}',
+    'zh-TW': '可更新至 v{version}',
+  },
+  'settings.plugins.updateBtn': {
+    en: 'Update',
+    'zh-TW': '立即更新',
+  },
+  'settings.plugins.updatingBtn': {
+    en: 'Updating…',
+    'zh-TW': '更新中…',
+  },
+  'settings.plugins.settingsBtn': {
+    en: 'Settings',
+    'zh-TW': '插件設定',
+  },
+  'settings.plugins.uninstallBtn': {
+    en: 'Uninstall',
+    'zh-TW': '移除',
+  },
+  'settings.plugins.confirmUninstallPrompt': {
+    en: 'Remove {name}?',
+    'zh-TW': '確定移除 {name}？',
+  },
+  'settings.plugins.confirmUninstallBtn': {
+    en: 'Confirm Remove',
+    'zh-TW': '確認移除',
+  },
+  'settings.plugins.cancelBtn': {
+    en: 'Cancel',
+    'zh-TW': '取消',
+  },
+  'settings.plugins.uninstallingBtn': {
+    en: 'Removing…',
+    'zh-TW': '移除中…',
+  },
+  'settings.plugins.noPermissions': {
+    en: 'No special permissions requested',
+    'zh-TW': '無須特殊權限',
+  },
+  'settings.plugins.toast.enabled': {
+    en: 'Enabled plugin "{name}"',
+    'zh-TW': '已啟用插件「{name}」',
+  },
+  'settings.plugins.toast.disabled': {
+    en: 'Disabled plugin "{name}"',
+    'zh-TW': '已停用插件「{name}」',
+  },
+  'settings.plugins.toast.uninstalled': {
+    en: 'Uninstalled plugin "{name}"',
+    'zh-TW': '已移除插件「{name}」',
+  },
+  'settings.plugins.toast.installed': {
+    en: 'Installed plugin "{name}" v{version}',
+    'zh-TW': '已安裝插件「{name}」v{version}',
+  },
+  'settings.plugins.toast.upgraded': {
+    en: 'Updated plugin "{name}" to v{version}',
+    'zh-TW': '已將插件「{name}」更新至 v{version}',
+  },
+  'settings.plugins.toast.configSaved': {
+    en: 'Saved settings for "{name}"',
+    'zh-TW': '已儲存「{name}」設定',
+  },
+  'settings.plugins.toast.updatesChecked': {
+    en: 'Plugin update check complete',
+    'zh-TW': '已完成插件更新檢查',
+  },
+  'settings.plugins.toast.actionFailed': {
+    en: 'Plugin action failed: {reason}',
+    'zh-TW': '插件操作失敗：{reason}',
+  },
+  'settings.plugins.form.title': {
+    en: 'Plugin Settings',
+    'zh-TW': '插件專屬設定',
+  },
+  'settings.plugins.form.empty': {
+    en: 'This plugin does not expose configurable settings.',
+    'zh-TW': '此插件未提供可調整的設定項目。',
+  },
+  'settings.plugins.form.saveBtn': {
+    en: 'Save Settings',
+    'zh-TW': '儲存設定',
+  },
+  'settings.plugins.form.savingBtn': {
+    en: 'Saving…',
+    'zh-TW': '儲存中…',
+  },
+  'settings.plugins.form.resetDefaultsBtn': {
+    en: 'Reset Defaults',
+    'zh-TW': '重設預設值',
+  },
+  'settings.plugins.form.unsavedBadge': {
+    en: 'Unsaved changes',
+    'zh-TW': '有未儲存變更',
+  },
+  'settings.plugins.form.savedBadge': {
+    en: 'Saved',
+    'zh-TW': '已儲存',
+  },
+  'settings.plugins.form.errorNumber': {
+    en: 'Must be a valid number',
+    'zh-TW': '請輸入有效數字',
+  },
+  'settings.plugins.form.errorMin': {
+    en: 'Must be at least {min}',
+    'zh-TW': '不可小於 {min}',
+  },
+  'settings.plugins.form.errorMax': {
+    en: 'Must be at most {max}',
+    'zh-TW': '不可大於 {max}',
+  },
+  'settings.plugins.form.errorMaxLength': {
+    en: 'Must be {max} characters or fewer',
+    'zh-TW': '長度不可超過 {max} 字元',
+  },
+  'settings.plugins.github.title': {
+    en: 'Install Directly from GitHub',
+    'zh-TW': '從 GitHub 直接安裝',
+  },
+  'settings.plugins.github.desc': {
+    en: 'Paste any public GitHub repository (owner/repo, owner/repo@tag, or full URL) to install without marketplace review.',
+    'zh-TW': '貼上任意公開 GitHub 倉庫（owner/repo、owner/repo@tag 或完整網址）即可直接安裝，日後支援同倉庫檢查更新。',
+  },
+  'settings.plugins.github.placeholder': {
+    en: 'e.g. Mosim-AI/jotbrink-plugins or owner/repo@v1.0.0',
+    'zh-TW': '例如 owner/repo、owner/repo@v1.0.0 或 GitHub 網址',
+  },
+  'settings.plugins.github.installBtn': {
+    en: 'Install from GitHub',
+    'zh-TW': '從 GitHub 安裝',
+  },
+  'settings.plugins.github.installingBtn': {
+    en: 'Installing…',
+    'zh-TW': '安裝中…',
+  },
+  'settings.plugins.github.validSpecHint': {
+    en: 'Target repository: {canonical}{ref}',
+    'zh-TW': '目標倉庫：{canonical}{ref}',
+  },
+  'settings.plugins.searchPlaceholder': {
+    en: 'Search plugins by name, tag, or author…',
+    'zh-TW': '搜尋插件名稱、標籤或作者…',
+  },
+  'settings.plugins.category.all': {
+    en: 'All',
+    'zh-TW': '全部',
+  },
+  'settings.plugins.category.views': {
+    en: 'Views',
+    'zh-TW': '視圖',
+  },
+  'settings.plugins.category.productivity': {
+    en: 'Productivity',
+    'zh-TW': '生產力',
+  },
+  'settings.plugins.category.media': {
+    en: 'Media',
+    'zh-TW': '媒體',
+  },
+  'settings.plugins.category.export': {
+    en: 'Export',
+    'zh-TW': '匯出',
+  },
+  'settings.plugins.category.import': {
+    en: 'Import',
+    'zh-TW': '匯入',
+  },
+  'settings.plugins.category.themes': {
+    en: 'Themes',
+    'zh-TW': '主題',
+  },
+  'settings.plugins.category.ai': {
+    en: 'AI & Agents',
+    'zh-TW': 'AI 與 Agent',
+  },
+  'settings.plugins.category.utilities': {
+    en: 'Utilities',
+    'zh-TW': '工具',
+  },
+  'settings.plugins.category.other': {
+    en: 'Other',
+    'zh-TW': '其他',
+  },
+  'settings.plugins.catalog.emptyTitle': {
+    en: 'No matching plugins found',
+    'zh-TW': '找不到符合條件的插件',
+  },
+  'settings.plugins.catalog.emptyDesc': {
+    en: 'Try adjusting your search keywords or category, or install directly via GitHub above.',
+    'zh-TW': '請嘗試更換關鍵字或分類，或使用上方的 GitHub 直接安裝欄位。',
+  },
+  'settings.plugins.catalog.installBtn': {
+    en: 'Install',
+    'zh-TW': '安裝',
+  },
+  'settings.plugins.catalog.installedBadge': {
+    en: 'Installed',
+    'zh-TW': '已安裝',
+  },
+  'settings.plugins.catalog.updateToBtn': {
+    en: 'Update to v{version}',
+    'zh-TW': '更新至 v{version}',
+  },
+  'settings.plugins.catalog.byAuthor': {
+    en: 'by {author}',
+    'zh-TW': '作者：{author}',
+  },
+  'settings.plugins.catalog.minAppVersion': {
+    en: 'Requires Jotbrink {version}+',
+    'zh-TW': '需 Jotbrink {version}+',
+  },
+  'settings.plugins.catalog.staleWarning': {
+    en: 'Showing cached registry data while offline or unreachable.',
+    'zh-TW': '目前無法連線至部分市集來源，暫時顯示快取目錄。',
+  },
+  'settings.plugins.registries.toggleBtn': {
+    en: 'Registry Sources ({count})',
+    'zh-TW': '市集來源管理（{count}）',
+  },
+  'settings.plugins.registries.title': {
+    en: 'Configured Plugin Registries',
+    'zh-TW': '已設定的插件市集來源',
+  },
+  'settings.plugins.registries.officialBadge': {
+    en: 'Official',
+    'zh-TW': '官方預設',
+  },
+  'settings.plugins.registries.customBadge': {
+    en: 'Custom',
+    'zh-TW': '自訂',
+  },
+  'settings.plugins.registries.urlPlaceholder': {
+    en: 'https://example.com/registry.json',
+    'zh-TW': 'https://example.com/registry.json',
+  },
+  'settings.plugins.registries.namePlaceholder': {
+    en: 'Optional display name',
+    'zh-TW': '顯示名稱（選填）',
+  },
+  'settings.plugins.registries.addBtn': {
+    en: 'Add Source',
+    'zh-TW': '新增來源',
+  },
+  'settings.plugins.registries.addingBtn': {
+    en: 'Verifying…',
+    'zh-TW': '驗證中…',
+  },
+  'settings.plugins.registries.removeBtn': {
+    en: 'Remove',
+    'zh-TW': '移除',
+  },
+  'settings.plugins.registries.pluginCount': {
+    en: '{count} plugins',
+    'zh-TW': '{count} 個插件',
+  },
+  'settings.plugins.registries.statusError': {
+    en: 'Unavailable',
+    'zh-TW': '連線異常',
+  },
+  'settings.plugins.registries.toastAdded': {
+    en: 'Added custom plugin registry',
+    'zh-TW': '已新增自訂插件市集來源',
+  },
+  'settings.plugins.registries.toastRemoved': {
+    en: 'Removed custom plugin registry',
+    'zh-TW': '已移除自訂插件市集來源',
+  },
+  'settings.plugins.sideload.securityTitle': {
+    en: 'Tier 1 Frontend Sandbox Policy',
+    'zh-TW': 'Tier 1 純前端安全側載原則',
+  },
+  'settings.plugins.sideload.securityDesc': {
+    en: 'Jotbrink only installs frontend ESM plugins (.jbplugin / .zip) and never executes third-party Node.js backend code. Every archive is scanned for Zip-Slip, symlinks, and manifest schema compliance before extraction.',
+    'zh-TW': 'Jotbrink 僅支援純前端 ESM 插件（.jbplugin / .zip），不會自動執行第三方 Node.js 後端程式；解壓前皆會強制檢查 Zip-Slip、符號連結與 Manifest 規格。',
+  },
+  'settings.plugins.sideload.dropTitle': {
+    en: 'Drop a .jbplugin or .zip archive here',
+    'zh-TW': '將 .jbplugin 或 .zip 插件套件拖放至此處',
+  },
+  'settings.plugins.sideload.dropDesc': {
+    en: 'Maximum package size: 15 MB. Must include jotbrink-plugin.json at the archive root.',
+    'zh-TW': '檔案上限 15 MB，套件根目錄需包含 jotbrink-plugin.json。',
+  },
+  'settings.plugins.sideload.chooseFileBtn': {
+    en: 'Choose Archive File',
+    'zh-TW': '選擇套件檔案',
+  },
+  'settings.plugins.sideload.sha256Label': {
+    en: 'Optional SHA-256 checksum verification',
+    'zh-TW': 'SHA-256 校驗碼驗證（選填）',
+  },
+  'settings.plugins.sideload.sha256Placeholder': {
+    en: '64-character hex SHA-256 digest (optional)',
+    'zh-TW': '輸入 64 位十六進位 SHA-256 雜湊值（選填）',
+  },
+  'settings.plugins.sideload.installBtn': {
+    en: 'Install Archive',
+    'zh-TW': '安裝此套件',
+  },
+  'settings.plugins.sideload.clearFileBtn': {
+    en: 'Clear',
+    'zh-TW': '清除',
+  },
+  'settings.plugins.sideload.fileTooLarge': {
+    en: 'Archive exceeds the 15 MB size limit.',
+    'zh-TW': '套件檔案超過 15 MB 大小上限。',
+  },
+  'settings.plugins.sideload.invalidExt': {
+    en: 'Only .jbplugin or .zip files are supported.',
+    'zh-TW': '僅支援 .jbplugin 或 .zip 壓縮套件格式。',
+  },
+  'settings.plugins.sideload.invalidSha256': {
+    en: 'SHA-256 must be a valid 64-character hexadecimal digest.',
+    'zh-TW': 'SHA-256 格式不正確，必須為 64 位十六進位字元。',
+  },
+  'settings.plugins.confirm.title': {
+    en: 'Review Plugin Permissions',
+    'zh-TW': '確認插件安裝與權限',
+  },
+  'settings.plugins.confirm.registryDesc': {
+    en: 'Install "{name}" v{version} from {source}.',
+    'zh-TW': '即將從 {source} 安裝插件「{name}」v{version}。',
+  },
+  'settings.plugins.confirm.githubDesc': {
+    en: 'Install directly from GitHub repository "{repo}".',
+    'zh-TW': '即將從 GitHub 倉庫「{repo}」直接下載並安裝插件。',
+  },
+  'settings.plugins.confirm.sideloadDesc': {
+    en: 'Install local package archive "{filename}".',
+    'zh-TW': '即將匯入並安裝本機套件「{filename}」。',
+  },
+  'settings.plugins.confirm.sha256Verified': {
+    en: 'SHA-256 checksum will be verified before extraction',
+    'zh-TW': '安裝時將強制驗證 SHA-256 完整性校驗碼',
+  },
+  'settings.plugins.confirm.unverifiedWarning': {
+    en: 'Plugins run inside your browser workspace. Only install packages from authors you trust.',
+    'zh-TW': '插件程式碼將於您的瀏覽器工作區內執行，請僅安裝您信任來源的插件。',
+  },
+  'settings.plugins.confirm.permissionsHeading': {
+    en: 'Requested Permissions',
+    'zh-TW': '此插件請求的權限',
+  },
+  'settings.plugins.confirm.githubPrecheckNote': {
+    en: 'The plugin manifest, entry files, and permissions will be validated before files are committed to disk.',
+    'zh-TW': '下載後系統將自動校驗 Manifest 規格、防路徑穿越與權限白名單，驗證通過才會寫入本機。',
+  },
+  'settings.plugins.confirm.proceedBtn': {
+    en: 'Confirm & Install',
+    'zh-TW': '確認並安裝',
+  },
+  'settings.plugins.confirm.installingBtn': {
+    en: 'Installing…',
+    'zh-TW': '安裝中…',
+  },
+  'settings.plugins.perm.workbook:read': {
+    en: 'Read open workbooks, sheets, and topic content',
+    'zh-TW': '讀取已開啟的工作簿、畫布與節點內容',
+  },
+  'settings.plugins.perm.workbook:write': {
+    en: 'Create or modify topics, labels, tasks, and notes',
+    'zh-TW': '新增或修改節點標題、標籤、任務狀態與筆記',
+  },
+  'settings.plugins.perm.view:workspace': {
+    en: 'Register custom workspace views (e.g. waterfall, board)',
+    'zh-TW': '註冊自訂主工作區／副視圖檢視模式',
+  },
+  'settings.plugins.perm.ui:toolbar': {
+    en: 'Add action buttons to the top toolbar',
+    'zh-TW': '在頂部工具列新增操作按鈕',
+  },
+  'settings.plugins.perm.ui:inspector': {
+    en: 'Add custom sections to the right Inspector panel',
+    'zh-TW': '在右側檢查器面板新增自訂區塊',
+  },
+  'settings.plugins.perm.ui:command': {
+    en: 'Register commands in the Command Palette',
+    'zh-TW': '在指令面板（⌘）註冊快捷指令',
+  },
+  'settings.plugins.perm.settings:own': {
+    en: 'Save and read this plugin’s own configuration',
+    'zh-TW': '讀寫此插件自身的獨立設定資料',
   },
 } as const satisfies Record<string, BilingualEntry>;
