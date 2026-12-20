@@ -7,7 +7,7 @@ import path from 'node:path';
  *
  * When a local tunnel daemon forwards external traffic to `http://127.0.0.1:4173`,
  * `req.socket.remoteAddress` appears as `127.0.0.1`. Presence of ANY of these headers
- * proves the request traversed a proxy/tunnel rather than originating directly on localhost.
+ * disqualifies direct local access. It does not establish trust in the proxy.
  */
 export const REVERSE_PROXY_HEADERS = [
   'x-forwarded-for',
@@ -122,9 +122,8 @@ export function hasReverseProxyHeaders(
 }
 
 /**
- * Three-factor verification that a request truly originated from the local host
- * rather than being forwarded through a local reverse proxy / tunnel daemon
- * (`cloudflared`, `tailscale serve`, Nginx, Caddy):
+ * Direct local access policy. Proxies must preserve their external Host or
+ * supply forwarding metadata, even when they connect over loopback:
  *
  * 1. `req.socket.remoteAddress` must be a loopback address (`127.0.0.1` / `::1`);
  * 2. No reverse-proxy / tunnel forwarding headers may be present;
@@ -150,151 +149,197 @@ export function isDirectLoopbackRequest(
   return true;
 }
 
-/**
- * Validates an `Origin` header value for loopback-only endpoints.
- * When `originHeader` is omitted (`undefined` / `null` / `''`), returns `true`
- * for non-browser local clients (`mcpServer.ts`, CLI, same-origin GET).
- */
+export interface RequestOriginOptions {
+  kind?: 'read' | 'write' | 'websocket' | 'mcp';
+  trustedProxyOrigins?: readonly string[];
+}
+
+type OriginRequest = Pick<IncomingMessage, 'headers'> &
+  Partial<Pick<IncomingMessage, 'method' | 'socket' | 'rawHeaders'>> & {
+    upgrade?: boolean;
+  };
+
+const ORIGIN_HEADERS = new Set([
+  'host',
+  'origin',
+  'sec-fetch-site',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+  'x-forwarded-port',
+  'x-forwarded-for',
+  'x-forwarded-server',
+  'forwarded',
+]);
+
+/** Accepts only an HTTP(S) scheme and a single authority. */
+function parseHttpOrigin(value: string): URL | null {
+  if (!/^https?:\/\/(?:\[[a-f0-9:.]+\]|[a-z0-9_-]+(?:\.[a-z0-9_-]+)*)(?::\d{1,5})?$/i.test(value)) {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    return url.port === '0' ? null : url;
+  } catch {
+    return null;
+  }
+}
+
+/** An omitted Origin is compatible with non-browser loopback clients. */
 export function isLoopbackOriginHeader(
   originHeader?: string | string[] | null
 ): boolean {
-  if (originHeader === undefined || originHeader === null || originHeader === '') {
-    return true;
-  }
-  if (Array.isArray(originHeader)) {
-    if (originHeader.length !== 1) return false;
-    return isLoopbackOriginHeader(originHeader[0]);
-  }
-  const trimmed = originHeader.trim();
-  if (!trimmed || trimmed.toLowerCase() === 'null') return false;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    if (parsed.username || parsed.password) return false;
-    return isLoopbackHostname(parsed.hostname);
-  } catch {
-    return false;
-  }
+  if (originHeader == null) return true;
+  return (
+    typeof originHeader === 'string' &&
+    isLoopbackHostname(parseHttpOrigin(originHeader)?.hostname)
+  );
 }
 
-/**
- * Full request-level CSRF guard for loopback-only endpoints:
- * - Rejects `Sec-Fetch-Site: cross-site` unless accompanied by an explicit loopback `Origin`
- *   (e.g. local Vite dev `http://localhost:5173` -> `http://127.0.0.1:4173`);
- * - Rejects empty, duplicate, `'null'`, or non-loopback `Origin` headers.
- */
-export function isAllowedLoopbackRequestOrigin(
-  req?: Pick<IncomingMessage, 'headers'> | null
+function readOriginContext(req: OriginRequest) {
+  // Node may discard duplicate Host values when constructing req.headers.
+  const raw = req.rawHeaders ?? [];
+  const seen = new Set<string>();
+  for (let i = 0; i < raw.length; i += 2) {
+    const name = raw[i]!.toLowerCase();
+    if (!ORIGIN_HEADERS.has(name)) continue;
+    if (seen.has(name)) return null;
+    seen.add(name);
+  }
+
+  const fields: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(req.headers ?? {})) {
+    const name = key.toLowerCase();
+    if (!ORIGIN_HEADERS.has(name) || value === undefined) continue;
+    if (fields[name] !== undefined || typeof value !== 'string' || !value || /[\s,]/.test(value)) {
+      return null;
+    }
+    fields[name] = value;
+  }
+
+  const site = fields['sec-fetch-site']?.toLowerCase();
+  if (site !== undefined && !['same-origin', 'same-site', 'cross-site', 'none'].includes(site)) {
+    return null;
+  }
+
+  const encrypted = req.socket && 'encrypted' in req.socket && req.socket.encrypted === true;
+  const scheme = encrypted ? 'https' : 'http';
+  const host = fields['host'];
+  const rawOrigin = fields['origin'];
+  const target = host === undefined ? undefined : parseHttpOrigin(`${scheme}://${host}`);
+  const origin = rawOrigin === undefined ? undefined : parseHttpOrigin(rawOrigin);
+  if (target === null || origin === null) return null;
+
+  const upgrade =
+    req.upgrade === true ||
+    getHeaderRaw(req.headers, 'upgrade') !== undefined ||
+    String(getHeaderRaw(req.headers, 'connection') ?? '')
+      .split(',')
+      .some((token) => token.trim().toLowerCase() === 'upgrade');
+
+  const read = req.method === 'GET' || req.method === 'HEAD';
+  return { fields, origin, target, site, upgrade, read };
+}
+
+type OriginContext = NonNullable<ReturnType<typeof readOriginContext>>;
+
+function matchesLoopbackOrigin(
+  { origin, target, site }: OriginContext,
+  websocket: boolean
 ): boolean {
-  const headers = req?.headers;
-  const rawSecFetchSite = getHeaderRaw(headers, 'sec-fetch-site');
-  if (Array.isArray(rawSecFetchSite)) return false;
-  const secFetchSite =
-    typeof rawSecFetchSite === 'string' ? rawSecFetchSite.trim().toLowerCase() : undefined;
+  if (!origin || !target || !isLoopbackHostname(target.hostname)) return false;
+  if (site !== 'cross-site' && origin.origin === target.origin) return true;
 
-  const rawOrigin = getHeaderRaw(headers, 'origin');
-  if (Array.isArray(rawOrigin)) return false;
-
-  if (rawOrigin !== undefined) {
-    const trimmed = rawOrigin.trim();
-    if (!trimmed) return false;
-    return isLoopbackOriginHeader(trimmed);
-  }
-
-  if (secFetchSite === 'cross-site') {
-    return false;
-  }
-  return true;
+  // Allow the local Vite development server to reach the standalone HTTP server.
+  return (
+    !websocket &&
+    process.env.NODE_ENV === 'development' &&
+    origin.protocol === 'http:' &&
+    target.protocol === 'http:' &&
+    isLoopbackHostname(origin.hostname) &&
+    origin.port === '5173' &&
+    target.port === '4173'
+  );
 }
 
-/**
- * Collaboration-aware CSRF / CSWSH origin validator:
- * - Direct loopback clients follow `isAllowedLoopbackRequestOrigin` (supporting `localhost` <-> `127.0.0.1`).
- * - Remote collaborators (LAN IP, `*.ts.net`, `*.trycloudflare.com`):
- *   - Immediately rejects `Sec-Fetch-Site: cross-site`;
- *   - Allows requests without `Origin` when not `cross-site` (same-origin GET / non-browser client);
- *   - When `Origin` is present, requires exact same-host match against effective target host
- *     (`X-Forwarded-Host` first entry if present, otherwise `Host`), blocking `Origin: null`
- *     and all external malicious origins.
- */
+/** Called only for a loopback peer outside the direct loopback boundary. */
+function trustedProxyTarget(
+  fields: OriginContext['fields'],
+  trustedOrigins: readonly string[]
+): URL | null {
+  const host = fields['host'];
+  const forwardedHost = fields['x-forwarded-host'];
+  const proto = fields['x-forwarded-proto'];
+  const port = fields['x-forwarded-port'];
+
+  if (!host || !trustedOrigins.length || fields['forwarded'] !== undefined) return null;
+  if (proto !== undefined && proto.toLowerCase() !== 'https') return null;
+
+  const preserved = parseHttpOrigin(`https://${host}`);
+  const target = forwardedHost === undefined
+    ? preserved
+    : parseHttpOrigin(`https://${forwardedHost}`);
+
+  if (!preserved || !target || isLoopbackHostname(target.hostname)) return null;
+  if (!isLoopbackHostname(preserved.hostname) && preserved.origin !== target.origin) return null;
+  if (port !== undefined && port !== (target.port || '443')) return null;
+
+  const trusted = trustedOrigins.some((entry) => {
+    const configured = parseHttpOrigin(entry.trim().replace(/\/$/, ''));
+    return configured?.protocol === 'https:' && configured.origin === target.origin;
+  });
+  return trusted ? target : null;
+}
+
+/** Management endpoints must also enforce isDirectLoopbackRequest. */
+export function isAllowedLoopbackRequestOrigin(req?: OriginRequest | null): boolean {
+  if (!req) return false;
+  const context = readOriginContext(req);
+  if (!context) return false;
+
+  const { origin, site, upgrade, read } = context;
+  if (origin) return matchesLoopbackOrigin(context, upgrade);
+
+  // Preserve originless Windows launcher and CLI requests.
+  return !upgrade && (site === undefined || (read && site !== 'cross-site'));
+}
+
+/** Checks request origin independently of authentication and authorization. */
 export function isAllowedRequestOrigin(
-  req?: Pick<IncomingMessage, 'socket' | 'headers'> | null
+  req?: (OriginRequest & Pick<IncomingMessage, 'socket'>) | null,
+  options: RequestOriginOptions = {}
 ): boolean {
   if (!req) return false;
+  const context = readOriginContext(req);
+  if (!context) return false;
 
-  if (isDirectLoopbackRequest(req)) {
-    return isAllowedLoopbackRequestOrigin(req);
-  }
+  const { origin, target, site, upgrade, read, fields } = context;
+  const { kind, trustedProxyOrigins = [] } = options;
+  const direct = isDirectLoopbackRequest(req);
+  const websocket = upgrade || kind === 'websocket';
 
-  const headers = req.headers;
-  const rawSecFetchSite = getHeaderRaw(headers, 'sec-fetch-site');
-  if (Array.isArray(rawSecFetchSite)) return false;
-  if (
-    typeof rawSecFetchSite === 'string' &&
-    rawSecFetchSite.trim().toLowerCase() === 'cross-site'
-  ) {
-    return false;
+  // Explicit MCP transport policy. Sec-Fetch-Mode may be supplied by Node fetch.
+  if (kind === 'mcp') {
+    return direct && !!target && !upgrade && origin === undefined && site === undefined;
   }
 
-  const rawOrigin = getHeaderRaw(headers, 'origin');
-  if (rawOrigin === undefined) {
-    return true;
-  }
-  if (Array.isArray(rawOrigin) || typeof rawOrigin !== 'string') {
-    return false;
-  }
-
-  const trimmedOrigin = rawOrigin.trim();
-  if (!trimmedOrigin || trimmedOrigin.toLowerCase() === 'null') {
-    return false;
+  if (!origin) {
+    return (
+      !websocket &&
+      read &&
+      (kind === undefined || kind === 'read') &&
+      site !== 'cross-site'
+    );
   }
 
-  let parsedOrigin: URL;
-  try {
-    parsedOrigin = new URL(trimmedOrigin);
-  } catch {
-    return false;
+  if (!target) return false;
+  if (direct) return matchesLoopbackOrigin(context, websocket);
+  if (site === 'cross-site') return false;
+
+  if (isLoopbackRemoteAddress(req.socket?.remoteAddress)) {
+    return trustedProxyTarget(fields, trustedProxyOrigins)?.origin === origin.origin;
   }
 
-  if (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') {
-    return false;
-  }
-  if (parsedOrigin.username || parsedOrigin.password) {
-    return false;
-  }
-
-  const rawForwardedHost = getHeaderRaw(headers, 'x-forwarded-host');
-  const rawHost = getHeaderRaw(headers, 'host');
-  if (Array.isArray(rawForwardedHost) || Array.isArray(rawHost)) {
-    return false;
-  }
-
-  const effectiveHost =
-    typeof rawForwardedHost === 'string' && rawForwardedHost.trim()
-      ? rawForwardedHost.split(',')[0].trim()
-      : typeof rawHost === 'string'
-        ? rawHost.trim()
-        : '';
-
-  if (!effectiveHost || /[\s/\\?#@,]/.test(effectiveHost)) {
-    return false;
-  }
-
-  try {
-    const targetUrl = new URL(`${parsedOrigin.protocol}//${effectiveHost}`);
-    if (
-      targetUrl.pathname !== '/' ||
-      targetUrl.username ||
-      targetUrl.password ||
-      targetUrl.search ||
-      targetUrl.hash
-    ) {
-      return false;
-    }
-    return parsedOrigin.host.toLowerCase() === targetUrl.host.toLowerCase();
-  } catch {
-    return false;
-  }
+  return !hasReverseProxyHeaders(req) && target.origin === origin.origin;
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   isAllowedLoopbackRequestOrigin,
   isAllowedRequestOrigin,
   isDirectLoopbackRequest,
+  isLoopbackRemoteAddress,
 } from './requestSecurity.ts';
 import type { RuntimeServerMeta } from './runtimeControlHandler.ts';
 import {
@@ -140,6 +141,7 @@ export interface CollabControlController {
   handleHttp: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
   dispose: () => Promise<void>;
   getTunnelSnapshot: () => TunnelControlSnapshot;
+  getTrustedProxyOrigins: (req: IncomingMessage) => Promise<readonly string[]>;
 }
 
 export interface ParsedTailscaleServeInfo {
@@ -657,6 +659,30 @@ export function createCollabControlHandler(
     return snapshot;
   };
 
+  // External origins come from server configuration or the running local
+  // tunnel, never from the request headers. Each controller owns its state.
+  const configuredOrigins = (process.env.JOTBRINK_TRUSTED_PROXY_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  const getTrustedProxyOrigins = async (req: IncomingMessage): Promise<readonly string[]> => {
+    const origin = req.headers?.origin;
+    if (!origin || !isLoopbackRemoteAddress(req.socket?.remoteAddress) || isDirectLoopbackRequest(req)) {
+      return [];
+    }
+    const origins = [...configuredOrigins];
+    if (tunnelState === 'running' && tunnelChild && tunnelUrl) origins.push(tunnelUrl);
+
+    // A ts.net name only selects the cached lookup. Trust the exact Serve
+    // URL mapped to this server's port, including on the first request.
+    if (/^https:\/\/[a-z0-9.-]+\.ts\.net(?::\d+)?$/i.test(origin)) {
+      const snapshot = await probeTailscale(options.getMeta(), false);
+      if (snapshot.serving && snapshot.serveUrl) origins.push(snapshot.serveUrl);
+    }
+    return origins;
+  };
+
   const stopTunnelProcess = async (): Promise<TunnelControlSnapshot> => {
     const child = tunnelChild;
     if (!child) {
@@ -964,7 +990,8 @@ export function createCollabControlHandler(
 
     // GET /api/collab/network — enriched, 100% backward-compatible
     if (pathname === '/api/collab/network' && req.method === 'GET') {
-      if (!isAllowedRequestOrigin(req)) {
+      const trustedProxyOrigins = await getTrustedProxyOrigins(req);
+      if (!isAllowedRequestOrigin(req, { kind: 'read', trustedProxyOrigins })) {
         sendJson(res, 403, {
           ok: false,
           code: 'INVALID_ORIGIN',
@@ -1307,5 +1334,6 @@ export function createCollabControlHandler(
     handleHttp,
     dispose,
     getTunnelSnapshot,
+    getTrustedProxyOrigins,
   };
 }

@@ -212,14 +212,15 @@ export function createJotbrinkServer(options: JotbrinkServerOptions = {}): Jotbr
     return shutdownPromise;
   };
 
-  const handleRuntimeControlHttp = createRuntimeControlHandler({
-    getMeta: () => runtimeMeta,
-    onShutdown: () => close('api'),
-  });
-
   const collabControl = createCollabControlHandler({
     getMeta: () => runtimeMeta,
     onShutdown: () => close('lan-mode-switch'),
+  });
+
+  const handleRuntimeControlHttp = createRuntimeControlHandler({
+    getMeta: () => runtimeMeta,
+    onShutdown: () => close('api'),
+    getTrustedProxyOrigins: collabControl.getTrustedProxyOrigins,
   });
 
   const server = http.createServer(async (req, res) => {

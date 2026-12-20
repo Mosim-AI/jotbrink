@@ -175,20 +175,6 @@ describe('SEC2-WP1: Unified Request Security Boundary (requestSecurity.ts)', () 
       )
     ).toBe(false);
 
-    // Local Vite dev localhost:5173 -> 127.0.0.1:4173 CORS fetch with explicit loopback Origin allowed
-    expect(
-      isAllowedRequestOrigin(
-        mockReq({
-          remoteAddress: '127.0.0.1',
-          headers: {
-            host: '127.0.0.1:4173',
-            origin: 'http://localhost:5173',
-            'sec-fetch-site': 'cross-site',
-          },
-        })
-      )
-    ).toBe(true);
-
     // Legitimate remote collaborator via Cloudflare Quick Tunnel (same-origin) allowed
     expect(
       isAllowedRequestOrigin(
@@ -201,7 +187,8 @@ describe('SEC2-WP1: Unified Request Security Boundary (requestSecurity.ts)', () 
             'x-forwarded-proto': 'https',
             'sec-fetch-site': 'same-origin',
           },
-        })
+        }),
+        { trustedProxyOrigins: ['https://collab-room.trycloudflare.com'] }
       )
     ).toBe(true);
 
@@ -217,7 +204,8 @@ describe('SEC2-WP1: Unified Request Security Boundary (requestSecurity.ts)', () 
             origin: 'https://studio.tail999.ts.net:8443',
             'sec-fetch-site': 'same-origin',
           },
-        })
+        }),
+        { trustedProxyOrigins: ['https://studio.tail999.ts.net:8443/'] }
       )
     ).toBe(true);
 
@@ -248,6 +236,314 @@ describe('SEC2-WP1: Unified Request Security Boundary (requestSecurity.ts)', () 
         })
       )
     ).toBe(false);
+  });
+
+  it.each(['GET', 'HEAD'])('preserves non-cross-site originless %s reads', (method) => {
+    for (const remoteAddress of ['127.0.0.1', '192.168.1.25']) {
+      const host = remoteAddress === '127.0.0.1' ? 'localhost:4173' : '192.168.1.10:4173';
+      const req = mockReq({ method, remoteAddress, headers: { host } });
+
+      expect(isAllowedRequestOrigin(req)).toBe(true);
+      expect(isAllowedRequestOrigin(req, { kind: 'read' })).toBe(true);
+      expect(isAllowedRequestOrigin(req, { kind: 'write' })).toBe(false);
+
+      req.headers['sec-fetch-site'] = 'same-origin';
+      expect(isAllowedRequestOrigin(req)).toBe(true);
+      req.headers['sec-fetch-site'] = 'cross-site';
+      expect(isAllowedRequestOrigin(req)).toBe(false);
+    }
+
+    const tunnel = mockReq({
+      method,
+      headers: { host: 'room.example', 'x-forwarded-proto': 'https' },
+    });
+    expect(isAllowedRequestOrigin(tunnel)).toBe(true);
+    expect(isDirectLoopbackRequest(tunnel)).toBe(false);
+  });
+
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])(
+    'requires Origin for ordinary %s requests even with an explicit read kind',
+    (method) => {
+      for (const remoteAddress of ['127.0.0.1', '192.168.1.25']) {
+        const host = remoteAddress === '127.0.0.1' ? 'localhost:4173' : '192.168.1.10:4173';
+        const req = mockReq({ method, remoteAddress, headers: { host } });
+
+        expect(isAllowedRequestOrigin(req)).toBe(false);
+        expect(isAllowedRequestOrigin(req, { kind: 'read' })).toBe(false);
+        req.headers.origin = `http://${host}`;
+        expect(isAllowedRequestOrigin(req)).toBe(true);
+      }
+    }
+  );
+
+  it('treats an unknown method conservatively', () => {
+    const req = mockReq({ headers: { host: 'localhost:4173' } });
+    delete req.method;
+    expect(isAllowedRequestOrigin(req)).toBe(false);
+    expect(isAllowedRequestOrigin(req, { kind: 'read' })).toBe(false);
+  });
+
+  it('preserves management CLI writes and requires Origin for browser writes', () => {
+    const req = mockReq({ method: 'POST', headers: { host: '127.0.0.1:4173' } });
+    expect(isDirectLoopbackRequest(req)).toBe(true);
+    expect(isAllowedLoopbackRequestOrigin(req)).toBe(true);
+    expect(isAllowedRequestOrigin(req)).toBe(false);
+
+    for (const site of ['same-origin', 'same-site', 'none', 'cross-site']) {
+      req.headers['sec-fetch-site'] = site;
+      expect(isAllowedLoopbackRequestOrigin(req)).toBe(false);
+    }
+
+    req.headers['sec-fetch-site'] = 'same-origin';
+    req.headers.origin = 'http://127.0.0.1:4173';
+    expect(isAllowedLoopbackRequestOrigin(req)).toBe(true);
+    expect(isAllowedRequestOrigin(req)).toBe(true);
+  });
+
+  it('limits the cross-port Vite exception to development HTTP requests', () => {
+    const req = mockReq({
+      method: 'POST',
+      headers: {
+        host: '127.0.0.1:4173',
+        origin: 'http://localhost:5173',
+        'sec-fetch-site': 'cross-site',
+      },
+    });
+    try {
+      for (const env of [undefined, 'production', 'development']) {
+        vi.stubEnv('NODE_ENV', env);
+        expect(isAllowedRequestOrigin(req)).toBe(env === 'development');
+        expect(isAllowedLoopbackRequestOrigin(req)).toBe(env === 'development');
+        expect(isAllowedRequestOrigin(req, { kind: 'websocket' })).toBe(false);
+      }
+      req.method = 'GET';
+      expect(isAllowedRequestOrigin(req)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('requires exact same-origin WebSockets for explicit and actual upgrades', () => {
+    const req = mockReq({ headers: { host: '127.0.0.1:4173' } });
+    expect(isAllowedRequestOrigin(req, { kind: 'websocket' })).toBe(false);
+
+    req.headers.upgrade = 'websocket';
+    expect(isAllowedRequestOrigin(req)).toBe(false);
+    expect(isAllowedRequestOrigin(req, { kind: 'read' })).toBe(false);
+    expect(isAllowedLoopbackRequestOrigin(req)).toBe(false);
+
+    req.headers.origin = 'http://localhost:5173';
+    expect(isAllowedRequestOrigin(req)).toBe(false);
+    expect(isAllowedRequestOrigin(req, { kind: 'write' })).toBe(false);
+    expect(isAllowedLoopbackRequestOrigin(req)).toBe(false);
+
+    req.headers.origin = 'http://127.0.0.1:4173';
+    expect(isAllowedRequestOrigin(req)).toBe(true);
+    req.headers['sec-fetch-site'] = 'cross-site';
+    expect(isAllowedRequestOrigin(req)).toBe(false);
+
+    const connection = mockReq({
+      headers: { host: 'localhost:4173', connection: 'keep-alive, Upgrade' },
+    });
+    expect(isAllowedRequestOrigin(connection)).toBe(false);
+  });
+
+  it('limits explicit MCP mode to direct originless non-browser requests', () => {
+    const options = { kind: 'mcp' } as const;
+    const headers = { host: 'localhost:4173', 'sec-fetch-mode': 'cors' };
+    const req = mockReq({ method: 'POST', headers });
+
+    expect(isAllowedRequestOrigin(req, options)).toBe(true);
+    expect(isAllowedRequestOrigin(mockReq({ method: 'POST' }), options)).toBe(false);
+    expect(isAllowedRequestOrigin(req)).toBe(false);
+
+    for (const extra of [
+      { origin: 'http://localhost:4173' },
+      { origin: '' },
+      { 'sec-fetch-site': 'same-origin' },
+      { 'sec-fetch-site': 'none' },
+      { 'x-forwarded-for': '198.51.100.12' },
+      { upgrade: 'websocket' },
+    ]) {
+      expect(
+        isAllowedRequestOrigin(mockReq({ method: 'POST', headers: { ...headers, ...extra } }), options)
+      ).toBe(false);
+    }
+
+    expect(
+      isAllowedRequestOrigin(mockReq({ remoteAddress: '192.168.1.25', headers }), options)
+    ).toBe(false);
+  });
+
+  it('derives LAN scheme and effective port from the socket and Host', () => {
+    const req = mockReq({
+      method: 'POST',
+      remoteAddress: '192.168.1.25',
+      headers: { host: 'studio.lan', origin: 'http://studio.lan:80' },
+    });
+    expect(isAllowedRequestOrigin(req)).toBe(true);
+
+    req.headers.origin = 'https://studio.lan';
+    expect(isAllowedRequestOrigin(req)).toBe(false);
+    Object.assign(req.socket, { encrypted: true });
+    expect(isAllowedRequestOrigin(req)).toBe(true);
+
+    req.headers.host = 'studio.lan:443';
+    expect(isAllowedRequestOrigin(req)).toBe(true);
+    req.headers.origin = 'https://studio.lan:8443';
+    expect(isAllowedRequestOrigin(req)).toBe(false);
+    req.headers.host = 'studio.lan:8443';
+    expect(isAllowedRequestOrigin(req, { kind: 'websocket' })).toBe(true);
+    req.headers['sec-fetch-site'] = 'cross-site';
+    expect(isAllowedRequestOrigin(req)).toBe(false);
+  });
+
+  it('rejects malformed, combined, and duplicate Origin or Host fields', () => {
+    const host = 'localhost:4173';
+    const origin = `http://${host}`;
+
+    for (const value of ['', 'null', 'file://localhost', `${origin}/`, `${origin}/path`,
+      `${origin}?`, `${origin}#`, `http://user@${host}`, `${origin}, ${origin}`]) {
+      expect(isLoopbackOriginHeader(value)).toBe(false);
+      const req = mockReq({ headers: { host, origin: value } });
+      expect(isAllowedRequestOrigin(req)).toBe(false);
+      expect(isAllowedLoopbackRequestOrigin(req)).toBe(false);
+    }
+
+    for (const value of ['', `${host}/`, `${host}?`, `${host}#`, `user@${host}`, `${host},${host}`]) {
+      expect(isAllowedRequestOrigin(mockReq({ headers: { host: value, origin } }))).toBe(false);
+    }
+
+    expect(isLoopbackOriginHeader([origin])).toBe(false);
+    const req = mockReq({ headers: { host, origin } });
+    req.rawHeaders = ['Host', host, 'host', host, 'Origin', origin];
+    expect(isAllowedRequestOrigin(req)).toBe(false);
+    req.rawHeaders = ['Host', host, 'Origin', origin, 'origin', origin];
+    expect(isAllowedRequestOrigin(req)).toBe(false);
+  });
+
+  it('requires an exact configured HTTPS origin for a preserved tunnel Host', () => {
+    const origin = 'https://room.example';
+    const req = mockReq({
+      method: 'POST',
+      headers: { host: 'room.example:443', origin, 'x-forwarded-proto': 'https' },
+    });
+
+    for (const trustedProxyOrigins of [
+      [],
+      ['https://other.example'],
+      ['https://*.example'],
+      ['http://room.example'],
+      ['https://room.example:8443'],
+      ['https://room.example/path'],
+    ]) {
+      expect(isAllowedRequestOrigin(req, { trustedProxyOrigins })).toBe(false);
+    }
+
+    expect(isAllowedRequestOrigin(req, { trustedProxyOrigins: [origin] })).toBe(true);
+    const options = { trustedProxyOrigins: ['https://other.example', `${origin}/`] };
+    expect(isAllowedRequestOrigin(req, options)).toBe(true);
+    expect(isDirectLoopbackRequest(req)).toBe(false);
+
+    req.headers.origin = 'https://other.example';
+    expect(isAllowedRequestOrigin(req, options)).toBe(false);
+  });
+
+  it('checks rewritten proxy authorities, forwarding consistency, and WebSocket origins', () => {
+    const authority = 'studio.ts.net:8443';
+    const origin = `https://${authority}`;
+    const options = {
+      kind: 'websocket',
+      trustedProxyOrigins: [`${origin}/`, 'https://other.example'],
+    } as const;
+    const headers = {
+      host: '127.0.0.1:4173',
+      origin,
+      'x-forwarded-host': authority,
+      'x-forwarded-proto': 'https',
+      'x-forwarded-port': '8443',
+    };
+    const req = mockReq({ headers });
+    expect(isAllowedRequestOrigin(req, options)).toBe(true);
+    expect(isAllowedRequestOrigin(req, { kind: 'websocket' })).toBe(false);
+    expect(isDirectLoopbackRequest(req)).toBe(false);
+
+    for (const extra of [
+      { host: 'other.example' },
+      { origin: 'https://studio.ts.net' },
+      { origin: 'http://studio.ts.net:8443' },
+      { origin: 'https://other.example' },
+      { 'x-forwarded-host': 'studio.ts.net' },
+      { 'x-forwarded-host': `${authority}, other.example` },
+      { 'x-forwarded-host': `${authority}/path` },
+      { 'x-forwarded-proto': 'http' },
+      { 'x-forwarded-proto': 'https, https' },
+      { 'x-forwarded-port': '443' },
+      { 'x-forwarded-port': '8443, 8443' },
+      { 'x-forwarded-for': '192.0.2.1, 192.0.2.2' },
+      { forwarded: 'host=other.example;proto=http' },
+      { 'sec-fetch-site': 'cross-site' },
+    ]) {
+      expect(isAllowedRequestOrigin(mockReq({ headers: { ...headers, ...extra } }), options)).toBe(false);
+    }
+
+    expect(
+      isAllowedRequestOrigin(mockReq({ remoteAddress: '192.168.1.25', headers }), options)
+    ).toBe(false);
+
+    req.headers['x-forwarded-host'] = [authority, authority];
+    expect(isAllowedRequestOrigin(req, options)).toBe(false);
+  });
+
+  it.runIf(process.platform === 'win32')('rejects cross-drive paths on Windows', () => {
+    const base = 'C:\\srv\\jotbrink\\dist';
+    expect(isSafeContainedPath(base, 'C:\\srv\\jotbrink\\dist\\index.html')).toBe(true);
+    expect(isSafeContainedPath(base, 'D:\\srv\\jotbrink\\dist\\index.html')).toBe(false);
+    expect(isSafeContainedPath(base, 'D:\\srv\\jotbrink\\dist')).toBe(false);
+  });
+
+  it('shares the explicit proxy allowlist across status and collaboration reads', async () => {
+    const publicOrigin = 'https://notes.example.org:8443';
+    vi.stubEnv('JOTBRINK_TRUSTED_PROXY_ORIGINS', 'https://other.example.org, ' + publicOrigin);
+    const controller = createCollabControlHandler({
+      getMeta: () => sampleMeta,
+      execCommand: async () => ({ exitCode: 1, stdout: '', stderr: 'ENOENT' }),
+    });
+    try {
+      const runtime = createRuntimeControlHandler({
+        getMeta: () => sampleMeta,
+        onShutdown: vi.fn(),
+        getTrustedProxyOrigins: controller.getTrustedProxyOrigins,
+      });
+      const headers = {
+        host: '127.0.0.1:4173',
+        'x-forwarded-host': 'notes.example.org:8443',
+        'x-forwarded-proto': 'https',
+        origin: publicOrigin,
+      };
+      const url = '/api/runtime/status';
+      const status = await callHandler(runtime, mockReq({ url, headers }));
+      expect(status.statusCode).toBe(200);
+      expect(status.json.canShutdown).toBe(false);
+      expect(status.json.projectRoot).toBeUndefined();
+      expect(status.json.logPath).toBeUndefined();
+      const network = await callHandler(
+        controller.handleHttp,
+        mockReq({ url: '/api/collab/network', headers })
+      );
+      expect(network.statusCode).toBe(200);
+      expect(network.json.canControl).toBe(false);
+      const invalid = await callHandler(
+        runtime,
+        mockReq({ url, headers: { ...headers, origin: 'https://other.example.org' } })
+      );
+      expect(invalid.statusCode).toBe(403);
+      expect(invalid.json.code).toBe('INVALID_ORIGIN');
+      expect(invalid.json.projectRoot).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+      await controller.dispose();
+    }
   });
 
   it('prevents sibling-prefix directory escapes in isSafeContainedPath', () => {
@@ -359,6 +655,8 @@ describe('SEC2-WP1: Unified Request Security Boundary (requestSecurity.ts)', () 
       );
       expect(collabNetRes.statusCode).toBe(200);
       expect(collabNetRes.json.canControl).toBe(false);
+      expect(collabNetRes.json.tailscale.port443OccupiedBy).toBeNull();
+      expect(collabNetRes.json.tunnel.recentLogs).toEqual([]);
 
       const collabPostRes = await callHandler(
         collabController.handleHttp,

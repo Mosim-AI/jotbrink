@@ -4,6 +4,7 @@ import path from 'node:path';
 import { resolveDataBaseDir } from './dataPaths.ts';
 import {
   isAllowedLoopbackRequestOrigin,
+  isAllowedRequestOrigin,
   isDirectLoopbackRequest,
   isLoopbackRemoteAddress,
 } from './requestSecurity.ts';
@@ -29,6 +30,7 @@ export interface RuntimeServerMeta {
 export interface RuntimeControlOptions {
   getMeta: () => RuntimeServerMeta;
   onShutdown?: () => Promise<void> | void;
+  getTrustedProxyOrigins?: (req: IncomingMessage) => Promise<readonly string[]>;
   updateOptions?: Partial<Omit<UpdateHandlerOptions, 'getMeta' | 'onShutdown'>>;
 }
 
@@ -111,6 +113,12 @@ export function createRuntimeControlHandler(options: RuntimeControlOptions) {
     res.setHeader('Cache-Control', 'no-store');
 
     if (pathname === '/api/runtime/status' && req.method === 'GET') {
+      const trustedProxyOrigins = await options.getTrustedProxyOrigins?.(req);
+      if (!isAllowedRequestOrigin(req, { kind: 'read', trustedProxyOrigins })) {
+        res.statusCode = 403;
+        res.end(JSON.stringify({ ok: false, code: 'INVALID_ORIGIN', error: 'Invalid request origin' }));
+        return true;
+      }
       const meta = options.getMeta();
       const isLoopback = isDirectLoopbackRequest(req);
       const safeMeta = isLoopback

@@ -75,12 +75,13 @@ export function createJotbrinkLocalApiPlugin(
     ...(serverPlugins.length > 0 ? { plugins: serverPlugins.map((p) => p.id) } : {}),
   });
 
-  const handleRuntimeControlHttp = createRuntimeControlHandler({
+  const collabControl = createCollabControlHandler({
     getMeta: getRuntimeMeta,
   });
 
-  const collabControl = createCollabControlHandler({
+  const handleRuntimeControlHttp = createRuntimeControlHandler({
     getMeta: getRuntimeMeta,
+    getTrustedProxyOrigins: collabControl.getTrustedProxyOrigins,
   });
 
   const makePluginCtx = (mode: 'dev' | 'preview'): ServerPluginContext => ({

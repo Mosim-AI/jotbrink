@@ -14,6 +14,7 @@ interface MockRequestOpts {
   body?: unknown;
   remoteAddress?: string;
   origin?: string;
+  host?: string;
 }
 
 async function invokeHandler(
@@ -26,6 +27,7 @@ async function invokeHandler(
     method: opts.method,
     url: opts.url,
     headers: {
+      ...(opts.host ? { host: opts.host } : {}),
       ...(opts.origin ? { origin: opts.origin } : {}),
     },
     socket: { remoteAddress: opts.remoteAddress ?? '127.0.0.1' },
@@ -94,6 +96,7 @@ describe('Wave 7 / WP15 (SEC1): Runtime Security Boundaries & Host Path Masking'
       url: '/api/agent/help',
       body: { command: '' },
       remoteAddress: '127.0.0.1',
+      host: '127.0.0.1:4173',
       origin: 'http://127.0.0.1:4173',
     });
     expect(localHelp.handled).toBe(true);

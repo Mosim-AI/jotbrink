@@ -43,6 +43,7 @@ async function invokeHandler(
     remoteAddress?: string;
     origin?: string;
     host?: string;
+    forwardedHost?: string;
   }
 ): Promise<{ handled: boolean; statusCode: number; json: any }> {
   const reqStream = new PassThrough();
@@ -52,6 +53,9 @@ async function invokeHandler(
   req.headers = {
     host: opts.host ?? '127.0.0.1:4173',
     ...(opts.origin ? { origin: opts.origin } : {}),
+    ...(opts.forwardedHost
+      ? { 'x-forwarded-host': opts.forwardedHost, 'x-forwarded-proto': 'https' }
+      : {}),
   };
   (req as any).socket = { remoteAddress: opts.remoteAddress ?? '127.0.0.1' };
 
@@ -326,6 +330,17 @@ describe('Wave 5 / WP12 (U6): Collaboration Host Control & Offline SVG QR Code',
       expect(startRes.json.tailscale.serveHttpsPort).toBe(8443);
       expect(startRes.json.tailscale.serveUrl).toBe('https://demo-host.tail00000.ts.net:8443/');
 
+      const serveRead = {
+        method: 'GET',
+        url: '/api/collab/network',
+        origin: 'https://demo-host.tail00000.ts.net:8443',
+        forwardedHost: 'demo-host.tail00000.ts.net:8443',
+      };
+      const viaServe = await invokeHandler(controller.handleHttp, serveRead);
+      expect(viaServe.statusCode).toBe(200);
+      expect(viaServe.json.canControl).toBe(false);
+      expect(viaServe.json.tailscale.port443OccupiedBy).toBeNull();
+
       const stopRes = await invokeHandler(controller.handleHttp, {
         method: 'POST',
         url: '/api/collab/tailscale-serve',
@@ -333,6 +348,7 @@ describe('Wave 5 / WP12 (U6): Collaboration Host Control & Offline SVG QR Code',
       });
       expect(stopRes.statusCode).toBe(200);
       expect(stopRes.json.tailscale.serving).toBe(false);
+      expect((await invokeHandler(controller.handleHttp, serveRead)).statusCode).toBe(403);
       // Verify `tailscale serve reset` was NEVER called
       expect(executedCmds.some((args) => args.includes('reset'))).toBe(false);
       expect(executedCmds.some((args) => args.includes('--https=8443') && args.includes('off'))).toBe(true);
@@ -393,8 +409,25 @@ describe('Wave 5 / WP12 (U6): Collaboration Host Control & Offline SVG QR Code',
       '--no-autoupdate',
     ]);
 
-    // Dispose kills active tunnel child cleanly so zero orphans remain on server shutdown
-    await controller.dispose();
+    // Check redaction with real log entries from the fake child, not an empty fixture.
+    const network = { method: 'GET', url: '/api/collab/network' };
+    const tunnelRead = {
+      ...network,
+      host: 'jotbrink-demo-test.trycloudflare.com',
+      origin: 'https://jotbrink-demo-test.trycloudflare.com',
+    };
+    try {
+      const local = await invokeHandler(controller.handleHttp, network);
+      expect(local.statusCode).toBe(200);
+      expect(local.json.tunnel.recentLogs.length).toBeGreaterThan(0);
+      const remote = await invokeHandler(controller.handleHttp, tunnelRead);
+      expect(remote.statusCode).toBe(200);
+      expect(remote.json.canControl).toBe(false);
+      expect(remote.json.tunnel.recentLogs).toEqual([]);
+    } finally {
+      // Disposal must stop a running tunnel, even if an assertion failed.
+      await controller.dispose();
+    }
     expect(lastChild).not.toBeNull();
     expect(lastChild!.killedSignals.length).toBeGreaterThan(0);
     expect(controller.getTunnelSnapshot().state).toBe('idle');
