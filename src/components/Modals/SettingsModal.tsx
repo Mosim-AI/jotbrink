@@ -16,6 +16,7 @@ import {
   Palette,
   Play,
   Power,
+  Puzzle,
   RotateCcw,
   Search,
   Settings,
@@ -54,6 +55,7 @@ import { useAllThemes } from '../../store/useTheme';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 import { AboutUpdateCard } from './AboutUpdateCard';
 import { FontSettingsSection } from './FontSettingsSection';
+import { PluginMarketplaceSection } from './PluginMarketplaceSection';
 import { ShortcutSettingsTab } from './ShortcutSettingsTab';
 
 export type SettingsSectionId =
@@ -61,6 +63,7 @@ export type SettingsSectionId =
   | 'appearance'
   | 'links'
   | 'shortcuts'
+  | 'plugins'
   | 'system'
   | 'about';
 
@@ -244,6 +247,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         label: t('settings.nav.shortcuts'),
         subtitle: t('settings.nav.shortcutsSubtitle'),
         keywords: `${t('settings.nav.shortcuts')} keyboard keybinding shortcut hotkey`,
+      },
+      {
+        id: 'plugins' as const,
+        group: 'primary' as const,
+        icon: Puzzle,
+        label: t('settings.nav.plugins'),
+        subtitle: t('settings.nav.pluginsSubtitle'),
+        keywords: `${t('settings.nav.plugins')} ${t('settings.nav.pluginsSubtitle')} plugin marketplace extension github sideload jbplugin waterfall`,
       },
       {
         id: 'system' as const,
@@ -1657,6 +1668,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </section>
               </div>
+            )}
+
+            {/* ═══ TAB 5: PLUGINS & MARKETPLACE ═══ */}
+            {activeTab === 'plugins' && (
+              <PluginMarketplaceSection
+                isDark={isDark}
+                active={open && activeTab === 'plugins'}
+              />
             )}
 
             {/* ═══ TAB 6: ABOUT (F1 — Unified __APP_VERSION__, Clean OpenCode Layout) ═══ */}
