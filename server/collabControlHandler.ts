@@ -4,13 +4,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { getCollabNetworkInfo } from './realtimeCollabHub.ts';
 import {
-  isLoopbackRemoteAddress,
-  type RuntimeServerMeta,
-} from './runtimeControlHandler.ts';
+  isAllowedLoopbackRequestOrigin,
+  isAllowedRequestOrigin,
+  isDirectLoopbackRequest,
+} from './requestSecurity.ts';
+import type { RuntimeServerMeta } from './runtimeControlHandler.ts';
 import {
   defaultDetectDocker,
   defaultSpawnRestartHelper,
-  isLoopbackOriginHeader,
   stripAnsi,
   type CommandResult,
   type ExecCommandFn,
@@ -931,8 +932,7 @@ export function createCollabControlHandler(
   };
 
   const enforceLoopbackPost = (req: IncomingMessage, res: ServerResponse): boolean => {
-    const remoteAddress = req.socket?.remoteAddress ?? null;
-    if (!isLoopbackRemoteAddress(remoteAddress)) {
+    if (!isDirectLoopbackRequest(req)) {
       sendJson(res, 403, {
         ok: false,
         code: 'LOOPBACK_ONLY',
@@ -940,7 +940,7 @@ export function createCollabControlHandler(
       });
       return false;
     }
-    if (!isLoopbackOriginHeader(req.headers.origin)) {
+    if (!isAllowedLoopbackRequestOrigin(req)) {
       sendJson(res, 403, {
         ok: false,
         code: 'INVALID_ORIGIN',
@@ -960,10 +960,18 @@ export function createCollabControlHandler(
     }
 
     const meta = options.getMeta();
-    const isLoopback = isLoopbackRemoteAddress(req.socket?.remoteAddress ?? null);
+    const isLoopback = isDirectLoopbackRequest(req);
 
     // GET /api/collab/network — enriched, 100% backward-compatible
     if (pathname === '/api/collab/network' && req.method === 'GET') {
+      if (!isAllowedRequestOrigin(req)) {
+        sendJson(res, 403, {
+          ok: false,
+          code: 'INVALID_ORIGIN',
+          error: 'Cross-origin collaboration network probe rejected',
+        });
+        return true;
+      }
       const forceRefresh =
         parsedUrl.searchParams.get('refresh') === '1' ||
         parsedUrl.searchParams.get('force') === '1';

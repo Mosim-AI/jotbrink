@@ -4,8 +4,14 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import {
+  isAllowedLoopbackRequestOrigin,
+  isDirectLoopbackRequest,
+  isLoopbackOriginHeader,
+} from './requestSecurity.ts';
 import type { RuntimeServerMeta } from './runtimeControlHandler.ts';
-import { isLoopbackRemoteAddress } from './runtimeControlHandler.ts';
+
+export { isLoopbackOriginHeader };
 
 export const DEFAULT_GITHUB_REPO = 'Mosim-AI/jotbrink';
 export const DEFAULT_CHECK_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -243,20 +249,6 @@ export function parseGitHubRepoSlug(repoUrl?: string | null): string | null {
     return httpsMatch[1];
   }
   return null;
-}
-
-export function isLoopbackOriginHeader(originHeader?: string | string[] | null): boolean {
-  if (!originHeader) return true; // Non-browser / same-origin GET without Origin header
-  const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader;
-  if (!origin || origin === 'null') return false;
-  try {
-    const parsed = new URL(origin);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
-    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
-  } catch {
-    return false;
-  }
 }
 
 export function defaultDetectDocker(): boolean {
@@ -1069,14 +1061,25 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
 
-    const remoteAddress = req.socket?.remoteAddress ?? null;
-    if (!isLoopbackRemoteAddress(remoteAddress)) {
+    if (!isDirectLoopbackRequest(req)) {
       res.statusCode = 403;
       res.end(
         JSON.stringify({
           ok: false,
           code: 'LOOPBACK_ONLY',
           error: 'Update endpoints are only accessible from localhost (127.0.0.1 / ::1)',
+        })
+      );
+      return true;
+    }
+
+    if (!isAllowedLoopbackRequestOrigin(req)) {
+      res.statusCode = 403;
+      res.end(
+        JSON.stringify({
+          ok: false,
+          code: 'INVALID_ORIGIN',
+          error: 'Cross-origin update requests are not allowed',
         })
       );
       return true;
@@ -1181,18 +1184,6 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
 
     // POST /api/runtime/update/apply — safe loopback one-click update & detached restart
     if (pathname === '/api/runtime/update/apply' && req.method === 'POST') {
-      if (!isLoopbackOriginHeader(req.headers?.origin)) {
-        res.statusCode = 403;
-        res.end(
-          JSON.stringify({
-            ok: false,
-            code: 'INVALID_ORIGIN',
-            error: 'Cross-origin update requests are not allowed',
-          })
-        );
-        return true;
-      }
-
       if (job.running || job.phase === 'restarting') {
         res.statusCode = 409;
         res.end(

@@ -20,6 +20,7 @@ import {
 } from './pluginHooks.ts';
 import { handlePluginsHttp } from './pluginsHandler.ts';
 import { attachRealtimeCollabServer } from './realtimeCollabHub.ts';
+import { isSafeContainedPath } from './requestSecurity.ts';
 import {
   createRuntimeControlHandler,
   getDefaultLogFilePath,
@@ -245,7 +246,7 @@ export function createJotbrinkServer(options: JotbrinkServerOptions = {}): Jotbr
             : reqPath.replace(/^\/+/, '');
       const candidate = path.resolve(distDir, mappedPath);
 
-      if (!candidate.startsWith(distDir)) {
+      if (!isSafeContainedPath(distDir, candidate)) {
         res.statusCode = 403;
         res.end('Forbidden');
         return;

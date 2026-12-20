@@ -11,8 +11,10 @@ import {
 } from '../src/core/agentRegistry.ts';
 import type { AgentProfile } from '../src/core/types.ts';
 import { resolveDataBaseDir } from './dataPaths.ts';
-import { isLoopbackRemoteAddress } from './runtimeControlHandler.ts';
-import { isLoopbackOriginHeader } from './updateHandler.ts';
+import {
+  isAllowedLoopbackRequestOrigin,
+  isDirectLoopbackRequest,
+} from './requestSecurity.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -657,7 +659,7 @@ export async function handleAgentBridgeHttp(
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
 
-  if (!isLoopbackRemoteAddress(req.socket?.remoteAddress)) {
+  if (!isDirectLoopbackRequest(req)) {
     res.statusCode = 403;
     res.end(
       JSON.stringify({
@@ -669,7 +671,7 @@ export async function handleAgentBridgeHttp(
     return true;
   }
 
-  if (req.method !== 'GET' && req.method !== 'HEAD' && !isLoopbackOriginHeader(req.headers?.origin)) {
+  if (!isAllowedLoopbackRequestOrigin(req)) {
     res.statusCode = 403;
     res.end(
       JSON.stringify({

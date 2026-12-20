@@ -2,7 +2,14 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { resolveDataBaseDir } from './dataPaths.ts';
-import { createUpdateHandler, isLoopbackOriginHeader, type UpdateHandlerOptions } from './updateHandler.ts';
+import {
+  isAllowedLoopbackRequestOrigin,
+  isDirectLoopbackRequest,
+  isLoopbackRemoteAddress,
+} from './requestSecurity.ts';
+import { createUpdateHandler, type UpdateHandlerOptions } from './updateHandler.ts';
+
+export { isLoopbackRemoteAddress };
 
 export interface RuntimeServerMeta {
   app: 'jotbrink';
@@ -35,17 +42,6 @@ export function getDefaultPidFilePath(): string {
 
 export function getDefaultLogFilePath(): string {
   return path.join(getDefaultRuntimeDir(), 'logs', 'server.log');
-}
-
-export function isLoopbackRemoteAddress(addr?: string | null): boolean {
-  if (!addr) return false;
-  const normalized = addr.trim().toLowerCase();
-  return (
-    normalized === '127.0.0.1' ||
-    normalized === '::1' ||
-    normalized === '::ffff:127.0.0.1' ||
-    normalized === 'localhost'
-  );
 }
 
 export async function writeRuntimePidFile(
@@ -116,7 +112,7 @@ export function createRuntimeControlHandler(options: RuntimeControlOptions) {
 
     if (pathname === '/api/runtime/status' && req.method === 'GET') {
       const meta = options.getMeta();
-      const isLoopback = isLoopbackRemoteAddress(req.socket?.remoteAddress);
+      const isLoopback = isDirectLoopbackRequest(req);
       const safeMeta = isLoopback
         ? meta
         : {
@@ -138,19 +134,19 @@ export function createRuntimeControlHandler(options: RuntimeControlOptions) {
     }
 
     if (pathname === '/api/runtime/shutdown' && req.method === 'POST') {
-      const remoteAddress = req.socket?.remoteAddress ?? null;
-      if (!isLoopbackRemoteAddress(remoteAddress)) {
+      if (!isDirectLoopbackRequest(req)) {
         res.statusCode = 403;
         res.end(
           JSON.stringify({
             ok: false,
+            code: 'LOOPBACK_ONLY',
             error: 'Shutdown is only allowed from localhost (127.0.0.1 / ::1)',
           })
         );
         return true;
       }
 
-      if (!isLoopbackOriginHeader(req.headers?.origin)) {
+      if (!isAllowedLoopbackRequestOrigin(req)) {
         res.statusCode = 403;
         res.end(
           JSON.stringify({
