@@ -1,5 +1,8 @@
 export {
   getExtensionRegistrySnapshot,
+  getWorkspaceViewById,
+  isPluginViewMode,
+  parsePluginViewId,
   registerCommand,
   registerExportFormat,
   registerInspectorSection,
@@ -8,9 +11,11 @@ export {
   registerOverlay,
   registerSidePanel,
   registerToolbarAction,
+  registerWorkspaceView,
   resetExtensionRegistry,
   resolveLocalizedExtensionText,
   subscribeExtensionRegistry,
+  toPluginViewMode,
   useCommandExtensions,
   useExportFormatExtensions,
   useExtensionRegistry,
@@ -19,6 +24,7 @@ export {
   useOverlayExtensions,
   useSidePanelExtensions,
   useToolbarActionExtensions,
+  useWorkspaceViewExtensions,
 } from './registry';
 
 export type {
@@ -39,4 +45,7 @@ export type {
   SidePanelExtension,
   ToolbarActionContext,
   ToolbarActionExtension,
+  WorkspaceViewContext,
+  WorkspaceViewExtension,
+  WorkspaceViewMountHandle,
 } from './registry';

@@ -5,10 +5,25 @@ import type {
   LayoutNode,
   LayoutResult,
   MindMapTheme,
+  PluginViewMode,
   Sheet,
   TopicNode,
   Workbook,
 } from '../types';
+
+export function isPluginViewMode(value: string | null | undefined): value is PluginViewMode {
+  return typeof value === 'string' && value.startsWith('plugin:') && value.length > 'plugin:'.length;
+}
+
+export function parsePluginViewId(value: string | null | undefined): string | null {
+  if (!isPluginViewMode(value)) return null;
+  return value.slice('plugin:'.length);
+}
+
+export function toPluginViewMode(viewId: string): PluginViewMode {
+  const normalized = viewId.startsWith('plugin:') ? viewId.slice('plugin:'.length) : viewId;
+  return `plugin:${normalized}`;
+}
 
 export type LocalizedExtensionText = string | ((locale: ResolvedLocale) => string);
 
@@ -121,6 +136,32 @@ export interface CommandExtension {
   run: (ctx: ExtensionUiContext) => void | Promise<void>;
 }
 
+export interface WorkspaceViewContext extends ExtensionUiContext {
+  isDark: boolean;
+  pane: 'left' | 'right';
+  isSecondaryView: boolean;
+  isActivePane: boolean;
+  requestActivatePane: (topicId?: string) => void;
+}
+
+export type WorkspaceViewMountHandle =
+  | void
+  | (() => void)
+  | {
+      update?: (ctx: WorkspaceViewContext) => void;
+      unmount?: () => void;
+    };
+
+export interface WorkspaceViewExtension {
+  id: string;
+  pluginId?: string;
+  order?: number;
+  title: LocalizedExtensionText;
+  icon?: string | React.ReactNode;
+  render?: (ctx: WorkspaceViewContext) => React.ReactNode;
+  mount?: (container: HTMLElement, ctx: WorkspaceViewContext) => WorkspaceViewMountHandle;
+}
+
 export interface ExtensionMeta {
   id: string;
   name?: string;
@@ -135,6 +176,7 @@ export interface JotbrinkExtensionBundle extends ExtensionMeta {
   inspectorSections?: InspectorSectionExtension[];
   exportFormats?: ExportFormatExtension[];
   commands?: CommandExtension[];
+  workspaceViews?: WorkspaceViewExtension[];
   onMount?: () => void;
   onUnmount?: () => void;
 }
@@ -148,6 +190,7 @@ export interface ExtensionRegistrySnapshot {
   inspectorSections: readonly InspectorSectionExtension[];
   exportFormats: readonly ExportFormatExtension[];
   commands: readonly CommandExtension[];
+  workspaceViews: readonly WorkspaceViewExtension[];
 }
 
 type RegistryListener = () => void;
@@ -160,6 +203,7 @@ const toolbarActionMap = new Map<string, ToolbarActionExtension>();
 const inspectorSectionMap = new Map<string, InspectorSectionExtension>();
 const exportFormatMap = new Map<string, ExportFormatExtension>();
 const commandMap = new Map<string, CommandExtension>();
+const workspaceViewMap = new Map<string, WorkspaceViewExtension>();
 
 const listeners = new Set<RegistryListener>();
 
@@ -181,6 +225,7 @@ function buildSnapshot(): ExtensionRegistrySnapshot {
     inspectorSections: Object.freeze(sortByOrder(inspectorSectionMap.values())),
     exportFormats: Object.freeze(sortByOrder(exportFormatMap.values())),
     commands: Object.freeze(sortByOrder(commandMap.values())),
+    workspaceViews: Object.freeze(sortByOrder(workspaceViewMap.values())),
   });
 }
 
@@ -246,6 +291,14 @@ export function registerCommand(extension: CommandExtension): () => void {
   return registerInMap(commandMap, extension);
 }
 
+export function registerWorkspaceView(extension: WorkspaceViewExtension): () => void {
+  return registerInMap(workspaceViewMap, extension);
+}
+
+export function getWorkspaceViewById(viewId: string): WorkspaceViewExtension | undefined {
+  return workspaceViewMap.get(viewId);
+}
+
 export function registerJotbrinkExtension(bundle: JotbrinkExtensionBundle): () => void {
   const meta: ExtensionMeta = {
     id: bundle.id,
@@ -274,6 +327,9 @@ export function registerJotbrinkExtension(bundle: JotbrinkExtensionBundle): () =
   }
   for (const item of bundle.commands ?? []) {
     commandMap.set(item.id, item);
+  }
+  for (const item of bundle.workspaceViews ?? []) {
+    workspaceViewMap.set(item.id, item);
   }
 
   emitChange();
@@ -308,6 +364,9 @@ export function registerJotbrinkExtension(bundle: JotbrinkExtensionBundle): () =
     for (const item of bundle.commands ?? []) {
       if (commandMap.get(item.id) === item) commandMap.delete(item.id);
     }
+    for (const item of bundle.workspaceViews ?? []) {
+      if (workspaceViewMap.get(item.id) === item) workspaceViewMap.delete(item.id);
+    }
 
     emitChange();
     bundle.onUnmount?.();
@@ -323,6 +382,7 @@ export function resetExtensionRegistry(): void {
   inspectorSectionMap.clear();
   exportFormatMap.clear();
   commandMap.clear();
+  workspaceViewMap.clear();
   emitChange();
 }
 
@@ -360,4 +420,8 @@ export function useExportFormatExtensions(): readonly ExportFormatExtension[] {
 
 export function useCommandExtensions(): readonly CommandExtension[] {
   return useExtensionRegistry().commands;
+}
+
+export function useWorkspaceViewExtensions(): readonly WorkspaceViewExtension[] {
+  return useExtensionRegistry().workspaceViews;
 }

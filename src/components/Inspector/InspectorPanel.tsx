@@ -33,9 +33,13 @@ import {
   X,
 } from 'lucide-react';
 import {
+  resolveLocalizedExtensionText,
+  toPluginViewMode,
   useInspectorSectionExtensions,
+  useWorkspaceViewExtensions,
   type InspectorSectionContext,
 } from '../../core/extensions';
+import { PluginIcon } from '../Plugins/PluginWorkspaceHost';
 import { compressImageFileToAttachment } from '../../core/imageUtils';
 import { getLinkDisplayModeMeta } from '../../core/linkDisplay';
 import {
@@ -224,10 +228,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 }) => {
   const { t, locale } = useI18n();
   const inspectorSectionExtensions = useInspectorSectionExtensions();
+  const workspaceViewExtensions = useWorkspaceViewExtensions();
   const inspectorOpen = useWorkbookStore((s) => s.inspectorOpen);
   const setInspectorOpen = useWorkbookStore((s) => s.setInspectorOpen);
   const workbook = useWorkbookStore((s) => s.workbook);
   const viewMode = useWorkbookStore((s) => s.viewMode);
+  const splitMode = useWorkbookStore((s) => s.splitMode);
+  const secondaryViewKind = useWorkbookStore((s) => s.secondaryViewKind);
+  const setSplitMode = useWorkbookStore((s) => s.setSplitMode);
+  const setSecondaryViewKind = useWorkbookStore((s) => s.setSecondaryViewKind);
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
   const selectedTopicIds = useWorkbookStore((s) => s.selectedTopicIds);
 
@@ -1767,6 +1776,63 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   {t('structure.outliner')}
                 </button>
               </div>
+              {workspaceViewExtensions.length > 0 && (
+                <div
+                  data-inspector-plugin-views
+                  className="mt-2.5 border-t border-slate-400/15 pt-2.5"
+                >
+                  <div className="mb-1.5 text-[11px] font-semibold opacity-75">
+                    {t('plugin.runtime.viewsHeading')}
+                  </div>
+                  <div className="space-y-1.5">
+                    {workspaceViewExtensions.map((ext) => {
+                      const modeKey = toPluginViewMode(ext.id);
+                      const title = resolveLocalizedExtensionText(ext.title, locale, ext.id);
+                      const isPrimaryActive = viewMode === modeKey;
+                      const isSplitActive =
+                        splitMode === 'view' && secondaryViewKind === modeKey;
+                      return (
+                        <div key={ext.id} className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            data-inspector-plugin-view={ext.id}
+                            onClick={() => setViewMode(modeKey)}
+                            className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-xs font-semibold transition ${
+                              isPrimaryActive
+                                ? 'border-indigo-500 bg-indigo-600 text-white'
+                                : isDark
+                                  ? 'border-slate-700 bg-slate-900 hover:bg-slate-800'
+                                  : 'border-slate-200 bg-white hover:bg-slate-100'
+                            }`}
+                          >
+                            <PluginIcon icon={ext.icon} className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{title}</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-inspector-plugin-view-split={ext.id}
+                            title={t('plugin.runtime.openInSplit')}
+                            onClick={() => {
+                              void setSplitMode('view', { keepNotePane: true }).then(() => {
+                                setSecondaryViewKind(modeKey);
+                              });
+                            }}
+                            className={`flex shrink-0 items-center justify-center rounded-lg border p-1.5 transition ${
+                              isSplitActive
+                                ? 'border-indigo-500 bg-indigo-500/15 text-indigo-500'
+                                : isDark
+                                  ? 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            <Columns2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {viewMode === 'canvas' && isLogicStructure(sheet.structure) && (
                 <div className="mt-2.5 border-t border-slate-400/15 pt-2.5">
                   <div className="mb-1.5 text-[11px] font-semibold opacity-75">

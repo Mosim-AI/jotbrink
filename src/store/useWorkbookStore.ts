@@ -61,6 +61,7 @@ import type {
   NodeSize,
   RelationshipItem,
   SearchFilterState,
+  SecondaryViewKind,
   StrokeItem,
   StructureType,
   SummaryItem,
@@ -128,13 +129,24 @@ const PLACEHOLDER_TITLES = new Set([
 ]);
 
 export type SplitMode = 'off' | 'workbook' | 'view' | 'note';
-export type SecondaryViewKind =
-  | 'mind-map'
-  | 'logic-right'
-  | 'logic-left'
-  | 'tree-chart'
-  | 'tree-table'
-  | 'outliner';
+export type { SecondaryViewKind };
+
+export interface TopicBatchPatchInput {
+  sheetId?: string;
+  topicId: string;
+  patch: {
+    title?: string;
+    titleManuallyEdited?: boolean;
+    labels?: string[];
+    addLabels?: string[];
+    removeLabels?: string[];
+    taskStatus?: TaskStatus;
+    markers?: string[];
+    toggleMarkers?: string[];
+    priority?: number | null;
+    note?: string;
+  };
+}
 
 export interface CanvasGroupMoveItem {
   topicId: string;
@@ -590,7 +602,12 @@ interface WorkbookState {
   jumpToMatch: (sheetId: string, topicId: string) => void;
 
   // Smart Link Paste & Card Controls
-  pasteUrls: (urls: string[], targetTopicId?: string | null) => void;
+  pasteUrls: (
+    urls: string[],
+    targetTopicId?: string | null,
+    options?: { sheetId?: string }
+  ) => string[];
+  applyTopicsPatch: (items: TopicBatchPatchInput[]) => number;
   attachLinkToTopic: (topicId: string, url: string) => void;
   setTopicLinkDisplayOverride: (topicId: string, mode: 'inherit' | LinkDisplayMode) => void;
   batchSetTopicLinkDisplayOverride: (ids: string[], mode: 'inherit' | LinkDisplayMode) => void;
@@ -4336,24 +4353,28 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
     // Smart Link Paste & Card Controls
     // Inserts pasted URL(s) as child node(s) under the selected topic (or creates root on an empty canvas).
-    pasteUrls: (urls, targetTopicId) => {
-      if (urls.length === 0) return;
+    pasteUrls: (urls, targetTopicId, options) => {
+      if (urls.length === 0) return [];
       const autoFetch = useSettingsStore.getState().settings.autoFetchLinkOnPaste;
       const wb = get().workbook;
-      const activeSheet = getActiveSheet(wb);
+      const targetSheet =
+        (options?.sheetId ? wb.sheets.find((s) => s.id === options.sheetId) : undefined) ??
+        getActiveSheet(wb);
+      const isTargetActiveSheet = targetSheet.id === wb.activeSheetId;
       const selectedId =
-        targetTopicId && activeSheet.topics[targetTopicId]
+        targetTopicId && targetSheet.topics[targetTopicId]
           ? targetTopicId
-          : get().selectedTopicId && activeSheet.topics[get().selectedTopicId!]
+          : isTargetActiveSheet && get().selectedTopicId && targetSheet.topics[get().selectedTopicId!]
             ? get().selectedTopicId!
-            : hasRootTopic(activeSheet)
-              ? activeSheet.rootTopicId
+            : hasRootTopic(targetSheet)
+              ? targetSheet.rootTopicId
               : null;
 
       const createdPairs: { topicId: string; url: string }[] = [];
 
       commit((draft) => {
-        const sheet = getActiveSheet(draft);
+        const sheet =
+          draft.sheets.find((s) => s.id === targetSheet.id) ?? getActiveSheet(draft);
         const parentId =
           selectedId && sheet.topics[selectedId]
             ? selectedId
@@ -4414,11 +4435,13 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
       if (createdPairs.length > 0) {
         const last = createdPairs[createdPairs.length - 1];
-        set({
-          selectedTopicId: last.topicId,
-          selectedTopicIds: [last.topicId],
-          editingTopicId: null,
-        });
+        if (isTargetActiveSheet) {
+          set({
+            selectedTopicId: last.topicId,
+            selectedTopicIds: [last.topicId],
+            editingTopicId: null,
+          });
+        }
         if (autoFetch) {
           get().showToast(
             createdPairs.length === 1
@@ -4426,10 +4449,151 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
               : t('store.link.pastedBatch', { count: createdPairs.length })
           );
           for (const pair of createdPairs) {
-            triggerMetadataFetch(wb.id, activeSheet.id, pair.topicId, pair.url);
+            triggerMetadataFetch(wb.id, targetSheet.id, pair.topicId, pair.url);
           }
         }
       }
+      return createdPairs.map((pair) => pair.topicId);
+    },
+
+    applyTopicsPatch: (items) => {
+      if (!Array.isArray(items) || items.length === 0) return 0;
+      const updatedTopicIds = new Set<string>();
+
+      commit((draft) => {
+        for (const item of items) {
+          const sheet =
+            (item.sheetId ? draft.sheets.find((s) => s.id === item.sheetId) : undefined) ??
+            getActiveSheet(draft);
+          const node = sheet.topics[item.topicId];
+          if (!node) continue;
+
+          const { patch } = item;
+          let changed = false;
+
+          if (typeof patch.title === 'string') {
+            if (node.title !== patch.title) {
+              node.title = patch.title;
+              changed = true;
+            }
+            const nextManual = patch.titleManuallyEdited ?? true;
+            if (node.titleManuallyEdited !== nextManual) {
+              node.titleManuallyEdited = nextManual;
+              changed = true;
+            }
+          }
+
+          if (patch.taskStatus !== undefined) {
+            const nextStatus = patch.taskStatus === 'none' ? undefined : patch.taskStatus;
+            if (node.taskStatus !== nextStatus) {
+              node.taskStatus = nextStatus;
+              changed = true;
+            }
+          }
+
+          if (patch.note !== undefined) {
+            const nextNote = patch.note.trim().length > 0 ? patch.note : undefined;
+            if (node.note !== nextNote) {
+              node.note = nextNote;
+              changed = true;
+            }
+          }
+
+          if (Array.isArray(patch.labels)) {
+            const cleaned = Array.from(
+              new Set(
+                patch.labels
+                  .map((l) => l.trim().replace(/^#/, ''))
+                  .filter((l) => l.length > 0)
+              )
+            );
+            node.labels = cleaned.length > 0 ? cleaned : undefined;
+            changed = true;
+          } else {
+            let labels = [...(node.labels ?? [])];
+            let labelsChanged = false;
+            if (Array.isArray(patch.addLabels) && patch.addLabels.length > 0) {
+              for (const raw of patch.addLabels) {
+                const label = raw.trim().replace(/^#/, '');
+                if (label && !labels.includes(label)) {
+                  labels.push(label);
+                  labelsChanged = true;
+                }
+              }
+            }
+            if (Array.isArray(patch.removeLabels) && patch.removeLabels.length > 0) {
+              const removeSet = new Set(
+                patch.removeLabels
+                  .map((l) => l.trim().replace(/^#/, ''))
+                  .filter((l) => l.length > 0)
+              );
+              const filtered = labels.filter((l) => !removeSet.has(l));
+              if (filtered.length !== labels.length) {
+                labels = filtered;
+                labelsChanged = true;
+              }
+            }
+            if (labelsChanged) {
+              node.labels = labels.length > 0 ? labels : undefined;
+              changed = true;
+            }
+          }
+
+          if (Array.isArray(patch.markers)) {
+            const cleaned = Array.from(
+              new Set(patch.markers.map((m) => m.trim()).filter((m) => m.length > 0))
+            );
+            node.markers = cleaned.length > 0 ? cleaned : undefined;
+            changed = true;
+          } else {
+            let markers = [...(node.markers ?? [])];
+            let markersChanged = false;
+            if (patch.priority !== undefined) {
+              const withoutPriority = markers.filter((m) => !m.startsWith('priority-'));
+              if (
+                patch.priority !== null &&
+                Number.isInteger(patch.priority) &&
+                patch.priority >= 1 &&
+                patch.priority <= 7
+              ) {
+                markers = [`priority-${patch.priority}`, ...withoutPriority];
+              } else {
+                markers = withoutPriority;
+              }
+              markersChanged = true;
+            }
+            if (Array.isArray(patch.toggleMarkers) && patch.toggleMarkers.length > 0) {
+              for (const markerId of patch.toggleMarkers) {
+                markers = toggleMarkerList(markers, markerId);
+              }
+              markersChanged = true;
+            }
+            if (markersChanged) {
+              node.markers = markers.length > 0 ? markers : undefined;
+              changed = true;
+            }
+          }
+
+          if (changed) {
+            updatedTopicIds.add(node.id);
+          }
+        }
+      });
+
+      if (updatedTopicIds.size > 0) {
+        set((state) => {
+          const nextSizes = { ...state.measuredSizes };
+          for (const id of updatedTopicIds) {
+            delete nextSizes[id];
+          }
+          return {
+            measuredSizes: nextSizes,
+            measureEpoch: state.measureEpoch + 1,
+          };
+        });
+      }
+
+      return updatedTopicIds.size;
     },
 
     attachLinkToTopic: (topicId, url) => {

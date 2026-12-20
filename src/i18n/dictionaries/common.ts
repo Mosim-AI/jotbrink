@@ -804,4 +804,33 @@ export const commonMessages = {
   'collab.op.reorderInkUp': { en: 'Moved ink layer up', 'zh-TW': '塗鴉圖層上移一層' },
   'collab.op.reorderInkDown': { en: 'Moved ink layer down', 'zh-TW': '塗鴉圖層下移一層' },
   'collab.op.deleteInk': { en: 'Deleted ink layer', 'zh-TW': '刪除塗鴉圖層' },
+
+  // ── Plugin Runtime & Workspace Views ──
+  'plugin.runtime.errorTitle': { en: 'Plugin encountered an error', 'zh-TW': '插件發生執行錯誤' },
+  'plugin.runtime.errorDesc': {
+    en: 'The plugin "{name}" crashed while rendering. Your mind map data is completely safe.',
+    'zh-TW': '插件「{name}」在渲染時發生錯誤，您的心智圖資料完全不受影響。',
+  },
+  'plugin.runtime.disablePlugin': { en: 'Disable this plugin', 'zh-TW': '停用此插件' },
+  'plugin.runtime.disabledToast': { en: 'Disabled plugin "{name}"', 'zh-TW': '已停用插件「{name}」' },
+  'plugin.runtime.backToCanvas': { en: 'Return to Canvas', 'zh-TW': '返回心智圖畫布' },
+  'plugin.runtime.viewUnavailableTitle': { en: 'Plugin view unavailable', 'zh-TW': '找不到此插件視圖' },
+  'plugin.runtime.viewUnavailableDesc': {
+    en: 'The plugin providing this view may have been disabled or uninstalled.',
+    'zh-TW': '提供此視圖的插件可能已停用或移除。',
+  },
+  'plugin.runtime.viewsHeading': { en: 'Plugin Views', 'zh-TW': '插件視圖' },
+  'plugin.runtime.openInSplit': { en: 'Open in right split pane', 'zh-TW': '於右側分屏開啟' },
+  'plugin.runtime.cmdSwitchView': {
+    en: 'Switch to Plugin View: {title}',
+    'zh-TW': '切換至插件視圖：{title}',
+  },
+  'plugin.runtime.cmdSplitView': {
+    en: 'Open Plugin View in Split: {title}',
+    'zh-TW': '於右側分屏開啟插件視圖：{title}',
+  },
+  'plugin.runtime.cmdKeywords': {
+    en: 'plugin view extension',
+    'zh-TW': '插件 視圖 擴充 外掛',
+  },
 } as const satisfies Record<string, BilingualEntry>;

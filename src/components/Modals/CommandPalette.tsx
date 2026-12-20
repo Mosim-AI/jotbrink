@@ -39,9 +39,12 @@ import {
 } from 'lucide-react';
 import {
   resolveLocalizedExtensionText,
+  toPluginViewMode,
   useCommandExtensions,
+  useWorkspaceViewExtensions,
   type ExtensionUiContext,
 } from '../../core/extensions';
+import { PluginIcon } from '../Plugins/PluginWorkspaceHost';
 import { getShortcutDisplayForAction } from '../../core/shortcuts';
 import { getThemeDisplayName, type MindMapTheme } from '../../core/themes';
 import { getActiveSheet, getFallbackTopicId, hasRootTopic } from '../../core/treeOps';
@@ -101,6 +104,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
   const selectedTopicIds = useWorkbookStore((s) => s.selectedTopicIds);
   const commandExtensions = useCommandExtensions();
+  const workspaceViewExtensions = useWorkspaceViewExtensions();
   const focusedTopicId = useWorkbookStore((s) => s.focusedTopicId);
 
   const addChild = useWorkbookStore((s) => s.addChild);
@@ -135,6 +139,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const openSearch = useWorkbookStore((s) => s.openSearch);
   const createSafetySnapshot = useWorkbookStore((s) => s.createSafetySnapshot);
   const setSplitMode = useWorkbookStore((s) => s.setSplitMode);
+  const setSecondaryViewKind = useWorkbookStore((s) => s.setSecondaryViewKind);
   const openNoteInSplit = useWorkbookStore((s) => s.openNoteInSplit);
 
   const [query, setQuery] = useState('');
@@ -383,6 +388,33 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: <AlignLeft className="h-4 w-4 text-indigo-500" />,
         run: () => setViewMode('outliner'),
       },
+      ...workspaceViewExtensions.flatMap((ext) => {
+        const modeKey = toPluginViewMode(ext.id);
+        const viewTitle = resolveLocalizedExtensionText(ext.title, locale, ext.id);
+        const baseKeywords = `${viewTitle} ${ext.id} ${t('plugin.runtime.cmdKeywords')}`;
+        return [
+          {
+            id: `plugin-view-${ext.id}`,
+            group: t('plugin.runtime.viewsHeading'),
+            label: t('plugin.runtime.cmdSwitchView', { title: viewTitle }),
+            keywords: baseKeywords,
+            icon: <PluginIcon icon={ext.icon} className="h-4 w-4 text-indigo-500" />,
+            run: () => setViewMode(modeKey),
+          },
+          {
+            id: `plugin-view-split-${ext.id}`,
+            group: t('palette.group.split'),
+            label: t('plugin.runtime.cmdSplitView', { title: viewTitle }),
+            keywords: `${baseKeywords} split`,
+            icon: <Columns2 className="h-4 w-4 text-indigo-500" />,
+            run: () => {
+              void setSplitMode('view', { keepNotePane: true }).then(() => {
+                setSecondaryViewKind(modeKey);
+              });
+            },
+          },
+        ];
+      }),
 
       // Focus & Productivity
       {
@@ -713,6 +745,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     selectedTopicId,
     selectedTopicIds,
     commandExtensions,
+    workspaceViewExtensions,
     activeId,
     customKeybindings,
     sheet.topics,
@@ -753,6 +786,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onOpenHistory,
     createSafetySnapshot,
     setSplitMode,
+    setSecondaryViewKind,
     openNoteInSplit,
     onOpenInsertLink,
     onOpenTemplates,

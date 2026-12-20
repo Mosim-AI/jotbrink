@@ -32,6 +32,7 @@ import {
   useSidePanelExtensions,
   type ExtensionUiContext,
 } from './core/extensions';
+import { initPluginLoader } from './core/plugins/pluginLoader';
 import { usePwaStore } from './core/pwaSupport';
 import { matchesShortcutEvent } from './core/shortcuts';
 import { getActiveSheet, getFallbackTopicId } from './core/treeOps';
@@ -130,6 +131,22 @@ export const App: React.FC = () => {
   useEffect(() => {
     void initApp();
   }, [initApp]);
+
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    let cancelled = false;
+    void initPluginLoader().then((dispose) => {
+      if (cancelled) {
+        dispose();
+      } else {
+        cleanup = dispose;
+      }
+    });
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  }, []);
 
   // Phase 14: Sync native standalone App window titlebar & Alt+Tab title with active workbook name
   useEffect(() => {

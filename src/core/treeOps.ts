@@ -31,6 +31,7 @@ export function createNewSheet(
   themeId = 'rainbow-light'
 ): Sheet {
   const resolvedTitle = title ?? t('sheet.new');
+  const now = Date.now();
   const rootId = createTopicId();
   const c1 = createTopicId();
   const c2 = createTopicId();
@@ -48,6 +49,7 @@ export function createNewSheet(
         title: resolvedTitle,
         parentId: null,
         childrenIds: [c1, c2],
+        createdAt: now,
       },
       [c1]: {
         id: c1,
@@ -55,6 +57,7 @@ export function createNewSheet(
         parentId: rootId,
         childrenIds: [],
         side: 'right',
+        createdAt: now,
       },
       [c2]: {
         id: c2,
@@ -62,6 +65,7 @@ export function createNewSheet(
         parentId: rootId,
         childrenIds: [],
         side: 'left',
+        createdAt: now,
       },
     },
   };
@@ -82,6 +86,7 @@ export function createBlankWorkbook(name?: string, structure: StructureType = 'm
       title: resolvedName,
       parentId: null,
       childrenIds: [c1, c2, c3],
+      createdAt: now,
     },
     [c1]: {
       id: c1,
@@ -89,6 +94,7 @@ export function createBlankWorkbook(name?: string, structure: StructureType = 'm
       parentId: rootId,
       childrenIds: [],
       side: 'right',
+      createdAt: now,
     },
     [c2]: {
       id: c2,
@@ -96,6 +102,7 @@ export function createBlankWorkbook(name?: string, structure: StructureType = 'm
       parentId: rootId,
       childrenIds: [],
       side: 'right',
+      createdAt: now,
     },
     [c3]: {
       id: c3,
@@ -103,6 +110,7 @@ export function createBlankWorkbook(name?: string, structure: StructureType = 'm
       parentId: rootId,
       childrenIds: [],
       side: 'left',
+      createdAt: now,
     },
   };
 
@@ -554,6 +562,7 @@ export function createRootTopic(sheet: Sheet, options: AddTopicOptions = {}): st
     parentId: null,
     childrenIds: [],
     link: options.link,
+    createdAt: Date.now(),
   };
   sheet.rootTopicId = id;
   return id;
@@ -613,6 +622,7 @@ export function addChildTopic(
     childrenIds: [],
     side,
     link: options.link,
+    createdAt: Date.now(),
   };
 
   parent.collapsed = false;
@@ -651,6 +661,7 @@ export function addSiblingTopic(
     childrenIds: [],
     side: isLevel1 ? (options.side ?? target.side ?? 'right') : undefined,
     link: options.link,
+    createdAt: Date.now(),
   };
 
   const insertIndex = position === 'before' ? idx : idx + 1;
@@ -671,6 +682,7 @@ export function addFloatingTopic(
     title: title ?? t('topic.floating'),
     parentId: null,
     childrenIds: [],
+    createdAt: Date.now(),
   };
   if (!sheet.floatingTopics) sheet.floatingTopics = [];
   sheet.floatingTopics.push({ topicId: id, x, y });

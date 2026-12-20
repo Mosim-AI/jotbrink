@@ -9,8 +9,16 @@ import {
   Table2,
   X,
 } from 'lucide-react';
+import {
+  isPluginViewMode,
+  parsePluginViewId,
+  resolveLocalizedExtensionText,
+  toPluginViewMode,
+  useWorkspaceViewExtensions,
+  type WorkspaceViewContext,
+} from '../../core/extensions';
 import { getActiveSheet } from '../../core/treeOps';
-import type { StructureType, Workbook } from '../../core/types';
+import type { StructureType, ViewMode, Workbook } from '../../core/types';
 import { useI18n } from '../../i18n';
 import { useResolvedTheme } from '../../store/useTheme';
 import {
@@ -22,6 +30,7 @@ import { MindMapCanvas, type MindMapCanvasHandle } from '../Canvas/MindMapCanvas
 import { OutlinerView } from '../Outliner/OutlinerView';
 import { DrillDownBar } from '../Overlays/DrillDownBar';
 import { ZenOverlay } from '../Overlays/ZenOverlay';
+import { PluginIcon, PluginWorkspaceHost } from '../Plugins/PluginWorkspaceHost';
 import { SearchFilterBar } from '../Search/SearchFilterBar';
 import { BottomBar } from '../Toolbar/BottomBar';
 import { TreeTableView } from '../TreeTable/TreeTableView';
@@ -54,10 +63,12 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
   onActivate,
   onCloseSplit,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const localCanvasRef = useRef<MindMapCanvasHandle>(null);
+  const workspaceViewExtensions = useWorkspaceViewExtensions();
 
   const storeViewMode = useWorkbookStore((s) => s.viewMode);
+  const setViewMode = useWorkbookStore((s) => s.setViewMode);
   const workbookRuntimes = useWorkbookStore((s) => s.workbookRuntimes);
   const workbookList = useWorkbookStore((s) => s.workbookList);
   const secondaryViewKind = useWorkbookStore((s) => s.secondaryViewKind);
@@ -125,16 +136,20 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
   const isDark = theme.isDark;
   const topicCount = Object.keys(sheet.topics).length;
 
-  const paneViewMode = isSecondaryView
+  const paneViewMode: ViewMode = isSecondaryView
     ? secondaryViewKind === 'outliner'
       ? 'outliner'
-      : 'canvas'
+      : isPluginViewMode(secondaryViewKind)
+        ? secondaryViewKind
+        : 'canvas'
     : isActivePane
       ? storeViewMode
       : workbookRuntimes[workbook.id]?.viewMode ?? 'canvas';
 
+  const activePluginViewId = parsePluginViewId(paneViewMode);
+
   const effectiveStructure: StructureType = isSecondaryView
-    ? secondaryViewKind === 'outliner'
+    ? secondaryViewKind === 'outliner' || isPluginViewMode(secondaryViewKind)
       ? sheet.structure
       : secondaryViewKind
     : sheet.structure;
@@ -251,11 +266,11 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
       {/* Dual-View Synchronized Second Perspective Header */}
       {showDualViewHeader && (
         <div className={`z-20 flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs ${headerCls}`}>
-          <div className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            <span className="font-bold">{t('split.workspace.syncViewTitle')}</span>
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+            <span className="shrink-0 font-bold">{t('split.workspace.syncViewTitle')}</span>
             <div
-              className={`ml-1 flex items-center rounded-lg p-0.5 text-[11px] font-semibold ${
+              className={`ml-1 flex shrink-0 items-center rounded-lg p-0.5 text-[11px] font-semibold ${
                 isDark ? 'bg-slate-800' : 'bg-slate-200/75'
               }`}
             >
@@ -274,7 +289,7 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
                   data-secondary-view-btn={opt.id}
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={() => setSecondaryViewKind(opt.id)}
-                  className={`flex items-center gap-1 rounded-md px-2 py-0.5 transition ${
+                  className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 transition ${
                     secondaryViewKind === opt.id
                       ? isDark
                         ? 'bg-indigo-600 text-white'
@@ -286,6 +301,29 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
                   <span>{opt.label}</span>
                 </button>
               ))}
+              {workspaceViewExtensions.map((ext) => {
+                const viewModeKey = toPluginViewMode(ext.id);
+                const label = resolveLocalizedExtensionText(ext.title, locale, ext.id);
+                return (
+                  <button
+                    key={viewModeKey}
+                    type="button"
+                    data-secondary-view-btn={viewModeKey}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={() => setSecondaryViewKind(viewModeKey)}
+                    className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 transition ${
+                      secondaryViewKind === viewModeKey
+                        ? isDark
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-white text-indigo-600 shadow-xs'
+                        : 'opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    <PluginIcon icon={ext.icon} className="h-3 w-3 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
           <button
@@ -293,7 +331,7 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
             onMouseDown={(e) => e.stopPropagation()}
             onClick={onCloseSplit}
             title={t('split.workspace.closeSplitViewTitle')}
-            className="rounded-md p-1 opacity-65 hover:bg-slate-500/15 hover:opacity-100"
+            className="shrink-0 rounded-md p-1 opacity-65 hover:bg-slate-500/15 hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -314,7 +352,36 @@ export const WorkspacePane: React.FC<WorkspacePaneProps> = ({
           />
         )}
 
-        {paneViewMode === 'outliner' ? (
+        {activePluginViewId ? (
+          (() => {
+            const pluginViewCtx: WorkspaceViewContext = {
+              workbook,
+              sheet,
+              theme,
+              isDark,
+              locale,
+              pane,
+              isSecondaryView,
+              isActivePane,
+              selectedTopicId,
+              selectedTopicIds,
+              requestActivatePane: onActivate,
+            };
+            return (
+              <PluginWorkspaceHost
+                viewId={activePluginViewId}
+                ctx={pluginViewCtx}
+                onFallbackToCanvas={() => {
+                  if (isSecondaryView) {
+                    setSecondaryViewKind('tree-table');
+                  } else {
+                    setViewMode('canvas');
+                  }
+                }}
+              />
+            );
+          })()
+        ) : paneViewMode === 'outliner' ? (
           <OutlinerView
             isActivePane={isActivePane}
             workbookOverride={workbook}

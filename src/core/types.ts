@@ -9,7 +9,18 @@ export type StructureType =
 
 export type LogicLineStyle = 'elbow' | 'curve';
 
-export type ViewMode = 'canvas' | 'outliner';
+export type PluginViewMode = `plugin:${string}`;
+
+export type ViewMode = 'canvas' | 'outliner' | PluginViewMode;
+
+export type SecondaryViewKind =
+  | 'mind-map'
+  | 'logic-right'
+  | 'logic-left'
+  | 'tree-chart'
+  | 'tree-table'
+  | 'outliner'
+  | PluginViewMode;
 
 export type LinkDisplayMode = 'both' | 'title-only' | 'thumbnail-only' | 'url-raw';
 
@@ -400,6 +411,8 @@ export interface TopicNode {
   note?: string;
   image?: TopicImageAttachment;
   callout?: TopicCallout;
+  /** Optional node creation epoch (ms) for time-based views such as waterfall plugins. */
+  createdAt?: number;
   /** Generic namespaced metadata bag for registered extensions (JSON-serializable). */
   extensions?: Record<string, unknown>;
 }
