@@ -263,8 +263,8 @@ export function containsUnsafeHtml(text: string): boolean {
   return UNSAFE_HTML_PATTERNS.some((re) => re.test(text));
 }
 
-export function isValidHttpsUrl(raw: string): boolean {
-  if (!raw || raw.length > 512 || CONTROL_CHAR_REGEX.test(raw)) return false;
+export function isValidHttpsUrl(raw: string, maxLength = 512): boolean {
+  if (!raw || raw.length > maxLength || CONTROL_CHAR_REGEX.test(raw)) return false;
   try {
     const parsed = new URL(raw);
     if (parsed.protocol !== 'https:') return false;

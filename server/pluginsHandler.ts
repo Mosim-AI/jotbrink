@@ -215,15 +215,20 @@ export function verifySha256Hex(buffer: Buffer, expectedHex: string): boolean {
   return crypto.timingSafeEqual(expectedBuf, actualBuf);
 }
 
+const MAX_REMOTE_HTTPS_URL_LENGTH = 4096;
+
 /**
  * Strictly validates that a remote URL is HTTPS and does not target localhost,
  * internal hostnames, or private IP addresses (anti-SSRF).
+ *
+ * Allows longer URLs (up to 4096 chars) because CDN / GitHub Releases 302
+ * redirects carry signed SAS/JWT query strings that routinely exceed 512 chars.
  */
 export async function assertSafePluginHttpsUrl(
   rawUrl: string,
   options?: { skipDns?: boolean }
 ): Promise<URL> {
-  if (!isValidHttpsUrl(rawUrl)) {
+  if (!isValidHttpsUrl(rawUrl, MAX_REMOTE_HTTPS_URL_LENGTH)) {
     throw new PluginApiError(
       400,
       'INVALID_URL',

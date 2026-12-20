@@ -315,6 +315,19 @@ describe('Wave 1B: Plugin Manager Backend & Security APIs (/api/plugins/*)', () 
     });
     expect(res.statusCode).toBe(400);
     expect(res.json?.code).toBe('SSRF_BLOCKED');
+
+    // Signed CDN redirect URLs (e.g. GitHub Releases -> release-assets.githubusercontent.com)
+    // routinely exceed 512 characters and must be allowed up to 4096 chars.
+    const longSignedUrl =
+      'https://release-assets.githubusercontent.com/github-production-release-asset/123456/asset?sig=' +
+      'a'.repeat(900);
+    await expect(assertSafePluginHttpsUrl(longSignedUrl, { skipDns: true })).resolves.toBeInstanceOf(URL);
+
+    // Overly long URLs (> 4096 chars) should still be rejected.
+    const tooLongUrl = 'https://release-assets.githubusercontent.com/asset?sig=' + 'a'.repeat(4100);
+    await expect(assertSafePluginHttpsUrl(tooLongUrl, { skipDns: true })).rejects.toMatchObject({
+      code: 'INVALID_URL',
+    });
   });
 
   it('blocks Zip-Slip traversal, symlinks, SHA-256 mismatch, and missing manifest entry files', async () => {
