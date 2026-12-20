@@ -1,0 +1,306 @@
+{
+  "id": "jotbrink-waterfall",
+  "name": "Visual Waterfall Editor",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "minAppVersion": "1.4.0",
+  "description": "Multi-platform adaptive masonry waterfall browser and editor for X, YouTube, Instagram, Facebook, images, and web links with 7-dimensional filtering, inline editing, and batch actions.",
+  "author": "Mosim-AI",
+  "license": "AGPL-3.0-only",
+  "homepage": "https://github.com/Mosim-AI/jotbrink-plugins",
+  "repository": "Mosim-AI/jotbrink-plugins",
+  "icon": "layout-grid",
+  "entry": "index.mjs",
+  "styles": ["styles.css"],
+  "permissions": [
+    "workbook:read",
+    "workbook:write",
+    "view:workspace",
+    "ui:command",
+    "settings:own"
+  ],
+  "contributes": {
+    "workspaceViews": [
+      {
+        "id": "waterfall",
+        "title": "Waterfall",
+        "titleI18n": {
+          "en": "Waterfall",
+          "zh-TW": "瀑布流",
+          "zh-CN": "瀑布流"
+        },
+        "icon": "layout-grid",
+        "order": 10
+      }
+    ],
+    "commands": [
+      {
+        "id": "open-primary",
+        "title": "Open Waterfall View",
+        "titleI18n": {
+          "en": "Open Waterfall View",
+          "zh-TW": "開啟瀑布流視圖",
+          "zh-CN": "打开瀑布流视图"
+        },
+        "icon": "layout-grid",
+        "order": 10
+      },
+      {
+        "id": "open-secondary",
+        "title": "Open Waterfall in Right Split",
+        "titleI18n": {
+          "en": "Open Waterfall in Right Split",
+          "zh-TW": "在右側分屏開啟瀑布流",
+          "zh-CN": "在右侧分屏打开瀑布流"
+        },
+        "icon": "columns-3",
+        "order": 11
+      }
+    ]
+  },
+  "settingsSchema": [
+    {
+      "key": "defaultColumnMode",
+      "type": "select",
+      "label": "Default Column Layout",
+      "description": "Automatically adapt 1-6 columns to pane width or lock to a fixed column count.",
+      "labelI18n": {
+        "en": "Default Column Layout",
+        "zh-TW": "預設欄數模式",
+        "zh-CN": "默认栏数模式"
+      },
+      "descriptionI18n": {
+        "en": "Automatically adapt 1-6 columns to pane width or lock to a fixed column count.",
+        "zh-TW": "依容器寬度自動調整 1–6 欄，或鎖定為固定欄數。",
+        "zh-CN": "按容器宽度自动调整 1–6 栏，或锁定为固定栏数。"
+      },
+      "default": "auto",
+      "options": [
+        {
+          "value": "auto",
+          "label": "Auto (Container Width)",
+          "labelI18n": {
+            "en": "Auto (Container Width)",
+            "zh-TW": "自動（依容器寬度）",
+            "zh-CN": "自动（按容器宽度）"
+          }
+        },
+        {
+          "value": "1",
+          "label": "1 Column",
+          "labelI18n": {
+            "en": "1 Column",
+            "zh-TW": "1 欄",
+            "zh-CN": "1 栏"
+          }
+        },
+        {
+          "value": "2",
+          "label": "2 Columns",
+          "labelI18n": {
+            "en": "2 Columns",
+            "zh-TW": "2 欄",
+            "zh-CN": "2 栏"
+          }
+        },
+        {
+          "value": "3",
+          "label": "3 Columns",
+          "labelI18n": {
+            "en": "3 Columns",
+            "zh-TW": "3 欄",
+            "zh-CN": "3 栏"
+          }
+        },
+        {
+          "value": "4",
+          "label": "4 Columns",
+          "labelI18n": {
+            "en": "4 Columns",
+            "zh-TW": "4 欄",
+            "zh-CN": "4 栏"
+          }
+        },
+        {
+          "value": "5",
+          "label": "5 Columns",
+          "labelI18n": {
+            "en": "5 Columns",
+            "zh-TW": "5 欄",
+            "zh-CN": "5 栏"
+          }
+        },
+        {
+          "value": "6",
+          "label": "6 Columns",
+          "labelI18n": {
+            "en": "6 Columns",
+            "zh-TW": "6 欄",
+            "zh-CN": "6 栏"
+          }
+        }
+      ]
+    },
+    {
+      "key": "defaultScope",
+      "type": "select",
+      "label": "Default Browse Scope",
+      "description": "Choose whether the waterfall starts with the current sheet or all sheets in the workbook.",
+      "labelI18n": {
+        "en": "Default Browse Scope",
+        "zh-TW": "預設瀏覽範圍",
+        "zh-CN": "默认浏览范围"
+      },
+      "descriptionI18n": {
+        "en": "Choose whether the waterfall starts with the current sheet or all sheets in the workbook.",
+        "zh-TW": "設定瀑布流預設顯示目前畫布，或整本檔案所有畫布。",
+        "zh-CN": "设置瀑布流默认显示当前画布，或整本文件所有画布。"
+      },
+      "default": "sheet",
+      "options": [
+        {
+          "value": "sheet",
+          "label": "Current Sheet",
+          "labelI18n": {
+            "en": "Current Sheet",
+            "zh-TW": "目前畫布",
+            "zh-CN": "当前画布"
+          }
+        },
+        {
+          "value": "workbook",
+          "label": "All Sheets",
+          "labelI18n": {
+            "en": "All Sheets",
+            "zh-TW": "整本檔案",
+            "zh-CN": "整本文件"
+          }
+        }
+      ]
+    },
+    {
+      "key": "defaultSortBy",
+      "type": "select",
+      "label": "Default Sort Order",
+      "description": "Primary sort dimension applied when opening the waterfall view.",
+      "labelI18n": {
+        "en": "Default Sort Order",
+        "zh-TW": "預設排序方式",
+        "zh-CN": "默认排序方式"
+      },
+      "descriptionI18n": {
+        "en": "Primary sort dimension applied when opening the waterfall view.",
+        "zh-TW": "開啟瀑布流視圖時預設採用的排序維度。",
+        "zh-CN": "打开瀑布流视图时默认采用的排序维度。"
+      },
+      "default": "publishedAt",
+      "options": [
+        {
+          "value": "publishedAt",
+          "label": "Published Time",
+          "labelI18n": {
+            "en": "Published Time",
+            "zh-TW": "發布時間",
+            "zh-CN": "发布时间"
+          }
+        },
+        {
+          "value": "collectedAt",
+          "label": "Collected Time",
+          "labelI18n": {
+            "en": "Collected Time",
+            "zh-TW": "收錄時間",
+            "zh-CN": "收录时间"
+          }
+        },
+        {
+          "value": "priority",
+          "label": "Priority (P1-P7)",
+          "labelI18n": {
+            "en": "Priority (P1-P7)",
+            "zh-TW": "優先級 (P1–P7)",
+            "zh-CN": "优先级 (P1–P7)"
+          }
+        },
+        {
+          "value": "taskStatus",
+          "label": "Task Progress",
+          "labelI18n": {
+            "en": "Task Progress",
+            "zh-TW": "任務進度",
+            "zh-CN": "任务进度"
+          }
+        },
+        {
+          "value": "engagement",
+          "label": "Engagement",
+          "labelI18n": {
+            "en": "Engagement",
+            "zh-TW": "互動熱度",
+            "zh-CN": "互动热度"
+          }
+        },
+        {
+          "value": "canvasOrder",
+          "label": "Canvas Order",
+          "labelI18n": {
+            "en": "Canvas Order",
+            "zh-TW": "畫布順序",
+            "zh-CN": "画布顺序"
+          }
+        }
+      ]
+    },
+    {
+      "key": "includeWebByDefault",
+      "type": "boolean",
+      "label": "Include Other Web Links by Default",
+      "description": "When disabled, only visual sources (X, YouTube, IG, FB, Images) are enabled initially and Other Web can be toggled with one click.",
+      "labelI18n": {
+        "en": "Include Other Web Links by Default",
+        "zh-TW": "預設同時勾選「其他網頁」",
+        "zh-CN": "默认同时勾选“其他网页”"
+      },
+      "descriptionI18n": {
+        "en": "When disabled, only visual sources (X, YouTube, IG, FB, Images) are enabled initially and Other Web can be toggled with one click.",
+        "zh-TW": "關閉時預設僅啟用視覺來源（X / YouTube / IG / FB / 圖片），「其他網頁」可一鍵開啟。",
+        "zh-CN": "关闭时默认仅启用视觉来源（X / YouTube / IG / FB / 图片），“其他网页”可一键开启。"
+      },
+      "default": false
+    },
+    {
+      "key": "compactCards",
+      "type": "boolean",
+      "label": "Compact Card Density",
+      "description": "Reduce card padding and spacing to fit more cards inside narrow split panes.",
+      "labelI18n": {
+        "en": "Compact Card Density",
+        "zh-TW": "緊湊卡片密度",
+        "zh-CN": "紧凑卡片密度"
+      },
+      "descriptionI18n": {
+        "en": "Reduce card padding and spacing to fit more cards inside narrow split panes.",
+        "zh-TW": "縮減卡片內距與間距，適合在窄欄四區並存時瀏覽更多內容。",
+        "zh-CN": "缩减卡片内边距与间距，适合在窄栏四区并存时浏览更多内容。"
+      },
+      "default": false
+    },
+    {
+      "key": "showEngagementMetrics",
+      "type": "boolean",
+      "label": "Show X Engagement Metrics",
+      "description": "Display likes, retweets, replies, and views on X (Twitter) cards when available.",
+      "labelI18n": {
+        "en": "Show X Engagement Metrics",
+        "zh-TW": "顯示 X 貼文互動數據",
+        "zh-CN": "显示 X 贴文互动数据"
+      },
+      "descriptionI18n": {
+        "en": "Display likes, retweets, replies, and views on X (Twitter) cards when available.",
+        "zh-TW": "於 X 貼文卡片下方顯示按讚、轉推、回覆與瀏覽次數。",
+        "zh-CN": "在 X 贴文卡片下方显示点赞、转推、回复与浏览次数。"
+      },
+      "default": true
+    }
+  ]
+}
