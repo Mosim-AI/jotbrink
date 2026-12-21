@@ -1,5 +1,5 @@
-import dns from 'node:dns/promises';
-import net from 'node:net';
+import { allowDataRequest, type TrustedProxyOrigins } from './endpointPermissions.ts';
+import { assertSafePublicUrl, fetchPreviewResource, type PreviewRequestOptions } from './linkPreviewTransport.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
   LinkMediaType,
@@ -54,79 +54,7 @@ const KNOWN_VIDEO_DOMAINS = [
   'nico.ms',
 ];
 
-export function isPrivateIp(ip: string): boolean {
-  const version = net.isIP(ip);
-  if (version === 4) {
-    const parts = ip.split('.').map(Number);
-    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
-    const [a, b] = parts;
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    return false;
-  }
-  if (version === 6) {
-    const normalized = ip.toLowerCase();
-    if (normalized === '::1' || normalized === '::') return true;
-    if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true;
-    if (normalized.startsWith('fe8') || normalized.startsWith('fe9') || normalized.startsWith('fea') || normalized.startsWith('feb')) {
-      return true;
-    }
-    if (normalized.startsWith('::ffff:')) {
-      return isPrivateIp(normalized.slice(7));
-    }
-    return false;
-  }
-  return true;
-}
-
-export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new Error('Invalid URL format');
-  }
-
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Only HTTP and HTTPS links are supported');
-  }
-
-  const host = parsed.hostname.toLowerCase();
-  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
-    throw new Error('Access to local or internal network addresses is not allowed');
-  }
-
-  if (net.isIP(host)) {
-    if (isPrivateIp(host)) {
-      throw new Error('Access to private IP addresses is not allowed');
-    }
-    return parsed;
-  }
-
-  let blockedError: Error | null = null;
-  try {
-    const records = await dns.lookup(host, { all: true });
-    if (records.length === 0) {
-      throw new Error('Unable to resolve domain name');
-    }
-    for (const rec of records) {
-      if (isPrivateIp(rec.address)) {
-        blockedError = new Error('Target domain resolves to a private network address; access blocked');
-        break;
-      }
-    }
-  } catch {
-    // Allow fetch to surface network/DNS errors cleanly if lookup fails
-  }
-  if (blockedError) {
-    throw blockedError;
-  }
-
-  return parsed;
-}
+export { assertSafePublicUrl, isPrivateIp } from './linkPreviewTransport.ts';
 
 export function decodeHtmlEntities(input: string): string {
   const named: Record<string, string> = {
@@ -688,49 +616,15 @@ export function resolveSyndicationLang(): 'en' | 'zh-tw' | 'zh-cn' {
   return 'en';
 }
 
-async function fetchWithTimeout(
-  url: string,
-  options: { timeoutMs?: number; headers?: Record<string, string> } = {}
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 6000);
-  try {
-    return await fetch(url, {
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: {
-        'User-Agent': DEFAULT_UA,
-        'Accept-Language': resolveAcceptLanguageHeader(),
-        ...options.headers,
-      },
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function readLimitedBuffer(response: Response, maxBytes: number): Promise<Buffer> {
-  if (!response.body) {
-    return Buffer.alloc(0);
-  }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      received += value.byteLength;
-      if (received > maxBytes) {
-        const keep = value.byteLength - (received - maxBytes);
-        if (keep > 0) chunks.push(value.subarray(0, keep));
-        await reader.cancel().catch(() => {});
-        break;
-      }
-      chunks.push(value);
-    }
-  }
-  return Buffer.concat(chunks);
+function fetchWithTimeout(url: string, options: PreviewRequestOptions = {}) {
+  return fetchPreviewResource(url, {
+    ...options,
+    headers: {
+      'User-Agent': DEFAULT_UA,
+      'Accept-Language': resolveAcceptLanguageHeader(),
+      ...options.headers,
+    },
+  });
 }
 
 function detectImageMimeFromBytes(buf: Buffer): string | null {
@@ -788,7 +682,6 @@ async function fetchImageAsDataUrl(
 ): Promise<string | undefined> {
   if (!imageUrl) return undefined;
   try {
-    await assertSafePublicUrl(imageUrl);
     const headers: Record<string, string> = {
       Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
     };
@@ -798,45 +691,34 @@ async function fetchImageAsDataUrl(
     if (userAgent) {
       headers['User-Agent'] = userAgent;
     }
-    const res = await fetchWithTimeout(imageUrl, { timeoutMs: 5000, headers });
-    if (!res.ok) return undefined;
-    if (res.url) {
-      await assertSafePublicUrl(res.url);
-    }
-
-    const contentTypeHeader = res.headers.get('content-type') ?? '';
-    const mime = contentTypeHeader.split(';')[0].trim().toLowerCase();
-    // Reject HTML/JSON/text error pages so login walls are never encoded as broken image DataURLs
-    if (mime && !mime.startsWith('image/') && mime !== 'application/octet-stream') {
-      return undefined;
-    }
-
-    const contentLength = Number(res.headers.get('content-length') ?? '0');
-    if (contentLength > maxBytes) return undefined;
-
-    const buf = await readLimitedBuffer(res, maxBytes + 1);
-    if (buf.length === 0 || buf.length > maxBytes) return undefined;
-
-    const sniffedMime = detectImageMimeFromBytes(buf);
-    if (!mime.startsWith('image/') && !sniffedMime) {
-      return undefined;
-    }
-
-    const resolvedMime = mime.startsWith('image/')
-      ? mime
-      : sniffedMime ??
-        (imageUrl.toLowerCase().endsWith('.ico')
-          ? 'image/x-icon'
-          : imageUrl.toLowerCase().endsWith('.png')
-            ? 'image/png'
-            : imageUrl.toLowerCase().endsWith('.webp')
-              ? 'image/webp'
-              : 'image/jpeg');
-
-    return `data:${resolvedMime};base64,${buf.toString('base64')}`;
+    const res = await fetchWithTimeout(imageUrl, { timeoutMs: 5000, headers, maxBytes: maxBytes + 1 });
+    return res.ok ? imageDataUrl(res, maxBytes) : undefined;
   } catch {
     return undefined;
   }
+}
+
+function imageDataUrl(res: Awaited<ReturnType<typeof fetchWithTimeout>>, maxBytes: number) {
+  const contentTypeHeader = res.headers['content-type'] ?? '';
+  const mime = contentTypeHeader.split(';')[0].trim().toLowerCase();
+  // Reject HTML/JSON/text error pages so login walls are never encoded as broken image DataURLs
+  if (mime && !mime.startsWith('image/') && mime !== 'application/octet-stream') {
+    return undefined;
+  }
+
+  const contentLength = Number(res.headers['content-length'] ?? '0');
+  if (contentLength > maxBytes) return undefined;
+
+  const buf = res.bytes;
+  if (buf.length === 0 || buf.length > maxBytes) return undefined;
+
+  const sniffedMime = detectImageMimeFromBytes(buf);
+  if (!mime.startsWith('image/') && !sniffedMime) {
+    return undefined;
+  }
+
+  const resolvedMime = mime.startsWith('image/') ? mime : sniffedMime;
+  return `data:${resolvedMime};base64,${buf.toString('base64')}`;
 }
 
 async function resolveYouTube(url: URL, videoId: string): Promise<LinkPreviewResult> {
@@ -849,7 +731,7 @@ async function resolveYouTube(url: URL, videoId: string): Promise<LinkPreviewRes
     const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`;
     const res = await fetchWithTimeout(oembedUrl, { timeoutMs: 5000 });
     if (res.ok) {
-      const data = (await res.json()) as {
+      const data = JSON.parse(res.bytes.toString('utf-8')) as {
         title?: string;
         author_name?: string;
         thumbnail_url?: string;
@@ -886,7 +768,7 @@ async function resolveBilibili(url: URL, bvid: string): Promise<LinkPreviewResul
       headers: { Referer: 'https://www.bilibili.com/' },
     });
     if (!res.ok) return null;
-    const json = (await res.json()) as {
+    const json = JSON.parse(res.bytes.toString('utf-8')) as {
       code?: number;
       data?: {
         title?: string;
@@ -927,7 +809,7 @@ async function resolveVimeo(url: URL): Promise<LinkPreviewResult | null> {
     const oembedUrl = `https://vimeo.com/api/oembed.json?url=${encodeURIComponent(url.href)}`;
     const res = await fetchWithTimeout(oembedUrl, { timeoutMs: 5000 });
     if (!res.ok) return null;
-    const data = (await res.json()) as {
+    const data = JSON.parse(res.bytes.toString('utf-8')) as {
       title?: string;
       thumbnail_url?: string;
       duration?: number;
@@ -979,7 +861,7 @@ async function resolveTweet(
       headers: { Accept: 'application/json', 'User-Agent': 'Jotbrink/1.2 (+https://github.com/Mosim-AI/jotbrink)' },
     });
     if (res.ok) {
-      const json = (await res.json()) as {
+      const json = JSON.parse(res.bytes.toString('utf-8')) as {
         code?: number;
         tweet?: {
           id?: string;
@@ -1110,7 +992,7 @@ async function resolveTweet(
         headers: { Accept: 'application/json', 'User-Agent': 'Jotbrink/1.2' },
       });
       if (res.ok) {
-        const vx = (await res.json()) as {
+        const vx = JSON.parse(res.bytes.toString('utf-8')) as {
           tweetID?: string;
           text?: string;
           date?: string;
@@ -1197,7 +1079,7 @@ async function resolveTweet(
         headers: { Accept: 'application/json' },
       });
       if (res.ok) {
-        const syn = (await res.json()) as {
+        const syn = JSON.parse(res.bytes.toString('utf-8')) as {
           id_str?: string;
           text?: string;
           created_at?: string;
@@ -1273,7 +1155,7 @@ async function resolveTweet(
       const oembedUrl = `https://publish.twitter.com/oembed?url=${encodeURIComponent(canonical)}&omit_script=true`;
       const res = await fetchWithTimeout(oembedUrl, { timeoutMs: 5000 });
       if (res.ok) {
-        const oe = (await res.json()) as {
+        const oe = JSON.parse(res.bytes.toString('utf-8')) as {
           author_name?: string;
           author_url?: string;
           html?: string;
@@ -1756,18 +1638,16 @@ async function resolveInstagram(
   // Tier 1: Official OpenGraph via social preview User-Agent (WhatsApp)
   try {
     const res = await fetchWithTimeout(url.href, {
+      maxBytes: MAX_META_HTML_BYTES,
       timeoutMs: 6500,
       headers: {
         'User-Agent': META_PREVIEW_UA,
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       },
     });
-    if (res.url) {
-      finalUrl = new URL(res.url);
-      await assertSafePublicUrl(finalUrl.href);
-    }
+    finalUrl = new URL(res.url);
     if (res.ok) {
-      const htmlBuf = await readLimitedBuffer(res, MAX_META_HTML_BYTES);
+      const htmlBuf = res.bytes;
       const html = htmlBuf.toString('utf-8');
       parsed = parseHtmlMetadata(html, finalUrl.href);
 
@@ -1811,6 +1691,7 @@ async function resolveInstagram(
       const seg = info.kind === 'reel' ? 'reel' : info.kind === 'tv' ? 'tv' : 'p';
       const embedUrl = `https://www.instagram.com/${seg}/${encodeURIComponent(info.shortcode)}/embed/captioned/`;
       const embedRes = await fetchWithTimeout(embedUrl, {
+        maxBytes: MAX_EMBED_HTML_BYTES,
         timeoutMs: 6000,
         headers: {
           'User-Agent': META_PREVIEW_UA,
@@ -1818,7 +1699,7 @@ async function resolveInstagram(
         },
       });
       if (embedRes.ok) {
-        const embedBuf = await readLimitedBuffer(embedRes, MAX_EMBED_HTML_BYTES);
+        const embedBuf = embedRes.bytes;
         const embedParsed = parseInstagramEmbedHtml(embedBuf.toString('utf-8'));
         if (embedParsed.thumbnailUrl) {
           thumbnailUrl = embedParsed.thumbnailUrl;
@@ -1936,19 +1817,17 @@ async function resolveFacebook(
   // Tier 1: WhatsApp preview UA (serves compact OpenGraph + direct scontent.*.fbcdn.net images)
   try {
     const res = await fetchWithTimeout(url.href, {
+      maxBytes: MAX_META_HTML_BYTES,
       timeoutMs: 6500,
       headers: {
         'User-Agent': META_PREVIEW_UA,
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       },
     });
-    if (res.url) {
-      finalUrl = new URL(res.url);
-      await assertSafePublicUrl(finalUrl.href);
-      mergeUrlInfo(finalUrl.href);
-    }
+    finalUrl = new URL(res.url);
+    mergeUrlInfo(finalUrl.href);
     if (res.ok) {
-      const htmlBuf = await readLimitedBuffer(res, MAX_META_HTML_BYTES);
+      const htmlBuf = res.bytes;
       const html = htmlBuf.toString('utf-8');
       parsed = parseHtmlMetadata(html, finalUrl.href);
       if (parsed.canonicalUrl) {
@@ -1979,19 +1858,17 @@ async function resolveFacebook(
   if (tier1NeedsMore) {
     try {
       const res2 = await fetchWithTimeout(finalUrl.href, {
+        maxBytes: MAX_META_HTML_BYTES,
         timeoutMs: 6500,
         headers: {
           'User-Agent': META_FB_BOT_UA,
           Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         },
       });
-      if (res2.url) {
-        const res2Url = new URL(res2.url);
-        await assertSafePublicUrl(res2Url.href);
-        mergeUrlInfo(res2Url.href);
-      }
+      finalUrl = new URL(res2.url);
+      mergeUrlInfo(finalUrl.href);
       if (res2.ok) {
-        const htmlBuf2 = await readLimitedBuffer(res2, MAX_META_HTML_BYTES);
+        const htmlBuf2 = res2.bytes;
         const html2 = htmlBuf2.toString('utf-8');
         const parsed2 = parseHtmlMetadata(html2, finalUrl.href);
         if (parsed2.canonicalUrl) {
@@ -2072,18 +1949,16 @@ async function resolveThreads(url: URL, info: ThreadsUrlInfo): Promise<LinkPrevi
 
   try {
     const res = await fetchWithTimeout(url.href, {
+      maxBytes: MAX_HTML_BYTES,
       timeoutMs: 6500,
       headers: {
         'User-Agent': META_PREVIEW_UA,
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       },
     });
-    if (res.url) {
-      finalUrl = new URL(res.url);
-      await assertSafePublicUrl(finalUrl.href);
-    }
+    finalUrl = new URL(res.url);
     if (res.ok) {
-      const htmlBuf = await readLimitedBuffer(res, MAX_HTML_BYTES);
+      const htmlBuf = res.bytes;
       parsed = parseHtmlMetadata(htmlBuf.toString('utf-8'), finalUrl.href);
     }
   } catch {
@@ -2189,14 +2064,16 @@ export async function resolveLinkPreview(
   // 4. Generic HTML / OpenGraph scraping (also follows b23.tv / bit.ly short links)
   if (!result) {
     const res = await fetchWithTimeout(safeUrl.href, {
+      maxBytes: MAX_HTML_BYTES,
+      maxImageBytes: MAX_THUMBNAIL_BYTES + 1,
       timeoutMs: 6500,
       headers: {
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       },
     });
 
-    const finalUrl = res.url ? new URL(res.url) : safeUrl;
-    await assertSafePublicUrl(finalUrl.href);
+    if (!res.ok) throw new Error(`Preview request failed (HTTP ${res.status})`);
+    const finalUrl = new URL(res.url);
 
     // Check if redirect (e.g. t.co / b23.tv / bit.ly / l.facebook.com) landed on a specialized platform
     const redirectedTweet = extractTweetInfo(finalUrl);
@@ -2230,20 +2107,19 @@ export async function resolveLinkPreview(
     }
 
     if (!result) {
-      const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+      const contentType = (res.headers['content-type'] ?? '').toLowerCase();
       const cleanHost = finalUrl.hostname.replace(/^www\./, '');
 
       if (contentType.startsWith('image/')) {
-        const imageDataUrl = await fetchImageAsDataUrl(finalUrl.href, MAX_THUMBNAIL_BYTES);
         result = {
           url: safeUrl.href,
           mediaType: 'webpage',
           title: decodeURIComponent(finalUrl.pathname.split('/').pop() || cleanHost),
           siteName: cleanHost,
-          thumbnailDataUrl: imageDataUrl,
+          thumbnailDataUrl: imageDataUrl(res, MAX_THUMBNAIL_BYTES),
         };
       } else {
-        const htmlBuf = await readLimitedBuffer(res, MAX_HTML_BYTES);
+        const htmlBuf = res.bytes;
         const html = htmlBuf.toString('utf-8');
         const parsed = parseHtmlMetadata(html, finalUrl.href);
 
@@ -2280,7 +2156,8 @@ export async function resolveLinkPreview(
 
 export async function handleLinkPreviewHttp(
   req: IncomingMessage,
-  res: ServerResponse
+  res: ServerResponse,
+  getTrustedProxyOrigins?: TrustedProxyOrigins
 ): Promise<boolean> {
   const reqUrl = req.url ?? '';
   if (!reqUrl.startsWith('/api/link-preview')) {
@@ -2296,6 +2173,8 @@ export async function handleLinkPreviewHttp(
     return true;
   }
 
+  if (!(await allowDataRequest(req, res, getTrustedProxyOrigins))) return true;
+
   try {
     const parsed = new URL(reqUrl, 'http://localhost');
     const targetUrl = parsed.searchParams.get('url');
@@ -2310,10 +2189,10 @@ export async function handleLinkPreviewHttp(
     const data = await resolveLinkPreview(targetUrl, { bypassCache });
     res.statusCode = 200;
     res.end(JSON.stringify(data));
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to fetch link preview';
+  } catch {
+    // Transport errors can contain DNS answers, URLs or local network details.
     res.statusCode = 422;
-    res.end(JSON.stringify({ error: message }));
+    res.end(JSON.stringify({ error: 'Unable to preview this link' }));
   }
 
   return true;

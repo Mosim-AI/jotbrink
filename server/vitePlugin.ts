@@ -121,7 +121,7 @@ export function createJotbrinkLocalApiPlugin(
         try {
           if (await dispatchPluginHttp(serverPlugins, 'pre-core', req, res, pluginCtx)) return;
           if (await handleRuntimeControlHttp(req, res)) return;
-          if (await handleLinkPreviewHttp(req, res)) return;
+          if (await handleLinkPreviewHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
           if (await handleSettingsHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
           if (await handlePluginsHttp(req, res)) return;
           if (await handleFontsHttp(req, res, collabControl.getTrustedProxyOrigins)) return;

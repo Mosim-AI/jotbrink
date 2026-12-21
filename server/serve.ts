@@ -227,7 +227,7 @@ export function createJotbrinkServer(options: JotbrinkServerOptions = {}): Jotbr
     try {
       if (await dispatchPluginHttp(plugins, 'pre-core', req, res, pluginCtx)) return;
       if (await handleRuntimeControlHttp(req, res)) return;
-      if (await handleLinkPreviewHttp(req, res)) return;
+      if (await handleLinkPreviewHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
       if (await handleSettingsHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
       if (await handlePluginsHttp(req, res)) return;
       if (await handleFontsHttp(req, res, collabControl.getTrustedProxyOrigins)) return;

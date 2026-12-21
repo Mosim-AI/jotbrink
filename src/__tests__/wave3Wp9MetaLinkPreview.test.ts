@@ -1,4 +1,7 @@
+import type { LookupAddress, LookupAllOptions } from 'node:dns';
+import dns from 'node:dns/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as transport from '../../server/linkPreviewTransport';
 import {
   buildFacebookFallbackTitle,
   buildInstagramFallbackTitle,
@@ -21,7 +24,23 @@ import {
 } from '../core/linkDisplay';
 import type { GlobalSettings, WorkbookLinkSettings } from '../core/types';
 
-// Minimal valid 1x1 PNG buffer for deterministic mocked fetch tests
+// Keep the existing HTML and image fixtures offline, including the initial URL check.
+function mockPreviewRequests(fixture: (url: string, options: transport.PreviewRequestOptions) => Response) {
+  const resolver: { lookup(host: string, options: LookupAllOptions): Promise<LookupAddress[]> } = dns;
+  vi.spyOn(resolver, 'lookup').mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
+  return vi.spyOn(transport, 'fetchPreviewResource').mockImplementation(async (url, options = {}) => {
+    const response = fixture(url, options);
+    return {
+      url,
+      status: response.status,
+      ok: response.ok,
+      headers: Object.fromEntries(response.headers),
+      bytes: Buffer.from(await response.arrayBuffer()),
+    };
+  });
+}
+
+// Minimal valid 1x1 PNG buffer for deterministic preview tests
 const TINY_PNG_BYTES = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
   'base64'
@@ -206,10 +225,9 @@ describe('Wave 3 WP9 (F13) — Instagram / Facebook / Threads Link Preview', () 
     expect(decodeHtmlEntities('Bad &#99999999; entity')).toBe('Bad &#99999999; entity');
   });
 
-  it('resolves Meta link preview end-to-end with mocked fetch, rejecting HTML disguised as image', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const ua = (init?.headers as Record<string, string> | undefined)?.['User-Agent'] ?? '';
+  it('resolves Meta link preview end-to-end with mocked transport, rejecting HTML disguised as image', async () => {
+    const fetchMock = mockPreviewRequests((url, init) => {
+      const ua = init.headers?.['User-Agent'] ?? '';
 
       if (url === 'https://www.instagram.com/p/MockPost123/') {
         expect(ua).toContain('WhatsApp');
@@ -276,8 +294,7 @@ describe('Wave 3 WP9 (F13) — Instagram / Facebook / Threads Link Preview', () 
     const parsed = parseHtmlMetadata(htmlWithBlankOgDesc, 'https://www.facebook.com/reel/123/');
     expect(parsed.description).toBe('Real fallback caption text');
 
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    mockPreviewRequests((url) => {
       if (url === 'https://www.instagram.com/p/ExpiredThumb1/') {
         const html = `<!doctype html><html><head>
           <meta property="og:title" content="Maker 在 Instagram: &quot;Handcrafted desk&quot;" />
