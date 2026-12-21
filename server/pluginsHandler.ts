@@ -43,6 +43,9 @@ const REMOTE_ARCHIVE_TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 5;
 const PLUGIN_USER_AGENT = 'Jotbrink-Plugin-Manager/1.0';
 
+const PLUGIN_ASSET_CSP =
+  "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+
 const ASSET_MIME_TYPES: Record<string, string> = {
   '.mjs': 'application/javascript; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -1655,10 +1658,27 @@ export function createPluginsHandler(options: PluginsHandlerOptions = {}) {
       return true;
     }
 
+    const ext = path.extname(normalizedRel).toLowerCase();
+    const requiresEnabled = ext === '.mjs' || ext === '.js' || ext === '.css';
+    if (requiresEnabled) {
+      // Check every request, including HEAD and previously issued versioned URLs.
+      // A leftover file or state record alone is not an installed, enabled plugin.
+      const state = await readState();
+      if (state.plugins[rawPluginId]?.enabled !== true || !(await readInstalledManifestOnDisk(rawPluginId))) {
+        sendJson(res, 403, { ok: false, code: 'PLUGIN_DISABLED', error: 'Plugin is not enabled.' });
+        return true;
+      }
+    }
+
     let realPluginRoot: string;
     let realCandidate: string;
     try {
+      const realPluginsRoot = await fs.realpath(pluginsRoot);
       realPluginRoot = await fs.realpath(pluginRoot);
+      if (path.relative(path.join(realPluginsRoot, rawPluginId), realPluginRoot) !== '') {
+        sendJson(res, 403, { ok: false, code: 'FORBIDDEN', error: 'Plugin directory alias rejected.' });
+        return true;
+      }
       realCandidate = await fs.realpath(candidate);
     } catch {
       sendJson(res, 404, { ok: false, code: 'ASSET_NOT_FOUND', error: 'Plugin asset not found.' });
@@ -1683,7 +1703,11 @@ export function createPluginsHandler(options: PluginsHandlerOptions = {}) {
       return true;
     }
 
-    const ext = path.extname(realCandidate).toLowerCase();
+    // Never serve a different file type under the policy for the requested one.
+    if (path.extname(realCandidate).toLowerCase() !== ext) {
+      sendJson(res, 403, { ok: false, code: 'FORBIDDEN', error: 'Asset type mismatch.' });
+      return true;
+    }
     const mime = ASSET_MIME_TYPES[ext];
     if (!mime) {
       sendJson(res, 403, {
@@ -1694,13 +1718,14 @@ export function createPluginsHandler(options: PluginsHandlerOptions = {}) {
       return true;
     }
 
-    const content = await fs.readFile(realCandidate);
+    const content = req.method === 'HEAD' ? undefined : await fs.readFile(realCandidate);
     res.statusCode = 200;
     res.setHeader('Content-Type', mime);
-    res.setHeader('Content-Length', String(content.length));
+    res.setHeader('Content-Length', String(content?.length ?? stat.size));
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.end(req.method === 'HEAD' ? undefined : content);
+    res.setHeader('Cache-Control', requiresEnabled ? 'no-store' : 'no-cache');
+    if (!requiresEnabled) res.setHeader('Content-Security-Policy', PLUGIN_ASSET_CSP);
+    res.end(content);
     return true;
   }
 

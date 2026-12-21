@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -230,6 +230,178 @@ function mockFetchResponse(spec: {
   };
 }
 
+describe('Plugin static assets', () => {
+  const pluginId = 'demo-waterfall';
+  const base = `/api/plugins/assets/${pluginId}/`;
+  const origin = 'http://127.0.0.1:5173';
+  const csp = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+  const code = [
+    ['index.mjs?v=1.0.0', 'application/javascript; charset=utf-8'],
+    ['nested/chunk.JS?cache=1', 'application/javascript; charset=utf-8'],
+    ['styles.css?v=1.0.0', 'text/css; charset=utf-8'],
+    ['index.%6Djs', 'application/javascript; charset=utf-8'],
+    ['nested/view.CsS', 'text/css; charset=utf-8'],
+  ];
+  const passive = [
+    ['icon.svg', 'image/svg+xml'], ['card.SVG', 'image/svg+xml'],
+    ['info.txt', 'text/plain; charset=utf-8'], ['README.md', 'text/markdown; charset=utf-8'],
+    ['data.json', 'application/json; charset=utf-8'], ['a.png', 'image/png'],
+    ['a.jpg', 'image/jpeg'], ['a.jpeg', 'image/jpeg'], ['a.webp', 'image/webp'],
+    ['a.gif', 'image/gif'], ['a.woff', 'font/woff'], ['a.woff2', 'font/woff2'],
+  ];
+
+  async function fixture(enabled: boolean) {
+    const pluginsDir = await makeTempPluginsDir();
+    const handler = createPluginsHandler({ pluginsDir });
+    const post = (route: string, body: unknown) => invoke(handler, {
+      method: 'POST', url: '/api/plugins/' + route, origin, headers: { host: '127.0.0.1:5173' }, body,
+    });
+    const extraFiles: Record<string, string> = {
+      'nested/chunk.JS': 'export const value = 42;',
+      'nested/view.CsS': '.demo { display: block; }',
+      'notes.html': 'unsupported',
+    };
+    for (const [name] of passive) {
+      extraFiles[name] = name === 'data.json' ? '{"demo":true}' : 'fixture-' + name;
+    }
+    const zip = await buildPluginZip({ extraFiles });
+    const installed = await post('install', {
+      source: 'zip', dataBase64: zip.toString('base64'), enable: enabled,
+    });
+    expect(installed.statusCode).toBe(200);
+    expect(installed.json.plugin.enabled).toBe(enabled);
+    const asset = (name: string, method = 'GET') => invoke(handler, { method, url: base + name });
+    const toggle = async (on: boolean) => {
+      const response = await post('toggle', { pluginId, enabled: on });
+      expect(response.statusCode).toBe(200);
+      expect(response.json.plugin.enabled).toBe(on);
+    };
+    return { pluginsDir, handler, post, asset, toggle, extraFiles };
+  }
+
+  it.each(code)('checks the current state before serving %s', async (name, mime) => {
+    const { asset, toggle, post, handler } = await fixture(false);
+    for (const enabled of [false, true, false, true]) {
+      await toggle(enabled);
+      for (const method of ['GET', 'HEAD']) {
+        const result = await asset(name, method);
+        expect(result.statusCode).toBe(enabled ? 200 : 403);
+        expect(result.headers['x-content-type-options']).toBe('nosniff');
+        expect(result.headers['cache-control']).toBe('no-store');
+        if (enabled) {
+          expect(result.headers['content-type']).toBe(mime);
+          expect(result.headers['content-security-policy']).toBeUndefined();
+          const size = Number(result.headers['content-length']);
+          expect(size).toBeGreaterThan(0);
+          expect(result.raw.length).toBe(method === 'HEAD' ? 0 : size);
+        } else if (method === 'GET') {
+          expect(result.json).toMatchObject({ ok: false, code: 'PLUGIN_DISABLED' });
+        }
+      }
+    }
+    const remote = await invoke(handler, { method: 'GET', url: base + name, remoteAddress: '192.0.2.4' });
+    expect(remote.statusCode).toBe(200);
+    expect((await post('uninstall', { pluginId })).statusCode).toBe(200);
+    const gone = await asset(name);
+    expect(gone.statusCode).toBe(403);
+    expect(gone.json.code).toBe('PLUGIN_DISABLED');
+  });
+
+  it.each(passive)('serves %s with its original MIME and sandbox policy', async (name, mime) => {
+    const { asset, toggle, extraFiles } = await fixture(true);
+    for (const enabled of [true, false]) {
+      if (!enabled) await toggle(false);
+      for (const method of ['GET', 'HEAD']) {
+        const result = await asset(name + '?v=1', method);
+        expect(result.statusCode).toBe(200);
+        expect(result.headers).toMatchObject({
+          'content-type': mime, 'content-security-policy': csp, 'x-content-type-options': 'nosniff',
+          'cache-control': 'no-cache', 'content-length': String(Buffer.byteLength(extraFiles[name])),
+        });
+        expect(result.raw.toString()).toBe(method === 'GET' ? extraFiles[name] : '');
+      }
+    }
+  });
+
+  it.each(['missing state', 'broken state', 'missing record', 'invalid flag', 'missing manifest',
+    'invalid manifest', 'mismatched manifest'])('fails closed for %s without changing disk state', async (mode) => {
+    const { pluginsDir, asset } = await fixture(true);
+    const state = path.join(pluginsDir, 'state.json');
+    const manifest = path.join(pluginsDir, pluginId, 'jotbrink-plugin.json');
+    const files = [state, manifest];
+    const snapshot = () => Promise.all(files.map((file) => fs.readFile(file, 'utf8').catch(() => null)));
+    switch (mode) {
+      case 'missing state': await fs.unlink(state); break;
+      case 'broken state': await fs.writeFile(state, '{'); break;
+      case 'missing record': await fs.writeFile(state, '{"plugins":{}}'); break;
+      case 'invalid flag': await fs.writeFile(state, '{"plugins":{"demo-waterfall":{"enabled":"true"}}}'); break;
+      case 'missing manifest': await fs.unlink(manifest); break;
+      case 'invalid manifest': await fs.writeFile(manifest, '{"id":"demo-waterfall"}'); break;
+      case 'mismatched manifest':
+        await fs.writeFile(manifest, JSON.stringify(makeSampleManifest({ id: 'different-plugin' })));
+        break;
+    }
+    const before = await snapshot();
+    for (const [name] of code) {
+      const result = await asset(name);
+      expect(result.statusCode).toBe(403);
+      expect(result.json.code).toBe('PLUGIN_DISABLED');
+    }
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('preserves missing-file, method, path and unsupported-type errors', async () => {
+    const { asset } = await fixture(true);
+    expect((await asset('missing.js')).statusCode).toBe(404);
+    expect((await asset('missing.svg')).statusCode).toBe(404);
+    expect((await asset('index.mjs', 'POST')).statusCode).toBe(405);
+    expect((await asset('bad%2fname.css')).statusCode).toBe(400);
+    expect((await asset('notes.html')).json.code).toBe('UNSUPPORTED_ASSET_TYPE');
+  });
+
+  it('rejects resolved directory and file type aliases', async () => {
+    const { pluginsDir, asset } = await fixture(false);
+    const root = path.join(pluginsDir, pluginId);
+    const realpath = vi.spyOn(fs, 'realpath');
+    try {
+      realpath.mockResolvedValueOnce(pluginsDir).mockResolvedValueOnce(path.join(pluginsDir, 'different-plugin'));
+      expect((await asset('icon.svg')).statusCode).toBe(403);
+      realpath.mockResolvedValueOnce(pluginsDir).mockResolvedValueOnce(root)
+        .mockResolvedValueOnce(path.join(root, 'index.mjs'));
+      expect((await asset('info.txt')).statusCode).toBe(403);
+    } finally {
+      realpath.mockRestore();
+    }
+  });
+
+  it('returns bodyless HEAD responses over loopback before and after disabling', async () => {
+    const { handler, toggle } = await fixture(true);
+    const server = createServer((req, res) => { void handler(req, res); });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', resolve);
+      });
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Missing test address');
+      const url = `http://127.0.0.1:${address.port}${base}`;
+      for (const enabled of [true, false]) {
+        if (!enabled) await toggle(false);
+        const script = await fetch(url + 'index.mjs?v=1', { method: 'HEAD' });
+        expect(script.status).toBe(enabled ? 200 : 403);
+        expect(await script.text()).toBe('');
+        const icon = await fetch(url + 'icon.svg', { method: 'HEAD' });
+        expect(icon.status).toBe(200);
+        expect(icon.headers.get('content-security-policy')).toBe(csp);
+        expect(await icon.text()).toBe('');
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
 describe('Wave 1B: Plugin Manager Backend & Security APIs (/api/plugins/*)', () => {
   it('resolves plugins directory and state.json path from JOTBRINK_CONFIG_DIR and homedir', () => {
     const customEnv = { JOTBRINK_CONFIG_DIR: path.join(os.tmpdir(), 'custom-jb-cfg') };
@@ -287,6 +459,17 @@ describe('Wave 1B: Plugin Manager Backend & Security APIs (/api/plugins/*)', () 
       }
     }
     expect(await fs.readdir(pluginsDir)).toEqual([]);
+  });
+
+  it.each([4096, 4097])('checks signed HTTPS URLs of exactly %i characters', async (length) => {
+    const url = 'https://release-assets.githubusercontent.com/asset?sig='.padEnd(length, 'a');
+    expect(url).toHaveLength(length);
+    const result = assertSafePluginHttpsUrl(url, { skipDns: true });
+    if (length === 4096) {
+      await expect(result).resolves.toMatchObject({ href: url });
+    } else {
+      await expect(result).rejects.toMatchObject({ code: 'INVALID_URL' });
+    }
   });
 
   it('blocks SSRF targets (non-HTTPS, localhost, private IPs, credentials, redirect to private IP)', async () => {
@@ -515,6 +698,9 @@ describe('Wave 1B: Plugin Manager Backend & Security APIs (/api/plugins/*)', () 
     expect(upgradeRes.json?.upgraded).toBe(true);
     expect(upgradeRes.json?.plugin?.manifest?.version).toBe('1.1.0');
     expect(upgradeRes.json?.plugin?.enabled).toBe(false);
+    const upgradedEntry = await invoke(handler, { method: 'GET', url: upgradeRes.json.plugin.entryUrl });
+    expect(upgradedEntry.statusCode).toBe(403);
+    expect(upgradedEntry.json.code).toBe('PLUGIN_DISABLED');
     expect(upgradeRes.json?.plugin?.config).toEqual({
       compactMode: true,
       maxColumns: 2,
