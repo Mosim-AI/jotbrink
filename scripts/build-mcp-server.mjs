@@ -9,16 +9,9 @@ const projectRoot = path.resolve(__dirname, '..');
 const entryPoint = path.join(projectRoot, 'server', 'mcpServer.ts');
 const outFile = path.join(projectRoot, 'dist', 'mcp', 'server.mjs');
 
-let appVersion = '1.3.0';
-try {
-  const pkgRaw = await fs.readFile(path.join(projectRoot, 'package.json'), 'utf8');
-  const pkg = JSON.parse(pkgRaw);
-  if (typeof pkg.version === 'string' && pkg.version.trim()) {
-    appVersion = pkg.version.trim();
-  }
-} catch {
-  // fallback
-}
+const pkg = JSON.parse(await fs.readFile(path.join(projectRoot, 'package.json'), 'utf8'));
+const appVersion = typeof pkg.version === 'string' ? pkg.version.trim() : '';
+if (!appVersion) throw new Error('Missing Jotbrink version in package.json');
 
 const sourceBytes = await fs.readFile(entryPoint);
 const sourceHash = crypto.createHash('sha256').update(sourceBytes).digest('hex').slice(0, 8);
@@ -35,7 +28,7 @@ await build({
   format: 'esm',
   target: 'node20',
   define: {
-    __MCP_APP_VERSION__: JSON.stringify(appVersion),
+    __APP_VERSION__: JSON.stringify(appVersion),
     __MCP_BUILD_ID__: JSON.stringify(buildId),
   },
   banner: {

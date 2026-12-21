@@ -1,14 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   createBaseLanguagePackTemplate,
   EN_MESSAGES,
   validateJotbrinkLanguagePack,
 } from '../src/i18n/messages.ts';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const projectRoot = path.resolve(__dirname, '..');
 
 function printUsage(): void {
   console.log(`Jotbrink Language Pack CLI (v1)
@@ -28,25 +24,11 @@ Options:
   -h, --help      Show this help message`);
 }
 
-async function readAppVersion(): Promise<string> {
-  try {
-    const pkgRaw = await fs.readFile(path.join(projectRoot, 'package.json'), 'utf8');
-    const pkg = JSON.parse(pkgRaw) as { version?: unknown };
-    if (typeof pkg.version === 'string' && pkg.version.trim()) {
-      return pkg.version.trim();
-    }
-  } catch {
-    // Fallback to default version string
-  }
-  return '1.2.1';
-}
-
 async function handleExport(args: string[]): Promise<number> {
   const positional = args.filter((a) => !a.startsWith('-'));
   const targetArg = positional[0] ?? 'en.jotbrink-locale.json';
   const outputPath = path.resolve(process.cwd(), targetArg);
-  const appVersion = await readAppVersion();
-  const tpl = createBaseLanguagePackTemplate(appVersion);
+  const tpl = createBaseLanguagePackTemplate();
 
   await fs.mkdir(path.dirname(outputPath), { recursive: true });
   await fs.writeFile(outputPath, JSON.stringify(tpl, null, 2) + '\n', 'utf8');
@@ -54,7 +36,7 @@ async function handleExport(args: string[]): Promise<number> {
   const keyCount = Object.keys(tpl.messages).length;
   console.log(`Exported Jotbrink Language Pack v${tpl.schemaVersion} template:`);
   console.log(`  File:       ${outputPath}`);
-  console.log(`  AppVersion: ${tpl.appVersion ?? appVersion}`);
+  console.log(`  AppVersion: ${tpl.appVersion}`);
   console.log(`  Keys:       ${keyCount}`);
   return 0;
 }

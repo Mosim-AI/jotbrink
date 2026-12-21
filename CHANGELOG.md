@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.4.0] — Unreleased
+
+### Upgrade notes
+
+- Install Node.js 24 LTS (recommended) or Node.js 22 LTS at version 22.13.0 or later in the 22.x line before updating. Support for Node.js 20 has ended.
+- Review the [remote access guide](deploy/MOBILE-REMOTE-GUIDE.md) if you use a manual reverse proxy. Configure the exact external origin and remove it when the tunnel closes.
+
+### Added
+
+- Separate the Markdown note pane from the Inspector so both can stay open alongside the canvas.
+- Browse and manage plugins in Settings. The plugin SDK supports workspace views, commands, per-plugin settings and scoped styles.
+- Build the optional Waterfall plugin from this repository with `npm run build:plugins`. Its package version is 1.0.0 and it requires Jotbrink 1.4.0 or later.
+
+### Security
+
+- Separate local administration from remote collaboration, check HTTP and WebSocket origins, and hide private settings and host paths from remote clients.
+- Verify the HTTPS listener and local destination before trusting a Tailscale Serve origin. Refuse listener changes when status cannot be checked.
+- Validate link previews and redirects before connecting. Restrict SVG and HTML export inputs and access to plugin assets.
+- Update Vitest and its mocker to 4.1.12 and remove the obsolete tinypool dependency.
+
 ## [1.3.0] — 2026-12-17
 
 Major UI/UX streamline, MindNode & PureRef canvas ergonomics, OpenCode-style dual-pane settings with custom fonts & one-click safe updater, 3-mode collaboration host controls, standalone HTML export, Meta social link previews, prebundled MCP `2025-06-18` server with live browser PNG rendering, and runtime security hardening.

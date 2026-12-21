@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { APP_VERSION } from '../src/core/appVersion.ts';
 import { handleAgentBridgeHttp } from './agentBridgeHandler.ts';
 import { migrateLegacyDataDirIfNeeded, resolveLogFilePath } from './dataPaths.ts';
 import { handleFontsHttp } from './fontsHandler.ts';
@@ -52,9 +53,9 @@ export function readAppVersion(rootDir: string = defaultProjectRoot): string {
       return parsed.version.trim();
     }
   } catch {
-    // Fallback to latest known release version
+    // A custom project root may not have its own package metadata.
   }
-  return '1.3.0';
+  return APP_VERSION;
 }
 
 function attachFileLogger(logFilePath: string): void {
@@ -337,7 +338,7 @@ export function createJotbrinkServer(options: JotbrinkServerOptions = {}): Jotbr
     const mcpBundle = getMcpBundleStatus();
     if (mcpBundle.stale) {
       console.warn(
-        `[Jotbrink] Warning: prebundled MCP server (dist/mcp/server.mjs) is ${mcpBundle.ready ? 'older than server/mcpServer.ts' : 'missing'}. Run "npm run build:mcp" (or "npm run build") to refresh it.`
+        `[Jotbrink] Warning: prebundled MCP server (dist/mcp/server.mjs) is ${mcpBundle.ready ? 'older than its build inputs' : 'missing'}. Run "npm run build:mcp" (or "npm run build") to refresh it.`
       );
     }
 

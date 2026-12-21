@@ -3,7 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createJotbrinkServer } from '../../server/serve';
+import { createJotbrinkServer, readAppVersion } from '../../server/serve';
+import { compareSemver } from '../core/plugins/manifest';
+import waterfall from '../../plugins/waterfall/jotbrink-plugin.json';
+import builtInPack from '../i18n/packs/zh-CN.json';
 import packageJson from '../../package.json';
 import { APP_VERSION } from '../core/appVersion';
 import {
@@ -24,6 +27,25 @@ import { generateSvgString } from '../io/exportSvg';
 import { exportWorkbookToXmindBlob } from '../io/xmindCodec';
 
 describe('Wave 3 WP6 — F1 unified APP_VERSION single source of truth', () => {
+  it('keeps the lockfile, bundled locale and Waterfall requirement aligned with the application', async () => {
+    const lock = JSON.parse(await fs.readFile(new URL('../../package-lock.json', import.meta.url), 'utf8'));
+    expect(lock.version).toBe(APP_VERSION);
+    expect(lock.packages[''].version).toBe(APP_VERSION);
+    expect(builtInPack.appVersion).toBe(APP_VERSION);
+    expect(compareSemver(APP_VERSION, waterfall.minAppVersion)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('respects project metadata and falls back to the running version for a custom root', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jotbrink-version-'));
+    try {
+      expect(readAppVersion(root)).toBe(APP_VERSION);
+      await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({ version: '9.8.7' }));
+      expect(readAppVersion(root)).toBe('9.8.7');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('derives APP_VERSION from package.json and propagates it to i18n template & .xmind metadata', async () => {
     expect(APP_VERSION).toBe(packageJson.version);
 

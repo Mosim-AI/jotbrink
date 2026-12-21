@@ -2,12 +2,15 @@
 
 ## Supported Versions
 
-Security fixes are provided for the latest minor release on the `main` branch:
+Security fixes are provided for the latest released minor line. A version number on `main` can refer to work in progress.
 
-| Version | Supported |
-| ------- | --------- |
-| `1.2.x` | Yes       |
-| `< 1.2` | No        |
+| Version | Security support |
+| ------- | ---------------- |
+| `1.4.x` | Begins when v1.4.0 is released |
+| `1.3.x` | Supported until v1.4.0 is released |
+| `< 1.3` | Ended |
+
+For the 1.4 line, use Node.js 24 LTS (recommended) or Node.js 22 LTS starting at 22.13.0. Node.js 20 is no longer supported.
 
 ---
 

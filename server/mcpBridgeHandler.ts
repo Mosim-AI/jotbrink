@@ -10,6 +10,7 @@ import {
   isDirectLoopbackRequest,
 } from './requestSecurity.ts';
 import { nanoid } from 'nanoid';
+import { APP_VERSION } from '../src/core/appVersion.ts';
 import { resolveDataBaseDir } from './dataPaths.ts';
 import {
   applyAtomicOpToWorkbook,
@@ -248,23 +249,6 @@ const RESOLVED_BUILD_MCP_SCRIPT_PATH = path.resolve(
   'build-mcp-server.mjs'
 );
 const bridgeStartedAt = Date.now();
-let cachedBridgeAppVersion: string | null = null;
-
-function readBridgeAppVersion(): string {
-  if (cachedBridgeAppVersion) return cachedBridgeAppVersion;
-  try {
-    const raw = fsSync.readFileSync(path.join(RESOLVED_PROJECT_ROOT, 'package.json'), 'utf8');
-    const parsed = JSON.parse(raw) as { version?: unknown };
-    if (typeof parsed.version === 'string' && parsed.version.trim()) {
-      cachedBridgeAppVersion = parsed.version.trim();
-      return cachedBridgeAppVersion;
-    }
-  } catch {
-    // fallback
-  }
-  cachedBridgeAppVersion = '1.3.0';
-  return cachedBridgeAppVersion;
-}
 
 export function getMcpBundleStatus(): McpBundleStatus {
   let bundleMtimeMs: number | null = null;
@@ -277,7 +261,12 @@ export function getMcpBundleStatus(): McpBundleStatus {
   }
 
   let newestSourceMtimeMs: number | null = null;
-  for (const srcPath of [RESOLVED_MCP_SERVER_PATH, RESOLVED_BUILD_MCP_SCRIPT_PATH]) {
+  for (const srcPath of [
+    RESOLVED_MCP_SERVER_PATH,
+    RESOLVED_BUILD_MCP_SCRIPT_PATH,
+    path.join(RESOLVED_PROJECT_ROOT, 'package.json'),
+    path.join(RESOLVED_PROJECT_ROOT, 'src', 'core', 'appVersion.ts'),
+  ]) {
     try {
       if (fsSync.existsSync(srcPath)) {
         const mtimeMs = fsSync.statSync(srcPath).mtimeMs;
@@ -681,7 +670,7 @@ export function getBridgeHealthStatus(): BridgeHealthStatus {
   return {
     ok: true,
     status: 'healthy',
-    version: readBridgeAppVersion(),
+    version: APP_VERSION,
     uptimeMs: Math.max(0, Date.now() - bridgeStartedAt),
     connectedClients: clients.size,
     activeWorkbookId: resolveTargetWorkbookId(),

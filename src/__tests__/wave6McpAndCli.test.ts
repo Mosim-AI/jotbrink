@@ -25,6 +25,7 @@ import {
   AGENT_CLI_REGISTRY,
   findCliRegistryEntry,
 } from '../core/agentRegistry';
+import { APP_VERSION } from '../core/appVersion';
 import { DEFAULT_AGENT_PROFILES } from '../core/linkDisplay';
 
 // 1x1 transparent PNG base64
@@ -300,7 +301,7 @@ describe('Wave 6 — Work Package 13 (MCP1–MCP8) & Work Package 14 (CLI1–CLI
     const initResult = initResp?.result as { serverInfo: { name: string; version: string } };
     expect(initResult.serverInfo.name).toBe('jotbrink-mcp');
     expect(initResult.serverInfo.version).toBe(MCP_SERVER_VERSION);
-    expect(initResult.serverInfo.version).toMatch(/^\d+\.\d+\.\d+\+/);
+    expect(initResult.serverInfo.version).toBe(`${APP_VERSION}+source`);
 
     const tools = getJotbrinkMcpTools('en');
     expect(tools).toHaveLength(15);
@@ -316,7 +317,7 @@ describe('Wave 6 — Work Package 13 (MCP1–MCP8) & Work Package 14 (CLI1–CLI
     expect(typeof bundle.stale).toBe('boolean');
 
     const health = getBridgeHealthStatus();
-    expect(health.version).toMatch(/^\d+\.\d+\.\d+/);
+    expect(health.version).toBe(APP_VERSION);
     expect(health.exportsDir).toBeTruthy();
     expect(health.bundle).toBeDefined();
 

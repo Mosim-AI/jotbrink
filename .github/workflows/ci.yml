@@ -36,8 +36,42 @@ jobs:
       - name: Install dependencies
         run: npm ci --engine-strict
 
-      - name: Run unit & integration tests
-        run: npm test
+      - name: Check the Waterfall plugin types
+        run: npx tsc -p plugins/waterfall/tsconfig.json --noEmit
 
-      - name: Type-check and build production bundle
+      - name: Validate the built-in language pack
+        run: npm run i18n:validate -- src/i18n/packs/zh-CN.json --strict --builtin
+
+      - name: Type-check and build the app and MCP server
         run: npm run build
+
+      - name: Verify the standalone MCP version and tool list
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { copyFile, readFile } from 'node:fs/promises';
+          import { join } from 'node:path';
+          import { pathToFileURL } from 'node:url';
+
+          const copy = join(process.env.RUNNER_TEMP, 'jotbrink-mcp.mjs');
+          await copyFile('dist/mcp/server.mjs', copy);
+          const { handleMcpJsonRpcMessage } = await import(pathToFileURL(copy));
+          const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+          const init = await handleMcpJsonRpcMessage({
+            jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' }
+          });
+          assert.equal(init.result.protocolVersion, '2025-06-18');
+          const [app, build] = init.result.serverInfo.version.split('+');
+          assert.equal(app, version);
+          assert.match(build, /^[0-9]{14}-[a-f0-9]{8}$/);
+          const list = await handleMcpJsonRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+          assert.equal(list.result.tools.length, 15);
+          assert.equal(new Set(list.result.tools.map(tool => tool.name)).size, 15);
+          NODE
+
+      - name: Build plugin packages
+        run: npm run build:plugins
+
+      - name: Run unit and integration tests
+        run: npm test

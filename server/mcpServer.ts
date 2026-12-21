@@ -1,39 +1,15 @@
-import fsSync from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { APP_VERSION } from '../src/core/appVersion.ts';
 
-declare const __MCP_APP_VERSION__: string | undefined;
 declare const __MCP_BUILD_ID__: string | undefined;
 
-function resolveMcpServerVersion(): string {
-  const injectedVersion =
-    typeof __MCP_APP_VERSION__ === 'string' && __MCP_APP_VERSION__.trim()
-      ? __MCP_APP_VERSION__.trim()
-      : null;
-  const injectedBuildId =
-    typeof __MCP_BUILD_ID__ === 'string' && __MCP_BUILD_ID__.trim()
-      ? __MCP_BUILD_ID__.trim()
-      : null;
-  if (injectedVersion && injectedBuildId) {
-    return `${injectedVersion}+${injectedBuildId}`;
-  }
-  let pkgVersion = injectedVersion ?? '1.3.0';
-  if (!injectedVersion) {
-    try {
-      const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
-      const parsed = JSON.parse(fsSync.readFileSync(pkgPath, 'utf8')) as { version?: unknown };
-      if (typeof parsed.version === 'string' && parsed.version.trim()) {
-        pkgVersion = parsed.version.trim();
-      }
-    } catch {
-      // fallback
-    }
-  }
-  return `${pkgVersion}+source`;
-}
-
-export const MCP_SERVER_VERSION = resolveMcpServerVersion();
+const buildId =
+  typeof __MCP_BUILD_ID__ === 'string' && __MCP_BUILD_ID__.trim()
+    ? __MCP_BUILD_ID__.trim()
+    : 'source';
+export const MCP_SERVER_VERSION = `${APP_VERSION}+${buildId}`;
 
 export interface JsonRpcRequest {
   jsonrpc: '2.0';

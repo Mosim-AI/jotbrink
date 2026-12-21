@@ -21,7 +21,12 @@ This roadmap outlines upcoming open-source milestones for **Jotbrink** (`AGPL-3.
 - [x] Upgrade canvas ergonomics (0-node empty canvas, free root dragging, MindNode sibling drag-reorder & dynamic 4-side relationship snapping, standalone HTML export, and keyless IG / FB / Threads link previews).
 - [x] Ship 3-mode Collaboration Host Controls (LAN toggle, `:443`-safe Tailscale Serve, managed Cloudflare Quick Tunnel, offline SVG QR, and fast summary boot), prebundled `dist/mcp/server.mjs` (`2025-06-18`, live SSE PNG rendering, `outputSchema`/`structuredContent`), and loopback/remote-masking security hardening.
 
-### `v1.4.0` — Enhanced Agent & Research Workflows
+### `v1.4.0` — Plugins, workspace layout and security (in preparation)
+- Open the Markdown notes pane and Inspector independently.
+- Manage plugins and build the optional Waterfall workspace view.
+- Tighten collaboration and export protections, and validate Node.js 24 and 22 LTS builds.
+
+### Future work — Enhanced Agent & Research Workflows
 - Richer MCP batch operations (diff previews, structured multi-sheet templates, and selective ink-region exports).
 - Improved Markdown / Mermaid / LaTeX rendering inside split notes and exported SVGs.
 - Expanded automated integration tests across desktop, mobile PWA, and MCP JSON-RPC flows.

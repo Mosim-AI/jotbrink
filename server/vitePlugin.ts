@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import type { Server as HttpServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { APP_VERSION } from '../src/core/appVersion.ts';
 import type { Plugin } from 'vite';
 import { handleAgentBridgeHttp } from './agentBridgeHandler.ts';
 import { migrateLegacyDataDirIfNeeded } from './dataPaths.ts';
@@ -38,9 +39,9 @@ function readPackageVersion(rootDir: string): string {
       return parsed.version.trim();
     }
   } catch {
-    // Fallback to latest known release version
+    // A custom project root may not have its own package metadata.
   }
-  return '1.3.0';
+  return APP_VERSION;
 }
 
 export interface JotbrinkLocalApiPluginOptions {
