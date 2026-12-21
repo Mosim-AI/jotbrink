@@ -141,6 +141,7 @@ describe('Wave 3 WP6 — F3 font presets, binary validation, exports & /api/font
     const badRes = await fetch(`${baseUrl}/api/fonts`, {
       method: 'POST',
       headers: {
+        Origin: baseUrl,
         'Content-Type': 'application/octet-stream',
         'x-font-filename': encodeURIComponent('fake.woff2'),
       },
@@ -154,6 +155,7 @@ describe('Wave 3 WP6 — F3 font presets, binary validation, exports & /api/font
     const upRes = await fetch(`${baseUrl}/api/fonts`, {
       method: 'POST',
       headers: {
+        Origin: baseUrl,
         'Content-Type': 'application/octet-stream',
         'x-font-filename': encodeURIComponent('LXGW-WenKai-TC.woff2'),
       },
@@ -185,6 +187,7 @@ describe('Wave 3 WP6 — F3 font presets, binary validation, exports & /api/font
     // 6. Delete removes binary & manifest entry
     const delRes = await fetch(`${baseUrl}/api/fonts/${encodeURIComponent(upJson.font.id)}`, {
       method: 'DELETE',
+      headers: { Origin: baseUrl },
     });
     expect(delRes.status).toBe(200);
     const list2 = await (await fetch(`${baseUrl}/api/fonts`)).json();

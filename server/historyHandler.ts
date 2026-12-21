@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { allowDataRequest, type TrustedProxyOrigins } from './endpointPermissions.ts';
+import { isDirectLoopbackRequest, isSafeContainedPath } from './requestSecurity.ts';
 import type { Workbook } from '../src/core/types.ts';
 import {
   computeWorkbookContentHash,
@@ -34,8 +36,7 @@ export function getWorkbookHistoryDir(
 ): string {
   const safeWbId = sanitizeWorkbookId(workbookId);
   const full = path.resolve(historyBaseDir, safeWbId);
-  const resolvedBase = path.resolve(historyBaseDir);
-  if (!full.startsWith(resolvedBase)) {
+  if (!isSafeContainedPath(historyBaseDir, full)) {
     throw new Error('Invalid history directory path');
   }
   return full;
@@ -48,8 +49,7 @@ function getIndexFilePath(wbDir: string): string {
 function getSnapshotFilePath(wbDir: string, snapshotId: string): string {
   const safeSnapId = sanitizeSnapshotId(snapshotId);
   const full = path.resolve(wbDir, `${safeSnapId}.snapshot.json`);
-  const resolvedWbDir = path.resolve(wbDir);
-  if (!full.startsWith(resolvedWbDir)) {
+  if (!isSafeContainedPath(wbDir, full)) {
     throw new Error('Invalid snapshot file path');
   }
   return full;
@@ -273,12 +273,16 @@ async function readJsonBody(req: IncomingMessage, maxBytes = 25 * 1024 * 1024): 
 
 export async function handleHistoryHttp(
   req: IncomingMessage,
-  res: ServerResponse
+  res: ServerResponse,
+  getTrustedProxyOrigins?: TrustedProxyOrigins
 ): Promise<boolean> {
   const reqUrl = req.url ?? '';
   if (!reqUrl.startsWith('/api/history/')) {
     return false;
   }
+
+  if (!(await allowDataRequest(req, res, getTrustedProxyOrigins))) return true;
+  const local = isDirectLoopbackRequest(req);
 
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -295,7 +299,7 @@ export async function handleHistoryHttp(
       if (req.method === 'GET') {
         const result = await listSnapshotsFromDisk(workbookId);
         res.statusCode = 200;
-        res.end(JSON.stringify(result));
+        res.end(JSON.stringify(local ? result : { ...result, dir: null }));
         return true;
       }
 
@@ -317,7 +321,7 @@ export async function handleHistoryHttp(
           pinned,
         });
         res.statusCode = 200;
-        res.end(JSON.stringify({ ok: true, ...created }));
+        res.end(JSON.stringify({ ok: true, ...created, dir: local ? created.dir : null }));
         return true;
       }
     }
@@ -370,7 +374,7 @@ export async function handleHistoryHttp(
   } catch (err) {
     res.statusCode = 422;
     res.end(
-      JSON.stringify({ error: err instanceof Error ? err.message : 'Version history operation failed' })
+      JSON.stringify({ error: local && err instanceof Error ? err.message : 'Version history operation failed' })
     );
     return true;
   }

@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { allowDataRequest, type TrustedProxyOrigins } from './endpointPermissions.ts';
+import { isDirectLoopbackRequest, isSafeContainedPath } from './requestSecurity.ts';
 import type { LinkDisplayMode, StructureType, Workbook } from '../src/core/types.ts';
 import {
   isWorkbookJsonFilename,
@@ -57,8 +59,7 @@ export function sanitizeWorkbookId(rawId: string): string {
 export function getWorkbookFilePath(id: string, workbooksDir = getDefaultWorkbooksDir()): string {
   const safeId = sanitizeWorkbookId(id);
   const full = path.resolve(workbooksDir, `${safeId}${WORKBOOK_FILE_EXT}`);
-  const resolvedBase = path.resolve(workbooksDir);
-  if (!full.startsWith(resolvedBase)) {
+  if (!isSafeContainedPath(workbooksDir, full)) {
     throw new Error('Invalid file path');
   }
   return full;
@@ -67,8 +68,7 @@ export function getWorkbookFilePath(id: string, workbooksDir = getDefaultWorkboo
 function getLegacyWorkbookFilePath(id: string, workbooksDir = getDefaultWorkbooksDir()): string {
   const safeId = sanitizeWorkbookId(id);
   const full = path.resolve(workbooksDir, `${safeId}${LEGACY_WORKBOOK_FILE_EXT}`);
-  const resolvedBase = path.resolve(workbooksDir);
-  if (!full.startsWith(resolvedBase)) {
+  if (!isSafeContainedPath(workbooksDir, full)) {
     throw new Error('Invalid file path');
   }
   return full;
@@ -238,12 +238,16 @@ async function readJsonBody(req: IncomingMessage, maxBytes = 25 * 1024 * 1024): 
 
 export async function handleWorkbooksHttp(
   req: IncomingMessage,
-  res: ServerResponse
+  res: ServerResponse,
+  getTrustedProxyOrigins?: TrustedProxyOrigins
 ): Promise<boolean> {
   const reqUrl = req.url ?? '';
   if (!reqUrl.startsWith('/api/workbooks')) {
     return false;
   }
+
+  if (!(await allowDataRequest(req, res, getTrustedProxyOrigins))) return true;
+  const local = isDirectLoopbackRequest(req);
 
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -257,12 +261,12 @@ export async function handleWorkbooksHttp(
       if (parsedUrl.searchParams.get('summary') === '1') {
         const data = await listWorkbookSummariesFromDisk();
         res.statusCode = 200;
-        res.end(JSON.stringify(data));
+        res.end(JSON.stringify(local ? data : { ...data, dir: null }));
         return true;
       }
       const data = await listWorkbooksFromDisk();
       res.statusCode = 200;
-      res.end(JSON.stringify(data));
+      res.end(JSON.stringify(local ? data : { ...data, dir: null }));
       return true;
     }
 
@@ -271,7 +275,7 @@ export async function handleWorkbooksHttp(
       const body = (await readJsonBody(req)) as Workbook;
       const saved = await writeWorkbookToDisk(body);
       res.statusCode = 200;
-      res.end(JSON.stringify({ ok: true, ...saved }));
+      res.end(JSON.stringify({ ok: true, ...(local ? saved : { dir: null, filePath: null }) }));
       return true;
     }
 
@@ -297,7 +301,7 @@ export async function handleWorkbooksHttp(
         const wb: Workbook = { ...body, id: body.id || id };
         const saved = await writeWorkbookToDisk(wb);
         res.statusCode = 200;
-        res.end(JSON.stringify({ ok: true, ...saved }));
+        res.end(JSON.stringify({ ok: true, ...(local ? saved : { dir: null, filePath: null }) }));
         return true;
       }
 
@@ -315,7 +319,7 @@ export async function handleWorkbooksHttp(
   } catch (err) {
     res.statusCode = 422;
     res.end(
-      JSON.stringify({ error: err instanceof Error ? err.message : 'Failed to read or write disk workbook' })
+      JSON.stringify({ error: local && err instanceof Error ? err.message : 'Failed to read or write disk workbook' })
     );
     return true;
   }

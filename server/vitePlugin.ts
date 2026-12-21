@@ -60,6 +60,20 @@ export function createJotbrinkLocalApiPlugin(
   let activeHost = '127.0.0.1';
   let activePort = 5173;
 
+  // Vite may select another port at listen time, including in preview mode.
+  const trackListener = (server: HttpServer | null | undefined) => {
+    if (!server) return;
+    const update = () => {
+      const address = server.address();
+      if (address && typeof address !== 'string') {
+        activePort = address.port;
+        activeHost = address.address;
+      }
+    };
+    if (server.listening) update();
+    else server.once('listening', update);
+  };
+
   const getRuntimeMeta = (): RuntimeServerMeta => ({
     app: 'jotbrink',
     version: devAppVersion,
@@ -108,13 +122,13 @@ export function createJotbrinkLocalApiPlugin(
           if (await dispatchPluginHttp(serverPlugins, 'pre-core', req, res, pluginCtx)) return;
           if (await handleRuntimeControlHttp(req, res)) return;
           if (await handleLinkPreviewHttp(req, res)) return;
-          if (await handleSettingsHttp(req, res)) return;
+          if (await handleSettingsHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
           if (await handlePluginsHttp(req, res)) return;
-          if (await handleFontsHttp(req, res)) return;
-          if (await handleWorkbooksHttp(req, res)) return;
-          if (await handleHistoryHttp(req, res)) return;
+          if (await handleFontsHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
+          if (await handleWorkbooksHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
+          if (await handleHistoryHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
           if (await handleAgentBridgeHttp(req, res)) return;
-          if (await handleMcpBridgeHttp(req, res)) return;
+          if (await handleMcpBridgeHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
           if (await collabControl.handleHttp(req, res)) return;
           if (await dispatchPluginHttp(serverPlugins, 'post-core', req, res, pluginCtx)) return;
           next();
@@ -144,7 +158,8 @@ export function createJotbrinkLocalApiPlugin(
       if (httpServer && 'requestTimeout' in httpServer) {
         httpServer.requestTimeout = 0;
       }
-      attachRealtimeCollabServer(httpServer as any);
+      trackListener(httpServer);
+      attachRealtimeCollabServer(httpServer, collabControl.getTrustedProxyOrigins);
       attachServerPlugins(httpServer, serverPlugins, makePluginCtx('dev'));
       httpServer?.once('close', () => {
         void collabControl.dispose();
@@ -157,7 +172,8 @@ export function createJotbrinkLocalApiPlugin(
       if (httpServer && 'requestTimeout' in httpServer) {
         httpServer.requestTimeout = 0;
       }
-      attachRealtimeCollabServer(httpServer as any);
+      trackListener(httpServer);
+      attachRealtimeCollabServer(httpServer, collabControl.getTrustedProxyOrigins);
       attachServerPlugins(httpServer, serverPlugins, makePluginCtx('preview'));
       httpServer?.once('close', () => {
         void collabControl.dispose();

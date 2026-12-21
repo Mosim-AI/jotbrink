@@ -25,8 +25,7 @@ import {
 } from '../src/core/plugins/registrySchema.ts';
 import { PLUGINS_STATE_FILENAME, resolvePluginsDir } from './dataPaths.ts';
 import { isPrivateIp } from './linkPreviewHandler.ts';
-import { isLoopbackRemoteAddress } from './runtimeControlHandler.ts';
-import { isLoopbackOriginHeader } from './updateHandler.ts';
+import { allowHostWrite } from './endpointPermissions.ts';
 
 export const PLUGIN_MANIFEST_FILENAME = 'jotbrink-plugin.json';
 export const DEFAULT_CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -820,29 +819,6 @@ function sendJson(res: ServerResponse, statusCode: number, payload: unknown): vo
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.end(JSON.stringify(payload));
-}
-
-function requireLoopbackAndSameOrigin(req: IncomingMessage, res: ServerResponse): boolean {
-  const remoteAddress = req.socket?.remoteAddress ?? null;
-  if (!isLoopbackRemoteAddress(remoteAddress)) {
-    sendJson(res, 403, {
-      ok: false,
-      code: 'LOOPBACK_ONLY',
-      error: 'Plugin management write endpoints are only allowed from localhost (127.0.0.1 / ::1).',
-    });
-    return false;
-  }
-
-  if (!isLoopbackOriginHeader(req.headers?.origin)) {
-    sendJson(res, 403, {
-      ok: false,
-      code: 'INVALID_ORIGIN',
-      error: 'Cross-origin plugin management request rejected.',
-    });
-    return false;
-  }
-
-  return true;
 }
 
 function extractSemverFromTag(tag: string): string | null {
@@ -1794,7 +1770,7 @@ export function createPluginsHandler(options: PluginsHandlerOptions = {}) {
           sendJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', error: 'Expected POST method.' });
           return true;
         }
-        if (!requireLoopbackAndSameOrigin(req, res)) {
+        if (!allowHostWrite(req, res)) {
           return true;
         }
       }

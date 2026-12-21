@@ -168,9 +168,10 @@ describe('Phase 11: Real-time WebSocket presence cursors, live stroke streaming 
     const port = (server.address() as AddressInfo).port;
     const wsUrl = `ws://127.0.0.1:${port}/ws/collab`;
 
-    const wsA = new WebSocket(wsUrl);
-    const wsB = new WebSocket(wsUrl);
-    const wsC = new WebSocket(wsUrl);
+    const origin = `http://127.0.0.1:${port}`;
+    const wsA = new WebSocket(wsUrl, { origin });
+    const wsB = new WebSocket(wsUrl, { origin });
+    const wsC = new WebSocket(wsUrl, { origin });
 
     const receivedOnC: Record<string, unknown>[] = [];
     wsC.on('message', (raw) => {

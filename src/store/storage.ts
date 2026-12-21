@@ -52,16 +52,19 @@ export function getLastDiskWorkbooksDir(): string | null {
 }
 
 export async function loadGlobalSettings(): Promise<GlobalSettings> {
+  return { ...DEFAULT_GLOBAL_SETTINGS, ...(await loadStoredSettings()) };
+}
+
+export async function loadStoredSettings(): Promise<Partial<GlobalSettings> | undefined> {
   try {
     const db = await getDb();
-    if (!db) return { ...DEFAULT_GLOBAL_SETTINGS };
+    if (!db) return undefined;
     const record = (await db.get(STORE_META, 'global-settings')) as
       | { key: string; value: Partial<GlobalSettings> }
       | undefined;
-    if (!record?.value) return { ...DEFAULT_GLOBAL_SETTINGS };
-    return { ...DEFAULT_GLOBAL_SETTINGS, ...record.value };
+    return record?.value;
   } catch {
-    return { ...DEFAULT_GLOBAL_SETTINGS };
+    return undefined;
   }
 }
 

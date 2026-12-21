@@ -146,7 +146,7 @@ async function invoke(
         : Buffer.alloc(0);
 
   const stream = Readable.from(payloadBuf.length > 0 ? [payloadBuf] : []);
-  const reqHeaders: Record<string, string> = {};
+  const reqHeaders: Record<string, string> = { host: '127.0.0.1:4173' };
   for (const [k, v] of Object.entries(opts.headers ?? {})) {
     reqHeaders[k.toLowerCase()] = v;
   }
@@ -268,7 +268,25 @@ describe('Wave 1B: Plugin Manager Backend & Security APIs (/api/plugins/*)', () 
       expect(csrfRes.handled).toBe(true);
       expect(csrfRes.statusCode).toBe(403);
       expect(csrfRes.json?.code).toBe('INVALID_ORIGIN');
+
+      for (const headers of [
+        { 'cf-connecting-ip': '192.0.2.1' },
+        { 'tailscale-user-login': 'example' },
+        { host: 'collab.example' },
+      ] as Record<string, string>[]) {
+        const proxy = await invoke(handler, {
+          ...reqSpec, headers, origin: 'http://127.0.0.1:4173',
+        });
+        expect(proxy.statusCode).toBe(403);
+        expect(proxy.json.code).toBe('LOOPBACK_ONLY');
+      }
+      for (const origin of [undefined, 'null', 'http://127.0.0.1:9999']) {
+        const invalid = await invoke(handler, { ...reqSpec, origin });
+        expect(invalid.statusCode).toBe(403);
+        expect(invalid.json.code).toBe('INVALID_ORIGIN');
+      }
     }
+    expect(await fs.readdir(pluginsDir)).toEqual([]);
   });
 
   it('blocks SSRF targets (non-HTTPS, localhost, private IPs, credentials, redirect to private IP)', async () => {

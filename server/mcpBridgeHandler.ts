@@ -3,9 +3,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { allowDataRequest, allowLocalMcpWrite, type TrustedProxyOrigins } from './endpointPermissions.ts';
+import {
+  isAllowedLoopbackRequestOrigin,
+  isAllowedRequestOrigin,
+  isDirectLoopbackRequest,
+} from './requestSecurity.ts';
 import { nanoid } from 'nanoid';
 import { resolveDataBaseDir } from './dataPaths.ts';
-import { isLoopbackRemoteAddress } from './runtimeControlHandler.ts';
 import {
   applyAtomicOpToWorkbook,
   mergeWorkbooksThreeWay,
@@ -1642,7 +1647,8 @@ export async function applyThemePaletteOnServer(
 
 export async function handleMcpBridgeHttp(
   req: IncomingMessage,
-  res: ServerResponse
+  res: ServerResponse,
+  getTrustedProxyOrigins?: TrustedProxyOrigins
 ): Promise<boolean> {
   const reqUrl = req.url ?? '';
   if (!reqUrl.startsWith('/api/bridge/')) {
@@ -1651,6 +1657,18 @@ export async function handleMcpBridgeHttp(
 
   const parsedUrl = new URL(reqUrl, 'http://localhost');
   const pathname = parsedUrl.pathname;
+
+  const isLoopbackClient = isDirectLoopbackRequest(req);
+  const localOperation = req.method === 'POST' && (
+    pathname === '/api/bridge/command' ||
+    pathname === '/api/bridge/workbook/create' ||
+    pathname === '/api/bridge/theme/palette'
+  );
+  if (localOperation) {
+    if (!allowLocalMcpWrite(req, res)) return true;
+  } else if (!(await allowDataRequest(req, res, getTrustedProxyOrigins))) {
+    return true;
+  }
 
   // 1. Targeted SSE Event Stream per browser clientId
   if (pathname === '/api/bridge/events' && req.method === 'GET') {
@@ -1747,8 +1765,6 @@ export async function handleMcpBridgeHttp(
   res.setHeader('Cache-Control', 'no-store');
 
   try {
-    const isLoopbackClient = isLoopbackRemoteAddress(req.socket?.remoteAddress);
-
     // 2a. Detailed Bridge Health endpoint (M2: exposes live SSE clients[], openWorkbookIds, lastSeenAt)
     if (pathname === '/api/bridge/health' && req.method === 'GET') {
       const health = getBridgeHealthStatus();
@@ -2037,7 +2053,8 @@ export async function handleMcpBridgeHttp(
       });
       // Optionally also save immediately to exports dir when requested by GUI handoff
       let savedPath: string | null = null;
-      if (body.saveToDisk) {
+      if (isLoopbackClient && body.saveToDisk === true &&
+          isAllowedLoopbackRequestOrigin(req, { requireSameOrigin: true })) {
         try {
           const exportsDir = getDefaultExportsDir();
           await fs.mkdir(exportsDir, { recursive: true });
@@ -2060,7 +2077,10 @@ export async function handleMcpBridgeHttp(
       const includeSvg =
         parsedUrl.searchParams.get('includeSvg') === 'true' ||
         parsedUrl.searchParams.get('includeSvg') === '1';
-      const saveToDisk = parsedUrl.searchParams.get('saveToDisk') !== 'false';
+      // A read from a browser without Origin must not implicitly export files.
+      const saveToDisk = isLoopbackClient && parsedUrl.searchParams.get('saveToDisk') !== 'false' &&
+        (isAllowedRequestOrigin(req, { kind: 'mcp' }) ||
+          isAllowedLoopbackRequestOrigin(req, { requireSameOrigin: true }));
       const snap = await exportCanvasSnapshotOnServer({
         workbookId: parsedUrl.searchParams.get('workbookId'),
         sheetId: parsedUrl.searchParams.get('sheetId'),
@@ -2123,7 +2143,7 @@ export async function handleMcpBridgeHttp(
     return true;
   } catch (err) {
     res.statusCode = 500;
-    res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Bridge error' }));
+    res.end(JSON.stringify({ error: isLoopbackClient && err instanceof Error ? err.message : 'Bridge error' }));
     return true;
   }
 }

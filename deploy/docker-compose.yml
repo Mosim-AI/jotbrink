@@ -6,7 +6,8 @@ services:
     container_name: jotbrink
     restart: unless-stopped
     ports:
-      - "4173:4173"
+      # Publish only on this host. Configure authenticated access before sharing externally.
+      - "127.0.0.1:4173:4173"
     environment:
       - HOST=0.0.0.0
       - PORT=4173

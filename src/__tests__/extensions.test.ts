@@ -307,7 +307,7 @@ describe('Stage 5A — Backend Server Plugin Hooks & createJotbrinkServer', () =
 
       // 5. Core realtime collaboration WebSocket still works on /ws/collab simultaneously
       const collabConnected = await new Promise<boolean>((resolve, reject) => {
-        const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/collab`);
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/collab`, { origin: url });
         ws.once('error', reject);
         ws.once('open', () => {
           ws.close();

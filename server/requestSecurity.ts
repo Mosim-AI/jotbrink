@@ -244,14 +244,14 @@ type OriginContext = NonNullable<ReturnType<typeof readOriginContext>>;
 
 function matchesLoopbackOrigin(
   { origin, target, site }: OriginContext,
-  websocket: boolean
+  allowDevPort: boolean
 ): boolean {
   if (!origin || !target || !isLoopbackHostname(target.hostname)) return false;
   if (site !== 'cross-site' && origin.origin === target.origin) return true;
 
   // Allow the local Vite development server to reach the standalone HTTP server.
   return (
-    !websocket &&
+    allowDevPort &&
     process.env.NODE_ENV === 'development' &&
     origin.protocol === 'http:' &&
     target.protocol === 'http:' &&
@@ -291,13 +291,17 @@ function trustedProxyTarget(
 }
 
 /** Management endpoints must also enforce isDirectLoopbackRequest. */
-export function isAllowedLoopbackRequestOrigin(req?: OriginRequest | null): boolean {
+export function isAllowedLoopbackRequestOrigin(
+  req?: OriginRequest | null,
+  options: { requireSameOrigin?: boolean } = {}
+): boolean {
   if (!req) return false;
   const context = readOriginContext(req);
   if (!context) return false;
 
   const { origin, site, upgrade, read } = context;
-  if (origin) return matchesLoopbackOrigin(context, upgrade);
+  if (options.requireSameOrigin) return !upgrade && matchesLoopbackOrigin(context, false);
+  if (origin) return matchesLoopbackOrigin(context, !upgrade);
 
   // Preserve originless Windows launcher and CLI requests.
   return !upgrade && (site === undefined || (read && site !== 'cross-site'));
@@ -332,7 +336,7 @@ export function isAllowedRequestOrigin(
   }
 
   if (!target) return false;
-  if (direct) return matchesLoopbackOrigin(context, websocket);
+  if (direct) return matchesLoopbackOrigin(context, !websocket);
   if (site === 'cross-site') return false;
 
   if (isLoopbackRemoteAddress(req.socket?.remoteAddress)) {

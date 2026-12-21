@@ -15,7 +15,7 @@ import {
 } from '../i18n/core';
 import { registerCustomLanguagePacks } from '../i18n/messages';
 import type { JotbrinkLanguagePack } from '../i18n/packSchema';
-import { loadGlobalSettings, saveGlobalSettings } from './storage';
+import { loadGlobalSettings, loadStoredSettings, saveGlobalSettings } from './storage';
 
 interface SettingsState {
   settings: GlobalSettings;
@@ -48,6 +48,7 @@ interface SettingsState {
 
 async function persistSettingsToDisk(next: GlobalSettings): Promise<{
   ok: boolean;
+  forbidden?: boolean;
   filePath?: string;
 }> {
   if (typeof fetch === 'undefined') return { ok: false };
@@ -57,7 +58,7 @@ async function persistSettingsToDisk(next: GlobalSettings): Promise<{
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(next),
     });
-    if (!res.ok) return { ok: false };
+    if (!res.ok) return { ok: false, forbidden: res.status === 403 };
     const data = (await res.json()) as { filePath?: string };
     return { ok: true, filePath: data.filePath };
   } catch {
@@ -77,9 +78,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
   const persistBoth = (next: GlobalSettings) => {
     syncLocale(next);
     void saveGlobalSettings(next);
+    // Only a local settings response confirms a writable host configuration.
+    const localPath = get().configFilePath;
+    if (!localPath) return;
     void persistSettingsToDisk(next).then((res) => {
-      if (res.ok) {
-        set({ diskSynced: true, configFilePath: res.filePath ?? get().configFilePath });
+      if (get().configFilePath !== localPath) return;
+      if (res.forbidden) {
+        set({ diskSynced: false, configFilePath: null });
+      } else if (res.ok) {
+        set({ diskSynced: true, configFilePath: res.filePath ?? localPath });
       }
     });
   };
@@ -108,13 +115,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
         if (res.ok) {
           const data = (await res.json()) as {
             ok?: boolean;
-            fontsDir?: string;
+            fontsDir?: string | null;
             fonts?: CustomFontRecord[];
           };
           if (Array.isArray(data.fonts)) {
             set({
               customFonts: data.fonts,
-              fontsDir: data.fontsDir ?? get().fontsDir,
+              fontsDir: data.fontsDir ?? null,
               fontsLoaded: true,
             });
             return;
@@ -192,19 +199,27 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
           const res = await fetch('/api/settings');
           if (res.ok) {
             const data = (await res.json()) as {
-              filePath?: string;
+              filePath?: string | null;
               settings?: Partial<GlobalSettings>;
             };
             if (data.settings) {
+              // A null path identifies shared, read-only host preferences.
+              const remoteSettings = !data.filePath;
               const merged = mergeGlobalSettings(data.settings);
+              if (remoteSettings) {
+                const stored = await loadStoredSettings();
+                if (stored?.uiMode === 'light' || stored?.uiMode === 'dark') {
+                  merged.uiMode = stored.uiMode;
+                }
+              }
               syncLocale(merged);
               set({
                 settings: merged,
                 hydrated: true,
                 configFilePath: data.filePath ?? null,
-                diskSynced: true,
+                diskSynced: !remoteSettings,
               });
-              void saveGlobalSettings(merged);
+              if (!remoteSettings) void saveGlobalSettings(merged);
               return;
             }
           }
@@ -216,7 +231,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
       const loaded = await loadGlobalSettings();
       const merged = mergeGlobalSettings(loaded);
       syncLocale(merged);
-      set({ settings: merged, hydrated: true });
+      set({ settings: merged, hydrated: true, diskSynced: false, configFilePath: null });
     },
 
     updateSettings: (patch) => {

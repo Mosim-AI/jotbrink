@@ -103,7 +103,7 @@ describe('Wave 6 — Work Package 13 (MCP1–MCP8) & Work Package 14 (CLI1–CLI
             if (evName === 'render_preview_request') {
               void fetch(`${baseUrl}/api/bridge/canvas-preview`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', Origin: baseUrl },
                 body: JSON.stringify({
                   requestId: parsed.requestId,
                   workbookId: parsed.workbookId,

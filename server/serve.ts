@@ -228,13 +228,13 @@ export function createJotbrinkServer(options: JotbrinkServerOptions = {}): Jotbr
       if (await dispatchPluginHttp(plugins, 'pre-core', req, res, pluginCtx)) return;
       if (await handleRuntimeControlHttp(req, res)) return;
       if (await handleLinkPreviewHttp(req, res)) return;
-      if (await handleSettingsHttp(req, res)) return;
+      if (await handleSettingsHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
       if (await handlePluginsHttp(req, res)) return;
-      if (await handleFontsHttp(req, res)) return;
-      if (await handleWorkbooksHttp(req, res)) return;
-      if (await handleHistoryHttp(req, res)) return;
+      if (await handleFontsHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
+      if (await handleWorkbooksHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
+      if (await handleHistoryHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
       if (await handleAgentBridgeHttp(req, res)) return;
-      if (await handleMcpBridgeHttp(req, res)) return;
+      if (await handleMcpBridgeHttp(req, res, collabControl.getTrustedProxyOrigins)) return;
       if (await collabControl.handleHttp(req, res)) return;
       if (await dispatchPluginHttp(plugins, 'post-core', req, res, pluginCtx)) return;
 
@@ -284,7 +284,7 @@ export function createJotbrinkServer(options: JotbrinkServerOptions = {}): Jotbr
   server.requestTimeout = 0;
   server.keepAliveTimeout = 65_000;
 
-  attachRealtimeCollabServer(server);
+  attachRealtimeCollabServer(server, collabControl.getTrustedProxyOrigins);
   attachServerPlugins(server, plugins, pluginCtx);
 
   const start = async (): Promise<{ host: string; port: number; url: string }> => {

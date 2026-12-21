@@ -3,6 +3,7 @@ import type { IncomingMessage, Server as HttpServer, ServerResponse } from 'node
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 import { nanoid } from 'nanoid';
+import { allowCollabOrigin, type TrustedProxyOrigins } from './endpointPermissions.ts';
 import type {
   AgentActivityPulse,
   LiveStrokeDraft,
@@ -332,7 +333,10 @@ function handleIncomingMessage(ws: WebSocket, currentClientIdRef: { id: string |
 /**
  * Attach the realtime collaboration WebSocket server to an existing HTTP server (intercepts only `/ws/collab`, leaving Vite HMR untouched).
  */
-export function attachRealtimeCollabServer(httpServer: HttpServer | null | undefined): WebSocketServer | null {
+export function attachRealtimeCollabServer(
+  httpServer: HttpServer | null | undefined,
+  getTrustedProxyOrigins?: TrustedProxyOrigins
+): WebSocketServer | null {
   if (!httpServer || attachedServers.has(httpServer)) return null;
   attachedServers.add(httpServer);
 
@@ -372,9 +376,20 @@ export function attachRealtimeCollabServer(httpServer: HttpServer | null | undef
       return;
     }
 
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit('connection', ws, req);
-    });
+    // Keep the socket guarded while resolving a managed proxy's public origin.
+    const onError = () => socket.destroy();
+    socket.once('error', onError);
+    void allowCollabOrigin(req, 'websocket', getTrustedProxyOrigins).then((allowed) => {
+      if (socket.destroyed) return;
+      if (!allowed) {
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+        return;
+      }
+      socket.removeListener('error', onError);
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
+      });
+    }).catch(onError);
   });
 
   return wss;

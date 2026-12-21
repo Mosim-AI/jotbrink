@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { allowDataRequest, allowHostWrite, type TrustedProxyOrigins } from './endpointPermissions.ts';
+import { isDirectLoopbackRequest } from './requestSecurity.ts';
 import path from 'node:path';
 import {
   deriveFontDisplayName,
@@ -188,12 +190,20 @@ function safeDecodeHeader(val: string | string[] | undefined): string {
 
 export async function handleFontsHttp(
   req: IncomingMessage,
-  res: ServerResponse
+  res: ServerResponse,
+  getTrustedProxyOrigins?: TrustedProxyOrigins
 ): Promise<boolean> {
   const rawUrl = req.url ?? '';
   if (!rawUrl.startsWith('/api/fonts')) {
     return false;
   }
+
+  if (req.method === 'GET') {
+    if (!(await allowDataRequest(req, res, getTrustedProxyOrigins))) return true;
+  } else if (req.method === 'POST' || req.method === 'DELETE') {
+    if (!allowHostWrite(req, res)) return true;
+  }
+  const local = isDirectLoopbackRequest(req);
 
   const parsedUrl = new URL(rawUrl, 'http://localhost');
   const pathname = parsedUrl.pathname;
@@ -205,7 +215,7 @@ export async function handleFontsHttp(
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Cache-Control', 'no-store');
-      res.end(JSON.stringify({ ok: true, fontsDir: data.fontsDir, fonts: data.fonts }));
+      res.end(JSON.stringify({ ok: true, fontsDir: local ? data.fontsDir : null, fonts: data.fonts }));
       return true;
     }
 
@@ -294,7 +304,7 @@ export async function handleFontsHttp(
     res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }));
     return true;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Font API error';
+    const msg = local && err instanceof Error ? err.message : 'Font API error';
     const isClientErr = /Unsupported|empty|exceeds|Invalid|too large|Missing/i.test(msg);
     res.statusCode = isClientErr ? 400 : 500;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
