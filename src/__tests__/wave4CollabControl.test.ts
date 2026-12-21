@@ -250,6 +250,78 @@ describe('Wave 5 / WP12 (U6): Collaboration Host Control & Offline SVG QR Code',
     }
   });
 
+  it.each([
+    ['HTTP only', { HTTP: true }],
+    ['unspecified protocol', {}],
+    ['HTTPS off', { HTTPS: false }],
+    ['conflicting protocols', { HTTPS: true, HTTP: true }],
+    ['non-boolean flag', { HTTPS: 'true' }],
+    ['missing listener', null],
+  ])('keeps an occupied port separate from a trusted Serve URL (%s)', (_, listener) => {
+    const parsed = parseTailscaleServeConfig({
+      TCP: { '443': listener, '8443': { HTTPS: true } },
+      Web: { 'unit.example:443': { Handlers: { '/': { Proxy: 'http://localhost:5199' } } } },
+    }, 5199, 'unit.example');
+    expect(parsed).toMatchObject({
+      serving: false, serveUrl: null, serveHttpsPort: null, occupiedPorts: [443, 8443],
+      recommendedHttpsPort: 10000,
+    });
+  });
+
+  it.each(['', ':', ':0', ':-1', ':0443', ':443.0', ':1e3', ':65536', ':bad'])(
+    'does not infer HTTPS on 443 from a missing or invalid Serve port %j', (suffix) => {
+      const parsed = parseTailscaleServeConfig({
+        TCP: { '443': { HTTPS: true } },
+        Web: { ['unit.example' + suffix]: { Handlers: { '/': { Proxy: 'localhost:5199' } } } },
+      }, 5199, 'unit.example');
+      expect(parsed).toMatchObject({ serving: false, serveUrl: null, serveHttpsPort: null });
+    }
+  );
+
+  it('skips an HTTP mapping and selects the matching HTTPS listener', () => {
+    const route = { Handlers: { '/': { Proxy: 'http://127.0.0.1:5199/' } } };
+    const parsed = parseTailscaleServeConfig({
+      TCP: { '80': { HTTP: true }, '443': { HTTPS: true } },
+      Web: { 'unit.example:80': route, 'unit.example.:443': route },
+    }, 5199, null);
+    expect(parsed).toMatchObject({
+      serving: true, serveUrl: 'https://unit.example/', serveHttpsPort: 443, occupiedPorts: [80, 443],
+    });
+  });
+
+  it.each([
+    ['failed backend status', 1, 0, '{}'],
+    ['failed Serve status', 0, 1, '{}'],
+    ['unreadable Serve status', 0, 0, 'invalid'],
+  ] as const)('does not change listeners after %s', async (_, backendExit, serveExit, output) => {
+    const commands: string[][] = [];
+    const controller = createCollabControlHandler({
+      getMeta: () => createMeta(),
+      resolveBinary: () => 'mock',
+      execCommand: async (_cmd, args) => {
+        commands.push(args);
+        if (args[0] === 'status') {
+          return { exitCode: backendExit, stdout: JSON.stringify({ BackendState: 'Running' }), stderr: '' };
+        }
+        return { exitCode: serveExit, stdout: output, stderr: '' };
+      },
+    });
+    try {
+      for (const action of ['start', 'stop']) {
+        const result = await invokeHandler(controller.handleHttp, {
+          method: 'POST', url: '/api/collab/tailscale-serve', body: { action },
+        });
+        expect(result.statusCode).toBe(503);
+        expect(result.json).toMatchObject({
+          code: 'TAILSCALE_STATUS_UNAVAILABLE', tailscale: { status: 'error', serving: false, serveUrl: null },
+        });
+      }
+      expect(commands.every((args) => ['status --json', 'serve status --json'].includes(args.join(' ')))).toBe(true);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
   it('protects an occupied Tailscale port 443 and manages Jotbrink serve on an isolated HTTPS port', async () => {
     // Direct parser verification
     const parsedBusy = parseTailscaleServeConfig(

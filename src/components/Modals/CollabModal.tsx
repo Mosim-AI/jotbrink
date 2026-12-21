@@ -1213,6 +1213,9 @@ export const CollabModal: React.FC<CollabModalProps> = ({ open, theme, onClose }
 
                 {(showTunnelCmd || tunnel?.state === 'not_installed') && (
                   <div className="mt-1.5 space-y-1">
+                    <p className="break-words text-[11px] leading-relaxed opacity-80">
+                      {t('collab.ctrl.cf.manualOrigin')}
+                    </p>
                     <div
                       className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] ${urlRowCls}`}
                     >

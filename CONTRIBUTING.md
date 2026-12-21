@@ -34,10 +34,10 @@ You are always welcome to **fork Jotbrink** and build your own modifications und
 
 ## Building & Testing Locally (For Verification & Forks)
 
-Requires **Node.js 20+**:
+Use **Node.js 24 LTS** by default (`nvm use` with `.nvmrc`). Node 22 LTS is supported from 22.13.0 through 22.x. CI checks the minimum and current patch releases of both lines on Windows and Ubuntu. Node 20 support has ended.
 
 ```bash
-npm ci
+npm ci --engine-strict
 npm test        # Run the Vitest unit & integration suite
 npm run build   # Type-check (tsc --noEmit) and build production bundle
 npm run dev     # Start local Vite dev server with full API & WS hub

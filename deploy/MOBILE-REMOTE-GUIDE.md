@@ -7,20 +7,32 @@
 <a id="english"></a>
 ## English
 
-This guide covers two zero-fee / self-hosted remote access setups and how to install **Jotbrink** as a standalone PWA on phones, foldables, and tablets.
+Choose a connection below, then open the shared workbook in a browser. On a desktop host, use Node.js 24 LTS (default) or 22 LTS from 22.13.0 through 22.x.
 
 ### 1. Option A (Recommended): Tailscale Private Encrypted Tunnel (Zero Hosting Fee)
 
-Keep 100% of your data on your desktop hard drive while editing in real time from mobile devices—and still trigger your local desktop CLI / MCP AI agents remotely.
+Remote browsers can collaborate on workbooks. Host CLI controls and MCP writes require a direct local connection. Run your agent on the host and keep `JOTBRINK_URL` on loopback.
 
 1. **Install Tailscale** on both your desktop and mobile devices using the same account ([tailscale.com](https://tailscale.com/)).
-2. **Launch Jotbrink in LAN / Tailscale mode**:
-   - Windows (silent desktop window): double-click `Jotbrink-LAN.vbs`
-   - Windows (terminal): `start-jotbrink.bat --lan` (or `$env:HOST="0.0.0.0"; npm start`)
-   - macOS / Linux: `./start-jotbrink.command --lan` (or `HOST=0.0.0.0 npm start`)
-3. **Get your private URL**:
-   - Click the **Collab** button in Jotbrink to copy your detected Tailscale URL (e.g., `http://100.x.x.x:4173`).
-   - *Tip*: Run `tailscale serve 4173` to obtain a trusted HTTPS URL (`https://<your-host>.ts.net`), enabling one-tap PWA installation on mobile Chrome.
+2. **HTTPS with Tailscale Serve (recommended).** Start Jotbrink in its default local mode. From **Collab**, start Serve and use the exact HTTPS URL shown, including any non-default port. Jotbrink checks the HTTPS listener and its local target. LAN mode is optional.
+3. **Direct HTTP over a trusted network.** Only for direct access, start `Jotbrink-LAN.vbs` or `start-jotbrink.bat --lan` on Windows, or `./start-jotbrink.command --lan` on macOS/Linux. This listens on all interfaces. Restrict inbound access to trusted devices and copy the Tailscale address from **Collab** (for example, `http://100.x.x.x:4173`).
+
+### Quick Tunnel and manual proxies
+
+On the host, **Collab → Start Quick Tunnel** registers the temporary HTTPS origin automatically. Anyone with the public link can view and edit. Stop the tunnel after the meeting.
+
+For a manual tunnel, keep `cloudflared` running and copy its exact HTTPS origin (scheme, hostname and non-default port, without a path). Stop Jotbrink and restart it from the project directory with that origin. Replace the example value below.
+
+```powershell
+$env:JOTBRINK_TRUSTED_PROXY_ORIGINS = 'https://example.trycloudflare.com'
+npm start
+```
+
+```bash
+JOTBRINK_TRUSTED_PROXY_ORIGINS=https://example.trycloudflare.com npm start
+```
+
+When the URL changes, update the value and restart. When finished, stop the tunnel and Jotbrink, clear the value (`Remove-Item Env:JOTBRINK_TRUSTED_PROXY_ORIGINS` in PowerShell, or omit the Bash prefix) and restart Jotbrink. The proxy must connect over loopback, replace client-supplied forwarding headers and preserve the external host and scheme. Verify both a saved edit and a live cursor from a second browser. Origin checks do not authenticate users.
 
 ### 2. Option B (24/7 Self-Hosted): Docker Private Cloud (NAS / VPS)
 
@@ -29,9 +41,8 @@ cd deploy
 docker compose up -d --build
 ```
 
-- Listens on `http://<server-ip>:4173` and persists all workbooks, settings, history snapshots, and exports under `./deploy/jotbrink-data/`.
-- Place a reverse proxy with HTTPS and authentication (Caddy, Nginx Proxy Manager, or Cloudflare Access) in front of port `4173` for internet exposure.
-- Point your MCP environment variable `JOTBRINK_URL` to your HTTPS endpoint to collaborate with desktop AI agents remotely.
+- Compose publishes only to `http://127.0.0.1:4173` on the Docker host. Data persists in `deploy/jotbrink-data/`. Build from a clean source snapshot and keep data and credentials outside the build context, including on rebuilds.
+- For remote access, require authenticated HTTPS and WebSocket forwarding. Docker networking may present a non-loopback proxy to the container. In that case a trusted origin setting alone cannot enable forwarded writes or WebSocket upgrades. Verify the deployed path before sharing, or use the desktop host with managed Serve.
 
 ### 3. Install as a Standalone Mobile / Foldable PWA
 
@@ -51,17 +62,29 @@ docker compose up -d --build
 
 ### 一、方案 A（推薦主力）：Tailscale 私人加密直連家中電腦（零月費）
 
-**優勢**：外出時手機與家中電腦 100% 即時同步、資料全留自己硬碟，而且**外出照樣能觸發家中電腦的本機 CLI / MCP AI Agent**！
+遠端瀏覽器可協作編輯工作簿。主機 CLI 控制與 MCP 寫入需要本機直連。請在主機上執行 Agent，並將 `JOTBRINK_URL` 指向回環位址。主機預設使用 Node.js 24 LTS，也支援 22.13.0 以上的 22.x。
 
 1. **電腦與手機安裝 Tailscale**：
    - 家中電腦與行動裝置分別安裝免費 [Tailscale](https://tailscale.com/) 並登入同一個帳號。
-2. **以監聽區網／Tailscale 模式啟動 Jotbrink**：
-   - Windows（無黑框靜默版）：雙擊 `Jotbrink-LAN.vbs`
-   - Windows（終端版）：執行 `start-jotbrink.bat --lan`（或 `$env:HOST="0.0.0.0"; npm start`）
-   - macOS / Linux：執行 `./start-jotbrink.command --lan`（或 `HOST=0.0.0.0 npm start`）
-3. **取得私人加密網址**：
-   - 在電腦版 Jotbrink 點開右上 **「協作」** 彈窗，系統會自動偵測並顯示您的 Tailscale 網址（如 `http://100.x.x.x:4173`）。
-   - *小秘訣：若想在手機 Chrome 觸發 HTTPS PWA 安裝圖示，可在 Tailscale 開啟免費 **Tailscale Serve (`tailscale serve 4173`)**，立即獲得專屬 `https://<你的電腦名>.ts.net` 憑證網址！*
+2. **使用 Tailscale Serve 的 HTTPS 網址（建議）**　以預設本機模式啟動 Jotbrink，從「協作」啟動 Serve，使用畫面顯示的完整 HTTPS 網址，保留非預設埠。主機會核對該 HTTPS 監聽埠和本機轉送目標。使用此方式無須開啟區網模式。
+3. **可信網路內的 HTTP 直連**　需要直連才開啟區網模式。Windows 使用 `Jotbrink-LAN.vbs` 或 `start-jotbrink.bat --lan`，macOS／Linux 執行 `./start-jotbrink.command --lan`。此模式監聽全部網路介面，請限制只有可信裝置可連入，再到「協作」複製 Tailscale 位址（如 `http://100.x.x.x:4173`）。
+
+### Quick Tunnel 與手動代理
+
+主機在「協作」選擇「一鍵開啟臨時連結」會自動登記該次 HTTPS 來源。取得公開連結的人都能檢視與編輯，散會後請關閉隧道。
+
+若自行執行 `cloudflared`，請讓它持續運作，複製當次的完整 HTTPS 來源，包含協定、主機名稱及非預設埠，省略路徑。停止 Jotbrink，再從專案目錄選用下列指令，將範例換成實際來源。
+
+```powershell
+$env:JOTBRINK_TRUSTED_PROXY_ORIGINS = 'https://example.trycloudflare.com'
+npm start
+```
+
+```bash
+JOTBRINK_TRUSTED_PROXY_ORIGINS=https://example.trycloudflare.com npm start
+```
+
+換址後請更新設定並重啟。停用時關閉隧道及 Jotbrink，PowerShell 執行 `Remove-Item Env:JOTBRINK_TRUSTED_PROXY_ORIGINS`，Bash 下次省略變數前綴，再啟動 Jotbrink。代理須經回環連入，覆寫用戶端轉送欄位並保留外部主機與協定。請用另一個瀏覽器驗證儲存及即時游標。使用者身分驗證仍須另行設定。
 
 ### 二、方案 B（24H 線上）：Docker 私人雲端部署（NAS / VPS）
 
@@ -70,9 +93,8 @@ cd deploy
 docker compose up -d --build
 ```
 
-- 啟動後服務監聽 `http://<伺服器IP>:4173`，所有心智圖、設定檔、版本快照與匯出圖檔皆持久化於 `./deploy/jotbrink-data/`。
-- 建議於前置反向代理（Caddy / Nginx Proxy Manager / Cloudflare Zero Trust Access）加上 HTTPS 與登入密碼保護。
-- 家中 AI Agent 只要將 MCP 環境變數 `JOTBRINK_URL` 指向該 HTTPS 網址，即可遠端即時協作。
+- Compose 預設僅發布至 Docker 主機的 `http://127.0.0.1:4173`，資料保存在 `deploy/jotbrink-data/`。請以乾淨的原始碼快照建置，重建時也要將資料及憑證排除在建置範圍外。
+- 遠端存取需設定身分驗證、HTTPS 及 WebSocket 轉送。若容器看到的代理連線並非回環來源，單設可信來源清單仍無法啟用轉送寫入和 WebSocket。分享前請驗證實際部署路徑，或使用桌面版主機搭配受管 Serve。
 
 ### 三、在行動裝置安裝為獨立 PWA App
 

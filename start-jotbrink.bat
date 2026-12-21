@@ -18,9 +18,15 @@ echo.
 where node >nul 2>&1
 if errorlevel 1 (
   echo [ERROR] Node.js not found on this computer.
-  echo Please install Node.js 20+ from: https://nodejs.org/
+  echo Please install Node.js 24 LTS or 22 LTS ^(22.13.0 or later in 22.x^) from: https://nodejs.org/
   echo Then double-click start-jotbrink.bat again.
   echo.
+  pause
+  exit /b 1
+)
+
+node scripts\check-node.cjs
+if errorlevel 1 (
   pause
   exit /b 1
 )

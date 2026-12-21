@@ -12,7 +12,7 @@
   <a href="https://github.com/Mosim-AI/jotbrink/actions/workflows/ci.yml"><img src="https://github.com/Mosim-AI/jotbrink/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
   <a href="COMMERCIAL-LICENSE.md"><img src="https://img.shields.io/badge/Commercial%20License-Available-indigo.svg" alt="Commercial License" /></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-20%2B-339933.svg" alt="Node.js 20+" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-24%20LTS-339933.svg" alt="Node.js 24 LTS" /></a>
   <a href="docs/agent-mcp-guide.zh-TW.md"><img src="https://img.shields.io/badge/MCP%20v1.0-15%20Tools-7C3AED.svg" alt="MCP v1.0" /></a>
 </p>
 
@@ -64,7 +64,7 @@ Jotbrink 將 **「程式碼」與「個人資料」完全分離**（個人資料
 - *(選配)* 若要從舊電腦搬移資料，只複製 `workbooks/`、`settings.json`（與選配的 `history/`）至新電腦的 `C:\Users\<帳號>\.jotbrink\`。
 
 #### 步驟 2：安裝環境（只需一次）
-- 安裝 **Node.js 20+ LTS**：https://nodejs.org/
+- 請安裝 [Node.js 24 LTS](https://nodejs.org/)（預設），亦支援 22 LTS 的 22.13.0 以上版本。已結束 Node 20 支援。
 - 確保電腦有 **Chrome**、**Edge** 或 **Brave**（Windows 已內建 Edge）。
 
 #### 步驟 3：建立桌面捷徑與初次啟用（只需一次）
@@ -82,7 +82,7 @@ Jotbrink 將 **「程式碼」與「個人資料」完全分離**（個人資料
 
 ### 2. macOS 安裝與啟用
 
-1. 安裝 **Node.js 20+ LTS**（官網或 `brew install node`）。
+1. 安裝 [Node.js 24 LTS](https://nodejs.org/)，亦支援 22.13.0 以上的 22.x。
 2. 初次授權啟動腳本（只需一次）：
    ```bash
    cd /你的路徑/jotbrink
@@ -97,12 +97,12 @@ Jotbrink 將 **「程式碼」與「個人資料」完全分離**（個人資料
 
 ### 3. Linux（Ubuntu / Debian，支援 x86_64 與 ARM64）安裝與啟用
 
-1. 安裝 **Node.js 20+ LTS**（Ubuntu 預設 `apt` 套件庫版本通常偏舊，建議使用 `nvm` 或 NodeSource 安裝）：
+1. 安裝 **Node.js 24 LTS**（Ubuntu 預設 `apt` 套件庫版本通常偏舊，建議使用 `nvm` 或 NodeSource 安裝）：
    ```bash
-   # 範例：透過 nvm 安裝 Node.js 22 LTS（同時支援 x86_64 與 ARM64）
+   # 範例：透過 nvm 安裝 Node.js 24 LTS（同時支援 x86_64 與 ARM64）
    curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
    source ~/.bashrc
-   nvm install 22
+   nvm install 24
    ```
 2. 下載專案並啟動（首次執行會自動完成 `npm install` 與 `npm run build`）：
    ```bash
@@ -112,10 +112,10 @@ Jotbrink 將 **「程式碼」與「個人資料」完全分離**（個人資料
    ./start-jotbrink.command
    ```
    - 亦可直接執行 `npm install && npm run build && npm start`。
-   - **無螢幕主機（SSH）／區網或 Tailscale 遠端存取**：請改用 `./start-jotbrink.command --lan`（或 `HOST=0.0.0.0 npm start`），讓服務監聽 `0.0.0.0:4173`。
+   - **無螢幕主機（SSH）／區網或 Tailscale HTTP 直連**：請改用 `./start-jotbrink.command --lan`（或 `HOST=0.0.0.0 npm start`），讓服務監聽 `0.0.0.0:4173`。
 3. **桌面獨立視窗（選配）**：若於 Linux 桌面環境使用 Chrome / Chromium，開啟 `http://127.0.0.1:4173/` → 右上角 `⋮` →「將網頁安裝為應用程式…」。
 4. **24H 背景常駐（選配）**：
-   - **Docker Compose（推薦）**：`cd deploy && docker compose up -d --build`（原生支援 `linux/amd64` 與 `linux/arm64`，資料持久化於 `./deploy/jotbrink-data/`，詳見 [`deploy/MOBILE-REMOTE-GUIDE.md`](deploy/MOBILE-REMOTE-GUIDE.md)）。
+   - **Docker Compose（推薦）**：`cd deploy && docker compose up -d --build`（請從乾淨的建置目錄執行，預設只發布至主機回環位址，資料持久化於 `./deploy/jotbrink-data/`，詳見 [`deploy/MOBILE-REMOTE-GUIDE.md`](deploy/MOBILE-REMOTE-GUIDE.md)）。
    - **systemd 背景服務**：可自行建立 `~/.config/systemd/user/jotbrink.service` 執行 `npm start`（搭配 `Environment=HOST=0.0.0.0`）實現開機常駐。
 5. **關閉服務**：前景終端按 `Ctrl + C`，或在全局設定底部點「關閉背景服務」；Docker 模式請於 `deploy/` 執行 `docker compose down`。
 
@@ -126,8 +126,8 @@ Jotbrink 將 **「程式碼」與「個人資料」完全分離**（個人資料
 手機與外部夥伴無需安裝程式碼，只需用瀏覽器連上主機即可雙向即時協作：
 
 - **情境 A：同 Wi-Fi 區網直連** — 啟動區網模式（`Jotbrink-LAN.vbs` 或 `./start-jotbrink.command --lan`）→ 在電腦版右上「協作」彈窗複製區網網址（如 `http://192.168.x.x:4173`）→ 手機 Chrome 開啟即同步。
-- **情境 B：外出 5G 遠端協作 ＋ 全螢幕獨立 PWA（推薦，零月費）** — 電腦與手機安裝 [Tailscale](https://tailscale.com/) 並登入同一帳號，於電腦終端執行 `tailscale serve --bg 4173` 取得免費 HTTPS 網址 `https://<電腦名>.ts.net` → 手機 Chrome 開啟 →「安裝應用程式」。詳見 [`deploy/MOBILE-REMOTE-GUIDE.md`](deploy/MOBILE-REMOTE-GUIDE.md)。
-- **情境 C：臨時外部會議（Cloudflare Quick Tunnel）** — 主機安裝 `cloudflared`，點右上「協作」複製 `cloudflared tunnel --url http://127.0.0.1:4173` 執行，產生臨時加密連結供夥伴免裝軟體即時共編；散會按 `Ctrl+C` 即失效。
+- **情境 B：外出 5G 遠端協作 ＋ 全螢幕獨立 PWA（推薦，零月費）** — 電腦與手機安裝 [Tailscale](https://tailscale.com/) 並登入同一帳號，以預設本機模式啟動 Jotbrink，在「協作」啟動 Tailscale Serve 並複製完整 HTTPS 網址（保留非預設埠） → 手機 Chrome 開啟 →「安裝應用程式」。詳見 [`deploy/MOBILE-REMOTE-GUIDE.md`](deploy/MOBILE-REMOTE-GUIDE.md)。
+- **情境 C　臨時外部會議**　主機安裝 `cloudflared`，在「協作」選「一鍵開啟臨時連結」，自動管理本次 HTTPS 來源。持有連結的人可檢視及編輯，散會後請關閉隧道。手動啟動時須設定 `JOTBRINK_TRUSTED_PROXY_ORIGINS` 並重啟，詳見[遠端操作指南](deploy/MOBILE-REMOTE-GUIDE.md#繁體中文)。
 
 #### 行動裝置自適應介面
 - **直屏窄螢幕（`< 768px`）**：自動進入「單手行動大綱＋底部大拇指快捷列（含 📷 拍照貼圖進節點）」，頂部可一鍵切換完整觸控畫布。
@@ -141,17 +141,19 @@ Jotbrink 將 **「程式碼」與「個人資料」完全分離**（個人資料
 
 - **視窗本體立刻釋放**：獨立視窗渲染（約 150–300 MB）會在關閉視窗時立即歸還系統。
 - **背景 Node 服務極輕量**：閒置時 CPU ≈ **0%**、記憶體僅約 **50–80 MB**，且不設開機自啟。
-- **保持開啟的好處**：下次點擊約 **0.25 秒秒開**、外部 AI Agent 隨時可透過 MCP 讀寫心智圖、手機端持續可連線。
+- **保持開啟的好處**：下次點擊約 **0.25 秒秒開**、同機 AI Agent 可透過回環位址使用 MCP、手機端持續可連線。
 - 僅在更新後端程式、結束區網共享，或長時間不用時才需手動執行 `stop-jotbrink.bat`（或 `Ctrl+C`）。
 
 ---
 
 ## 四、更新 Jotbrink
 
+從 Node 20 升級時，先停止舊版服務，再安裝 Node 24 LTS（預設）或 22.13.0 以上的 22.x。重新開啟終端機，用 `node -v` 確認後再更新 Jotbrink。即使已有 `node_modules` 與 `dist`，也請重新安裝依賴並建置主程式和 MCP。
+
 ```bash
 # 先停止舊版背景服務（Windows 執行 stop-jotbrink.bat；macOS/Linux 按 Ctrl+C）
 git pull
-npm install
+npm ci
 npm run build
 ```
 

@@ -496,6 +496,7 @@
     "collab.ctrl.cf.badgeRunning": "公开隧道运行中",
     "collab.ctrl.cf.badgeStarting": "建立隧道中…",
     "collab.ctrl.cf.idleDesc": "免装任何客户端，一键生成临时加密 https://*.trycloudflare.com 公开链接供外部伙伴共编（不开局域网模式也能用）。",
+    "collab.ctrl.cf.manualOrigin": "手动启动时，请保持 cloudflared 运行，将 JOTBRINK_TRUSTED_PROXY_ORIGINS 设为此次完整 HTTPS 来源，再重启 Jotbrink。更换或停用链接后请更新或清除设置并重启。一键开启会自动管理来源。",
     "collab.ctrl.cf.notInstalledDesc": "在本机安装 cloudflared 后即可一键开启临时公开链接，或在终端手动执行下方命令：",
     "collab.ctrl.cf.runningNote": "持有此链接者均可查看与共编，会议结束请点击“关闭隧道”立即失效（关闭 Jotbrink 时也会自动清理无残留）。",
     "collab.ctrl.cf.startBtn": "一键开启临时链接",

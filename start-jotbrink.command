@@ -25,10 +25,15 @@ echo ""
 
 if ! command -v node >/dev/null 2>&1; then
   echo "[ERROR] Node.js not found on this computer."
-  echo "Please install Node.js 20+ from: https://nodejs.org/"
+  echo "Please install Node.js 24 LTS or 22 LTS (22.13.0 or later in 22.x) from: https://nodejs.org/"
   echo "Then double-click start-jotbrink.command again."
   echo ""
   read -r -p "Press Enter to close..."
+  exit 1
+fi
+
+if ! node scripts/check-node.cjs; then
+  if [ -t 0 ]; then read -r -p "Press Enter to close..."; fi
   exit 1
 fi
 

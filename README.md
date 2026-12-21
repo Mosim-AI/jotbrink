@@ -16,7 +16,7 @@
   <a href="https://github.com/Mosim-AI/jotbrink/actions/workflows/ci.yml"><img src="https://github.com/Mosim-AI/jotbrink/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
   <a href="COMMERCIAL-LICENSE.md"><img src="https://img.shields.io/badge/Commercial%20License-Available-indigo.svg" alt="Commercial License" /></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-20%2B-339933.svg" alt="Node.js 20+" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-24%20LTS-339933.svg" alt="Node.js 24 LTS" /></a>
   <a href="docs/agent-mcp-guide.md"><img src="https://img.shields.io/badge/MCP%20v1.0-15%20Tools-7C3AED.svg" alt="MCP v1.0" /></a>
 </p>
 
@@ -63,12 +63,14 @@
 
 ## Quickstart (30 Seconds)
 
-Requires **Node.js 20+**.
+Use **Node.js 24 LTS** (the default in `.nvmrc`) or **22 LTS** (22.13.0 or newer in 22.x). Node 20 is no longer supported.
+
+**Upgrading an existing installation** — Stop Jotbrink, switch Node versions before updating Jotbrink, then check `node -v` in a new terminal. After updating the source, run `npm ci` and `npm run build` before restarting. This refreshes existing dependencies and the desktop and MCP builds.
 
 ```bash
 git clone https://github.com/Mosim-AI/jotbrink.git
 cd jotbrink
-npm install
+npm ci
 npm run build
 npm start
 ```
@@ -83,16 +85,16 @@ Open **[http://127.0.0.1:4173](http://127.0.0.1:4173)** in your browser.
 | **Windows (LAN / Mobile)** | `Jotbrink-LAN.vbs` or `start-jotbrink.bat --lan` | Binds `0.0.0.0:4173` for Wi-Fi / Tailscale mobile collaboration. |
 | **macOS** | `./start-jotbrink.command` (add `--lan` for LAN) | Auto-installs/builds on first run and opens browser (`chmod +x start-jotbrink.command`; double-click in Finder). |
 | **Linux (Ubuntu / Debian)** | `./start-jotbrink.command` or `npm start` (x86_64 & ARM64) | Standard Bash launcher (opens browser via `xdg-open` on desktop; add `--lan` or `HOST=0.0.0.0` for headless / remote hosts). |
-| **Docker (24/7 Self-Host)** | `cd deploy && docker compose up -d --build` | Native `linux/amd64` & `linux/arm64` support; persists data to `./deploy/jotbrink-data/`. See [`deploy/MOBILE-REMOTE-GUIDE.md`](deploy/MOBILE-REMOTE-GUIDE.md). |
+| **Docker (24/7 Self-Host)** | `cd deploy && docker compose up -d --build` | Published on the host loopback address. Use a clean build context. Data lives in `./deploy/jotbrink-data/`. See [`deploy/MOBILE-REMOTE-GUIDE.md`](deploy/MOBILE-REMOTE-GUIDE.md). |
 | **Development Mode** | `npm run dev` | Hot-reloading Vite dev server with full local API & WebSocket hub on port `5173`. |
 
 ### Linux (Ubuntu / Debian, x86_64 & ARM64)
 
-1. Install **Node.js 20+ LTS** (Ubuntu's default `apt` repository often ships an older version; `nvm` or NodeSource is recommended):
+1. Install **Node.js 24 LTS** (Ubuntu's default `apt` repository often ships an older version; `nvm` or NodeSource is recommended):
    ```bash
    curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
    source ~/.bashrc
-   nvm install 22
+   nvm install 24
    ```
 2. Clone and launch:
    ```bash
@@ -105,7 +107,13 @@ Open **[http://127.0.0.1:4173](http://127.0.0.1:4173)** in your browser.
 
 ---
 
+### Sharing and host permissions
+
+Use **Collab → Start Quick Tunnel** to manage the temporary HTTPS origin automatically. A manual tunnel needs the exact `JOTBRINK_TRUSTED_PROXY_ORIGINS` value and a restart. See the [remote access guide](deploy/MOBILE-REMOTE-GUIDE.md) for setup, revocation and Docker limitations.
+
 ## Connect Your AI Agent via MCP v1.0
+
+Run the agent on the host. Keep `JOTBRINK_URL` on direct loopback for MCP writes. Sharing a browser session does not grant host CLI or MCP management access.
 
 1. Start Jotbrink (`npm start` on port `4173`, or `npm run dev` on port `5173`).
 2. Add the following to your MCP client configuration (**Codex, Claude Code, OpenCode, Antigravity**, etc.), or copy the auto-populated snippet directly from Jotbrink's **AI Agent → MCP** tab:
@@ -155,7 +163,7 @@ Jotbrink keeps your personal data strictly separated from source code under **`~
 ## Testing & Verification
 
 ```bash
-npm test        # Runs 44 Vitest suites (202 unit & integration tests)
+npm test        # Run the Vitest unit and integration suites
 npm run build   # Runs tsc --noEmit + Vite production build + dist/mcp/server.mjs bundle
 ```
 
@@ -164,8 +172,8 @@ npm run build   # Runs tsc --noEmit + Vite production build + dist/mcp/server.mj
 ## Tech Stack
 
 - **Frontend**: React 19, TypeScript 5.7, Vite 6, Tailwind CSS v4, Zustand 5, Immer, TipTap 3, KaTeX, JSZip, IndexedDB (`idb`)
-- **Local Server & MCP**: Node.js 20+ native HTTP server, `ws` WebSocket collaboration hub, stdio JSON-RPC 2.0 MCP v1.0 server (`tsx`)
-- **Testing**: Vitest 3
+- **Local Server & MCP**: Node.js 24 or 22.13+ (22.x) native HTTP server, `ws` WebSocket collaboration hub, stdio JSON-RPC 2.0 MCP v1.0 server (`tsx`)
+- **Testing**: Vitest 4
 
 ---
 

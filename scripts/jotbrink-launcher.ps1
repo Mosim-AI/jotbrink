@@ -228,7 +228,15 @@ function Start-JotbrinkBackgroundServer {
   $nodeExe = Find-NodeExecutable
   if (-not $nodeExe) {
     Show-UserDialog -Title 'Jotbrink 找不到 Node.js' -Level 'Error' -Message (
-      "這台電腦尚未安裝 Node.js 20+。`n`n請先至 https://nodejs.org/ 安裝 Node.js LTS，安裝完成後再次雙擊 Jotbrink 即可啟動。"
+      "請至 https://nodejs.org/ 安裝 Node.js 24 LTS（建議）或 22 LTS（22.13.0 以上的 22.x 版本），再雙擊 Jotbrink。"
+    )
+    exit 1
+  }
+
+  & $nodeExe (Join-Path $PSScriptRoot 'check-node.cjs')
+  if ($LASTEXITCODE -ne 0) {
+    Show-UserDialog -Title 'Jotbrink 不支援此 Node.js 版本' -Level 'Error' -Message (
+      "請先安裝 Node.js 24 LTS（建議）或 22 LTS（22.13.0 以上的 22.x 版本），再重新啟動。`nhttps://nodejs.org/"
     )
     exit 1
   }

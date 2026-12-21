@@ -304,12 +304,19 @@ function isProxyTargetingLocalPort(proxy: string, localPort: number): boolean {
   return false;
 }
 
+function parseServePort(value: string): number | null {
+  if (!/^[1-9]\d{0,4}$/.test(value)) return null;
+  const port = Number(value);
+  return port <= 65535 ? port : null;
+}
+
 export function parseTailscaleServeConfig(
   rawJson: unknown,
   localPort: number,
-  fallbackDnsName: string | null
+  _fallbackDnsName: string | null
 ): ParsedTailscaleServeInfo {
   const occupiedSet = new Set<number>();
+  const httpsPorts = new Set<number>();
   let serving = false;
   let serveUrl: string | null = null;
   let serveHttpsPort: number | null = null;
@@ -325,24 +332,27 @@ export function parseTailscaleServeConfig(
     };
 
     if (obj.TCP && typeof obj.TCP === 'object') {
-      for (const portKey of Object.keys(obj.TCP)) {
-        const parsedPort = Number(portKey);
-        if (Number.isInteger(parsedPort) && parsedPort > 0) {
-          occupiedSet.add(parsedPort);
+      for (const [key, listener] of Object.entries(obj.TCP)) {
+        const port = parseServePort(key);
+        if (port === null) continue;
+        occupiedSet.add(port);
+        // A Web mapping can belong to a plain HTTP listener on the same port.
+        if (listener?.HTTPS === true && (listener.HTTP === undefined || listener.HTTP === false)) {
+          httpsPorts.add(port);
         }
       }
     }
 
     if (obj.Web && typeof obj.Web === 'object') {
       for (const [hostPort, webCfg] of Object.entries(obj.Web)) {
-        const lastColon = hostPort.lastIndexOf(':');
-        const dnsPart = (lastColon > 0 ? hostPort.slice(0, lastColon) : hostPort).replace(
-          /\.$/,
-          ''
-        );
-        const portPart = lastColon > 0 ? Number(hostPort.slice(lastColon + 1)) : 443;
-        const webPort = Number.isInteger(portPart) && portPart > 0 ? portPart : 443;
+        // Serve keys are explicit host:port pairs. Never infer a trusted port or hostname.
+        const pair = /^([a-z0-9.-]+):([0-9]+)$/i.exec(hostPort);
+        if (!pair) continue;
+        const webPort = parseServePort(pair[2]);
+        if (webPort === null) continue;
         occupiedSet.add(webPort);
+        const host = pair[1].replace(/\.$/, '');
+        if (!host || host.split('.').some((label) => !label || label.startsWith('-') || label.endsWith('-'))) continue;
 
         const handlers = webCfg?.Handlers ?? {};
         const rootProxy = handlers['/']?.Proxy;
@@ -356,13 +366,10 @@ export function parseTailscaleServeConfig(
         const matchedLocal = candidateProxies.find((p) =>
           isProxyTargetingLocalPort(p, localPort)
         );
-        if (matchedLocal && !serving) {
+        if (matchedLocal && httpsPorts.has(webPort) && !serving) {
           serving = true;
           serveHttpsPort = webPort;
-          const host = dnsPart || fallbackDnsName || '';
-          if (host) {
-            serveUrl = webPort === 443 ? `https://${host}/` : `https://${host}:${webPort}/`;
-          }
+          serveUrl = webPort === 443 ? `https://${host}/` : `https://${host}:${webPort}/`;
         } else if (webPort === 443 && !port443OccupiedBy) {
           const otherTarget = candidateProxies[0] || 'another local service';
           port443OccupiedBy = normalizeProxyTarget(otherTarget);
@@ -628,16 +635,18 @@ export function createCollabControlHandler(
           });
           let serveRaw: unknown = null;
           try {
-            if (serveRes.stdout.trim()) {
+            if (statusRes.exitCode === 0 && serveRes.exitCode === 0 && serveRes.stdout.trim()) {
               serveRaw = JSON.parse(serveRes.stdout);
             }
           } catch {
             serveRaw = null;
           }
-          const serveInfo = parseTailscaleServeConfig(serveRaw, meta.port, dnsName);
+          // Failed probes provide neither a trusted origin nor evidence that a port is free.
+          const known = serveRaw !== null && typeof serveRaw === 'object' && !Array.isArray(serveRaw);
+          const serveInfo = parseTailscaleServeConfig(known ? serveRaw : null, meta.port, dnsName);
           snapshot = {
             installed: true,
-            status: serveInfo.serving ? 'serving' : 'connected',
+            status: !known ? 'error' : serveInfo.serving ? 'serving' : 'connected',
             backendState,
             tailnetName,
             dnsName,
@@ -649,7 +658,7 @@ export function createCollabControlHandler(
             port443OccupiedBy: serveInfo.port443OccupiedBy,
             directHttpUrls,
             recommendedHttpsPort: serveInfo.recommendedHttpsPort,
-            error: null,
+            error: known ? null : 'Could not verify the Tailscale Serve configuration.',
           };
         }
       }
@@ -1181,6 +1190,16 @@ export function createCollabControlHandler(
         return true;
       }
 
+      if (current.status === 'error') {
+        sendJson(res, 503, {
+          ok: false,
+          code: 'TAILSCALE_STATUS_UNAVAILABLE',
+          tailscale: current,
+          error: 'Could not verify the Tailscale Serve configuration.',
+        });
+        return true;
+      }
+
       if (current.backendState !== 'Running') {
         sendJson(res, 409, {
           ok: false,
@@ -1220,7 +1239,7 @@ export function createCollabControlHandler(
         });
 
         const updated = await probeTailscale(meta, true);
-        if (cmdRes.exitCode !== 0 && !updated.serving) {
+        if (updated.status === 'error' || (cmdRes.exitCode !== 0 && !updated.serving)) {
           const detail = stripAnsi(cmdRes.stderr || cmdRes.stdout || '').trim();
           sendJson(res, 500, {
             ok: false,
@@ -1255,7 +1274,7 @@ export function createCollabControlHandler(
       });
 
       const updated = await probeTailscale(meta, true);
-      if (stopRes.exitCode !== 0 && updated.serving) {
+      if (updated.status === 'error' || (stopRes.exitCode !== 0 && updated.serving)) {
         const detail = stripAnsi(stopRes.stderr || stopRes.stdout || '').trim();
         sendJson(res, 500, {
           ok: false,

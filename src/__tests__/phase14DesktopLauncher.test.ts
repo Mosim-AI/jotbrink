@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -214,6 +215,27 @@ describe('Phase 14 (Option A) — Native Windows ICO, Runtime Control & Silent D
     });
     expect(await devHandler(devStopCtx.req, devStopCtx.res)).toBe(true);
     expect(devStopCtx.getStatus()).toBe(400);
+  });
+
+  it('checks the supported LTS lines before desktop setup and npm startup', async () => {
+    const supportsNode = createRequire(import.meta.url)('../../scripts/check-node.cjs');
+    for (const version of ['20.20.2', '22.12.0', '23.11.0', '24.0.0-rc.1', '25.0.0']) {
+      expect(supportsNode(version), version).toBe(false);
+    }
+    for (const version of ['22.13.0', '22.24.0', '24.0.0', '24.11.1']) {
+      expect(supportsNode(version), version).toBe(true);
+    }
+    const pkg = JSON.parse(await fs.readFile(path.join(projectRoot, 'package.json'), 'utf8'));
+    const lock = JSON.parse(await fs.readFile(path.join(projectRoot, 'package-lock.json'), 'utf8'));
+    expect(pkg.engines.node).toBe('^22.13.0 || ^24.0.0');
+    expect(lock.packages[''].engines).toEqual(pkg.engines);
+    for (const hook of ['prestart', 'prebuild', 'predev', 'prepreview', 'pretest']) {
+      expect(pkg.scripts[hook]).toBe('node scripts/check-node.cjs');
+    }
+    for (const name of ['start-jotbrink.bat', 'start-jotbrink.command', 'scripts/jotbrink-launcher.ps1']) {
+      const script = await fs.readFile(path.join(projectRoot, name), 'utf8');
+      expect(script).toContain('check-node.cjs');
+    }
   });
 
   it('ships complete silent Windows launcher scripts with safe encodings and favicon link', async () => {

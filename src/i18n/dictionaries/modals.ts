@@ -2278,6 +2278,10 @@ export const modalsMessages = {
     en: 'Anyone with this link can view & edit. Click "Stop Tunnel" when done — it also terminates automatically when Jotbrink stops.',
     'zh-TW': '持有此網址者皆可檢視與共編，會議結束請按「關閉隧道」立即失效（關閉 Jotbrink 時亦會自動清理無殘留）。',
   },
+  'collab.ctrl.cf.manualOrigin': {
+    en: 'For a manual tunnel, keep cloudflared running and restart Jotbrink with JOTBRINK_TRUSTED_PROXY_ORIGINS set to the exact HTTPS origin. Update or clear it and restart when the link changes or expires. One-click links are managed automatically.',
+    'zh-TW': '手動啟動時，請保持 cloudflared 執行，將 JOTBRINK_TRUSTED_PROXY_ORIGINS 設為該次完整 HTTPS 來源，再重啟 Jotbrink。換址或停用後請更新或清除設定並重啟。一鍵開啟會自動管理來源。',
+  },
   'collab.ctrl.cf.notInstalledDesc': {
     en: 'Install cloudflared on this PC to enable one-click temporary public links, or run the manual command below:',
     'zh-TW': '於本機安裝 cloudflared 後即可一鍵開啟臨時公開連結，或於終端機手動執行下方指令：',

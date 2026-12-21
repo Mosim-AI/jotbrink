@@ -25,12 +25,19 @@
     "collaborative-canvas"
   ],
   "type": "module",
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0"
+  },
   "scripts": {
+    "predev": "node scripts/check-node.cjs",
     "dev": "vite",
+    "prebuild": "node scripts/check-node.cjs",
     "build": "tsc --noEmit && vite build && node scripts/build-mcp-server.mjs",
     "build:mcp": "node scripts/build-mcp-server.mjs",
     "build:plugins": "node scripts/build-plugins.mjs",
+    "prepreview": "node scripts/check-node.cjs",
     "preview": "vite preview",
+    "prestart": "node scripts/check-node.cjs",
     "start": "tsx server/serve.ts",
     "icon:generate": "tsx scripts/generate-ico.ts",
     "i18n:export": "tsx scripts/i18n-pack-tool.ts export",
@@ -40,6 +47,7 @@
     "app:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/jotbrink-launcher.ps1 -Action stop",
     "app:status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/jotbrink-launcher.ps1 -Action status",
     "app:shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/jotbrink-launcher.ps1 -Action install-shortcut",
+    "pretest": "node scripts/check-node.cjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

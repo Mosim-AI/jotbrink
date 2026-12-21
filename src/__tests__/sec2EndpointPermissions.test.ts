@@ -303,12 +303,13 @@ describe('Endpoint permissions across HTTP, bridge and realtime collaboration', 
     });
   }
 
-  it.each(['configureServer', 'configurePreviewServer'] as const)(
+  it.each(['standalone', 'configureServer', 'configurePreviewServer'] as const)(
     'uses the actual %s port for dynamic Serve HTTP and WebSocket decisions',
     async (hookName) => {
       const hostname = 'demo.tail00000.ts.net';
-      const headers = { host: hostname + ':8443', origin: `https://${hostname}:8443`, 'tailscale-user-login': 'test' };
-      let enabled = true;
+      let config: unknown;
+      let serveExit = 0;
+      let statusExit = 0;
       const original = collab.createCollabControlHandler;
       const factory = vi.spyOn(collab, 'createCollabControlHandler').mockImplementation((opts) => original({
         ...opts,
@@ -316,39 +317,80 @@ describe('Endpoint permissions across HTTP, bridge and realtime collaboration', 
         resolveBinary: () => 'mock',
         execCommand: async (_cmd, args) => {
           const status = { BackendState: 'Running', Self: { DNSName: hostname }, CertDomains: [hostname] };
-          const config = enabled ? {
-            TCP: { '8443': { HTTPS: true } },
-            Web: { [headers.host]: { Handlers: { '/': { Proxy: url } } } },
-          } : {};
-          return { exitCode: 0, stdout: JSON.stringify(args[0] === 'status' ? status : config), stderr: '' };
+          const isStatus = args[0] === 'status';
+          return {
+            exitCode: isStatus ? statusExit : serveExit,
+            stdout: JSON.stringify(isStatus ? status : config), stderr: '',
+          };
         },
       }));
-      const server = http.createServer();
+      let server: http.Server | undefined;
       try {
-        const hook = createJotbrinkLocalApiPlugin()[hookName];
+        if (hookName === 'standalone') {
+          await instance.close('replace test instance');
+          instance = createJotbrinkServer({
+            host: '127.0.0.1', port: 0, skipPidFile: true, skipLegacyMigration: true,
+            registerProcessSignals: false, exitProcessOnShutdown: false,
+          });
+          url = (await instance.start()).url;
+        } else {
+          const hook = createJotbrinkLocalApiPlugin()[hookName];
+          if (typeof hook !== 'function') throw new Error('Vite hook unavailable');
+          const listener = http.createServer();
+          server = listener;
+          Reflect.apply(hook, {}, [{
+            config: { server: { port: 5173 } },
+            httpServer: listener,
+            middlewares: { use: (handler: http.RequestListener) => listener.on('request', handler) },
+          }]);
+          await new Promise<void>((resolve, reject) => {
+            listener.once('error', reject);
+            listener.listen(0, '127.0.0.1', resolve);
+          });
+          const address = listener.address();
+          if (!address || typeof address === 'string') throw new Error('No test listener');
+          url = `http://127.0.0.1:${address.port}`;
+        }
         expect(factory).toHaveBeenCalledOnce();
-        if (typeof hook !== 'function') throw new Error('Vite hook unavailable');
-        Reflect.apply(hook, {}, [{
-          config: { server: { port: 5173 } },
-          httpServer: server,
-          middlewares: { use: (handler: http.RequestListener) => server.on('request', handler) },
-        }]);
-        await new Promise<void>((resolve, reject) => {
-          server.once('error', reject);
-          server.listen(0, '127.0.0.1', resolve);
+        const verify = async (port: number, allowed: boolean) => {
+          const host = port === 443 ? hostname : `${hostname}:${port}`;
+          const headers = { host, origin: `https://${host}`, 'tailscale-user-login': 'test' };
+          expect((await request('POST', '/api/bridge/sync', headers, {})).status).toBe(allowed ? 200 : 403);
+          expect(await handshake(headers)).toBe(allowed ? 101 : 403);
+        };
+        const mapping = (port: string, listener: object, target = url) => ({
+          TCP: { [port]: listener },
+          Web: { [hostname + ':' + port]: { Handlers: { '/': { Proxy: target } } } },
         });
-        const address = server.address();
-        if (!address || typeof address === 'string') throw new Error('No test listener');
-        url = `http://127.0.0.1:${address.port}`;
-        expect((await request('POST', '/api/bridge/sync', headers, {})).status).toBe(200);
-        expect(await handshake(headers)).toBe(101);
-        enabled = false;
-        expect((await request('POST', '/api/bridge/sync', headers, {})).status).toBe(403);
-        expect(await handshake(headers)).toBe(403);
+        config = mapping('443', { HTTPS: true });
+        await verify(443, true);
+        config = mapping('443', { HTTP: true });
+        await verify(443, false);
+        config = mapping('443', {});
+        await verify(443, false);
+        config = { ...mapping('bad', {}), TCP: { '443': { HTTPS: true } } };
+        await verify(443, false);
+        config = mapping('443', { HTTPS: true }, 'http://localhost:1');
+        await verify(443, false);
+        config = mapping('8443', { HTTPS: true });
+        await verify(8443, true);
+        serveExit = 1;
+        await verify(8443, false);
+        serveExit = 0;
+        statusExit = 1;
+        await verify(8443, false);
+        statusExit = 0;
+        config = {};
+        await verify(8443, false);
+        expect((await request('POST', '/api/bridge/sync', serve, {})).status).toBe(200);
+        expect(await handshake(serve)).toBe(101);
       } finally {
         factory.mockRestore();
-        server.closeAllConnections();
-        await new Promise<void>((resolve) => server.close(() => resolve()));
+        if (server) {
+          const listener = server;
+          listener.closeAllConnections();
+          await new Promise<void>((resolve) => listener.close(() => resolve()));
+        }
       }
     }
   );
