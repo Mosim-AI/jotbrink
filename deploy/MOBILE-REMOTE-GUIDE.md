@@ -41,6 +41,7 @@ cd deploy
 docker compose up -d --build
 ```
 
+- The first build needs the base image and npm packages. After a successful build, start the existing local image offline with `docker compose up -d --no-build --pull never` from this directory. Keep the same Compose project name and rebuild before using updated source.
 - Compose publishes only to `http://127.0.0.1:4173` on the Docker host. Data persists in `deploy/jotbrink-data/`. Build from a clean source snapshot and keep data and credentials outside the build context, including on rebuilds.
 - For remote access, require authenticated HTTPS and WebSocket forwarding. Docker networking may present a non-loopback proxy to the container. In that case a trusted origin setting alone cannot enable forwarded writes or WebSocket upgrades. Verify the deployed path before sharing, or use the desktop host with managed Serve.
 
@@ -93,6 +94,7 @@ cd deploy
 docker compose up -d --build
 ```
 
+- 首次建置需要基底映像與 npm 套件。建置完成後，可在同一目錄使用 `docker compose up -d --no-build --pull never` 離線啟動本機映像。請保持 Compose 專案名稱不變，更新原始碼後要先重新建置。
 - Compose 預設僅發布至 Docker 主機的 `http://127.0.0.1:4173`，資料保存在 `deploy/jotbrink-data/`。請以乾淨的原始碼快照建置，重建時也要將資料及憑證排除在建置範圍外。
 - 遠端存取需設定身分驗證、HTTPS 及 WebSocket 轉送。若容器看到的代理連線並非回環來源，單設可信來源清單仍無法啟用轉送寫入和 WebSocket。分享前請驗證實際部署路徑，或使用桌面版主機搭配受管 Serve。
 

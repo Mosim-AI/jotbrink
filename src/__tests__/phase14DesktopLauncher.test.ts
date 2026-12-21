@@ -235,6 +235,8 @@ describe('Phase 14 (Option A) — Native Windows ICO, Runtime Control & Silent D
     for (const name of ['start-jotbrink.bat', 'start-jotbrink.command', 'scripts/jotbrink-launcher.ps1']) {
       const script = await fs.readFile(path.join(projectRoot, name), 'utf8');
       expect(script).toContain('check-node.cjs');
+      expect(script).toContain('npm ci');
+      expect(script).not.toContain('npm install');
     }
   });
 

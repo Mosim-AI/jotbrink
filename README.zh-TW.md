@@ -70,7 +70,7 @@ Jotbrink 將 **「程式碼」與「個人資料」完全分離**（個人資料
 #### 步驟 3：建立桌面捷徑與初次啟用（只需一次）
 1. 進入專案資料夾，雙擊 `install-desktop-shortcut.bat` → 自動在桌面與開始功能表建立帶專屬 `.ico` 圖示的捷徑（若想連同區網模式捷徑也放在桌面，可執行 `install-desktop-shortcut.bat --with-lan`）。
 2. 雙擊桌面上的 **`Jotbrink`**（或專案內的 `Jotbrink.vbs`）：
-   - 第一次因缺少 `node_modules` 與 `dist`，會自動彈出一次建置視窗完成 `npm install` 與 `npm run build`，完成後即自動切入無黑框獨立 App 視窗。
+   - 第一次因缺少 `node_modules` 與 `dist`，會自動彈出一次建置視窗完成 `npm ci` 與 `npm run build`，完成後即自動切入無黑框獨立 App 視窗。
 
 #### 步驟 4：日常啟用、區網分享與關閉
 - **日常開啟**：雙擊桌面 **`Jotbrink`**（無黑框，冷啟動 ~2 秒，已啟動時 0.25 秒秒開）。可於 Windows 開始功能表搜尋 **`Jotbrink`** → 右鍵 → **「釘選到工作列」**。
@@ -104,14 +104,14 @@ Jotbrink 將 **「程式碼」與「個人資料」完全分離**（個人資料
    source ~/.bashrc
    nvm install 24
    ```
-2. 下載專案並啟動（首次執行會自動完成 `npm install` 與 `npm run build`）：
+2. 下載專案並啟動（首次執行會自動完成 `npm ci` 與 `npm run build`）：
    ```bash
    git clone https://github.com/Mosim-AI/jotbrink.git
    cd jotbrink
    chmod +x start-jotbrink.command
    ./start-jotbrink.command
    ```
-   - 亦可直接執行 `npm install && npm run build && npm start`。
+   - 亦可直接執行 `npm ci && npm run build && npm start`。
    - **無螢幕主機（SSH）／區網或 Tailscale HTTP 直連**：請改用 `./start-jotbrink.command --lan`（或 `HOST=0.0.0.0 npm start`），讓服務監聽 `0.0.0.0:4173`。
 3. **桌面獨立視窗（選配）**：若於 Linux 桌面環境使用 Chrome / Chromium，開啟 `http://127.0.0.1:4173/` → 右上角 `⋮` →「將網頁安裝為應用程式…」。
 4. **24H 背景常駐（選配）**：

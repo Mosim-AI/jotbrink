@@ -32,10 +32,10 @@ if errorlevel 1 (
 )
 
 if not exist "node_modules" (
-  echo [1/3] First-time setup: installing dependencies ^(npm install^)...
-  call npm install
+  echo [1/3] First-time setup: installing dependencies ^(npm ci^)...
+  call npm ci
   if errorlevel 1 (
-    echo [ERROR] npm install failed. Please check your network connection.
+    echo [ERROR] npm ci failed. Please check your network connection.
     pause
     exit /b 1
   )

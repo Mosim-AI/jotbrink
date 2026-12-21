@@ -38,8 +38,8 @@ if ! node scripts/check-node.cjs; then
 fi
 
 if [ ! -d "node_modules" ]; then
-  echo "[1/3] First-time setup: installing dependencies (npm install)..."
-  npm install
+  echo "[1/3] First-time setup: installing dependencies (npm ci)..."
+  npm ci
 fi
 
 if [ ! -f "dist/index.html" ]; then

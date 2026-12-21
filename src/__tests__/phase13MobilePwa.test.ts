@@ -7,6 +7,21 @@ import { classifyViewportProfile } from '../core/useViewportMode';
 const ROOT_DIR = path.resolve(process.cwd());
 
 describe('Phase 13: Mobile / Foldable PWA, Adaptive Viewport & Touch Pinch-Zoom', () => {
+  it('starts the production image using the locked local TypeScript loader without npm', async () => {
+    const read = (file: string) => fs.readFile(path.join(ROOT_DIR, file), 'utf8');
+    const pkg = JSON.parse(await read('package.json'));
+    const lock = JSON.parse(await read('package-lock.json'));
+    expect(pkg.dependencies.tsx).toBeTruthy();
+    expect(lock.packages[''].dependencies.tsx).toBe(pkg.dependencies.tsx);
+    expect(lock.packages['node_modules/tsx'].dev).not.toBe(true);
+
+    const dockerfile = await read('deploy/Dockerfile');
+    expect(dockerfile).toContain('npm ci --omit=dev');
+    expect(dockerfile).not.toContain('npm install tsx');
+    expect(dockerfile).toContain('CMD ["node", "--import", "tsx", "server/serve.ts"]');
+    expect(dockerfile).not.toContain('COPY . .');
+  });
+
   it('classifies portrait phone, unfolded foldable/tablet, and desktop accurately', () => {
     const phonePortrait = classifyViewportProfile(390, 844, true);
     expect(phonePortrait.profile).toBe('phone');

@@ -4,9 +4,15 @@ FROM node:24-alpine AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --engine-strict
 
-COPY . .
+# Only bring build inputs into the image, even when Compose data exists locally.
+COPY index.html tsconfig.json vite.config.ts ./
+COPY public ./public
+COPY scripts ./scripts
+COPY src ./src
+COPY server ./server
+COPY plugins ./plugins
 RUN npm run build
 
 FROM node:24-alpine AS runner
@@ -18,7 +24,10 @@ ENV PORT=4173
 ENV JOTBRINK_CONFIG_DIR=/data
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm install tsx
+# Verify the locked loader at build time. Startup must not consult npm.
+RUN npm ci --omit=dev --engine-strict \
+    && node --import tsx --eval "" \
+    && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server ./server
@@ -27,4 +36,4 @@ COPY --from=builder /app/src ./src
 VOLUME ["/data"]
 EXPOSE 4173
 
-CMD ["npx", "tsx", "server/serve.ts"]
+CMD ["node", "--import", "tsx", "server/serve.ts"]

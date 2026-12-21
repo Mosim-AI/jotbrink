@@ -212,7 +212,7 @@ function Ensure-BuildArtifacts {
   # First-time setup: show a clean one-time setup terminal so the user sees install/build progress
   $setupCmd = 'chcp 65001 >nul && title Jotbrink First-Time Setup && cd /d "' + $ProjectRoot + '"'
   if (-not (Test-Path $nodeModulesDir)) {
-    $setupCmd += ' && echo [1/2] Installing Jotbrink dependencies (npm install)... && call npm install'
+    $setupCmd += ' && echo [1/2] Installing Jotbrink dependencies (npm ci)... && call npm ci'
   }
   if (-not (Test-Path $distIndex)) {
     $setupCmd += ' && echo [2/2] Building Jotbrink production bundle (npm run build)... && call npm run build'
