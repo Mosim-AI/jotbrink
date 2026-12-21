@@ -1,4 +1,3 @@
-import { resolveActiveFontStack } from '../core/fonts';
 import { getActiveLocale, getLocaleDirection, getLocaleHtmlLang } from '../i18n/core';
 import { t } from '../i18n/messages';
 import type { MindMapTheme } from '../core/themes';
@@ -9,7 +8,12 @@ import type {
   TopicNode,
   WorkbookLinkSettings,
 } from '../core/types';
-import { downloadTextFile, generateSvgString } from './exportSvg';
+import {
+  downloadTextFile,
+  generateSvgString,
+  resolveExportFontStack,
+  sanitizeCssValue,
+} from './exportSvg';
 
 function escapeHtml(str: string): string {
   return str
@@ -109,12 +113,12 @@ export function generateHtmlString(
     .join('');
 
   const isDark = theme.isDark;
-  const pageBg = theme.canvasBg || (isDark ? '#0f172a' : '#f8fafc');
+  const pageBg = sanitizeCssValue(theme.canvasBg, isDark ? '#0f172a' : '#f8fafc');
   const surfaceBg = isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.94)';
   const textColor = isDark ? '#f1f5f9' : '#0f172a';
   const mutedColor = isDark ? '#94a3b8' : '#64748b';
   const borderColor = isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(15, 23, 42, 0.12)';
-  const accentColor = theme.branchColors[0] || '#4f46e5';
+  const accentColor = sanitizeCssValue(theme.branchColors[0], '#4f46e5');
 
   const labelMap = escapeHtml(t('exportHtml.viewMap'));
   const labelOutline = escapeHtml(t('exportHtml.viewOutline'));
@@ -133,12 +137,12 @@ export function generateHtmlString(
   <title>${safeDocTitle} — Jotbrink</title>
   <style>
     :root {
-      --jb-bg: ${escapeHtml(pageBg)};
+      --jb-bg: ${pageBg};
       --jb-surface: ${surfaceBg};
       --jb-text: ${textColor};
       --jb-muted: ${mutedColor};
       --jb-border: ${borderColor};
-      --jb-accent: ${escapeHtml(accentColor)};
+      --jb-accent: ${accentColor};
     }
     * { box-sizing: border-box; }
     html, body {
@@ -148,7 +152,7 @@ export function generateHtmlString(
       min-height: 100%;
       background: var(--jb-bg);
       color: var(--jb-text);
-      font-family: ${resolveActiveFontStack(globalSettings)};
+      font-family: ${resolveExportFontStack(globalSettings)};
     }
     .jb-topbar {
       position: sticky;

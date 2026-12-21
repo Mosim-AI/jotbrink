@@ -83,3 +83,50 @@ describe('F8: Standalone HTML Export (exportHtml.ts)', () => {
     expect(htmlCn).toContain('大纲视图');
   });
 });
+
+describe('HTML export styles and embedded SVG', () => {
+  function exportPage(fontPreference: string, fontCustomFamilyName: string, canvasBg: string, accent: string) {
+    const wb = createBlankWorkbook('匯出');
+    const sheet = getActiveSheet(wb);
+    const root = sheet.topics[sheet.rootTopicId];
+    root.style = { bgColor: canvasBg, borderColor: accent };
+    root.image = { dataUrl: 'data:image/svg+xml;base64,PHN2Zy8+' };
+    const settings = { ...DEFAULT_GLOBAL_SETTINGS, fontPreference, fontCustomFamilyName };
+    const theme = { ...BUILTIN_THEMES[0], canvasBg, branchColors: [accent] };
+    const layout = computeSheetLayout(sheet, {}, wb.linkSettings, settings);
+    return generateHtmlString(wb.name, sheet, layout, theme, wb.linkSettings, settings);
+  }
+
+  it.each([
+    '</style><script type="text/plain">marker</script>', 'marker; color: red',
+    'marker} body {', 'marker\\41', 'url(https://example.invalid/marker)', 'marker/*',
+    'marker" data-unexpected="x', 'mar\u000cker',
+  ])('rejects markup and CSS syntax in fonts and colors (%#)', (value) => {
+    for (const pref of ['custom:local', `system:${value}`]) {
+      const html = exportPage(pref, value, value, value);
+      expect(html.match(/<script\b/gi)).toHaveLength(1);
+      expect(html.match(/<\/style>/gi)).toHaveLength(1);
+      expect(html).not.toMatch(/marker|mar\u000cker|data-unexpected|<image /);
+      expect(html).toContain('--jb-bg: #f8fafc;');
+      expect(html).toContain('--jb-accent: #4f46e5;');
+      expect(html).toContain("font-family: 'Inter',");
+      expect(html).toContain('font-family: &apos;Inter&apos;,');
+    }
+  });
+
+  it('uses CSS text and XML attribute encoding in their respective contexts', () => {
+    const html = exportPage('custom:local', '源樣明體 & 한국어', '#abcdef88', 'hsl(210 60% 50%)');
+    expect(html).toContain("font-family: '源樣明體 & 한국어',");
+    expect(html).toContain('font-family: &apos;源樣明體 &amp; 한국어&apos;,');
+    expect(html).toContain('--jb-bg: #abcdef88;');
+    expect(html).toContain('--jb-accent: hsl(210 60% 50%);');
+    expect(html).toContain('fill="#abcdef88" stroke="hsl(210 60% 50%)"');
+    expect(html).toContain('data-zoom="in"');
+    expect(html).toContain('data-set-view="outline"');
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? '';
+    for (const control of ['data-set-view', 'data-zoom', 'data-outline']) {
+      expect(script).toContain(`querySelectorAll('[${control}]').forEach`);
+    }
+    expect(script.match(/addEventListener\('click'/g)).toHaveLength(3);
+  });
+});
