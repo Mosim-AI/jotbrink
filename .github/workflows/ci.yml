@@ -75,3 +75,85 @@ jobs:
 
       - name: Run unit and integration tests
         run: npm test
+
+  docker-offline:
+    name: Docker offline cold start
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check Docker build context with synthetic files
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          mkdir -p "$tmp/context" "$tmp/expected/src/ui"
+          touch "$tmp/expected/package.json" "$tmp/expected/src/ui/view.tsx"
+          cp -R "$tmp/expected/." "$tmp/context/"
+          cp .dockerignore "$tmp/context/"
+          cd "$tmp/context"
+          mkdir -p .git notes deploy/{jotbrink-data,mindflow-data} public/icons \
+            src/{.private,node_modules,dist,coverage,notes,__tests__}
+          touch .git/config notes/private.md .env .env.local .npmrc AGENTS.md src/.private.ts \
+            deploy/{jotbrink-data,mindflow-data}/settings.json src/ui/key.pem public/icons/private.png \
+            src/{.private,node_modules,dist,coverage,notes,__tests__}/example.ts
+          docker build --output "type=local,dest=$tmp/actual" -f - . <<'DOCKERFILE'
+          FROM scratch
+          COPY . /
+          DOCKERFILE
+          diff -r "$tmp/expected" "$tmp/actual"
+
+      - name: Build the production image
+        run: docker build --iidfile "$RUNNER_TEMP/image-id" -f deploy/Dockerfile .
+
+      - name: Start without networking or a warm npm cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Use the image's real command. Probe only from its own loopback.
+          container=$(docker create --pull=never --network none \
+            --tmpfs /data --tmpfs /tmp/empty-npm \
+            -e npm_config_cache=/tmp/empty-npm -e npm_config_offline=true \
+            "$(cat "$RUNNER_TEMP/image-id")")
+          cleanup() {
+            if (( $? != 0 )); then docker logs --tail 80 "$container" || true; fi
+            docker rm -fv "$container" >/dev/null
+          }
+          trap cleanup EXIT
+          docker start "$container"
+          test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$container")" = none
+          docker exec -i "$container" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+          import { setTimeout as delay } from 'node:timers/promises';
+
+          const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+          const base = 'http://127.0.0.1:4173';
+          const deadline = Date.now() + 30_000;
+          async function get(path) {
+            const response = await fetch(base + path, { signal: AbortSignal.timeout(3000) });
+            assert.equal(response.status, 200, path);
+            return response;
+          }
+          let status;
+          for (;;) {
+            try {
+              status = await (await get('/api/runtime/status')).json();
+              break;
+            } catch (error) {
+              if (error.cause?.code !== 'ECONNREFUSED' || Date.now() >= deadline) throw error;
+              await delay(250);
+            }
+          }
+          assert.equal(status.ok, true);
+          assert.equal(status.app, 'jotbrink');
+          assert.equal(status.version, version);
+          assert.match(await (await get('/')).text(), /id="root"/);
+          console.log('Offline cold start passed for Jotbrink', version);
+          NODE
+          docker stop --timeout 10 "$container"
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$container")" = 0
