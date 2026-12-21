@@ -40,7 +40,7 @@ jobs:
         run: npx tsc -p plugins/waterfall/tsconfig.json --noEmit
 
       - name: Validate the built-in language pack
-        run: npm run i18n:validate -- src/i18n/packs/zh-CN.json --strict --builtin
+        run: node --import tsx scripts/i18n-pack-tool.ts validate src/i18n/packs/zh-CN.json --strict --builtin
 
       - name: Type-check and build the app and MCP server
         run: npm run build
