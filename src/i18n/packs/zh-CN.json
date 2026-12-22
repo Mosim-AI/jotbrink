@@ -10,7 +10,7 @@
   "fallback": "en",
   "author": "Mosim-AI",
   "license": "CC0-1.0",
-  "appVersion": "1.4.0",
+  "appVersion": "1.4.1",
   "messages": {
     "agent.assistantFallback": "AI 思维助手",
     "agent.badge.ready": "已就绪",
