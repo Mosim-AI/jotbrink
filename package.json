@@ -1,7 +1,7 @@
 {
   "name": "jotbrink",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Local-first visual thinking, mind mapping, real-time ink collaboration, and 15-tool MCP v1.0 workstation for AI coding agents.",
   "license": "AGPL-3.0-only",
   "author": "C.J. Yen (Mosim-AI)",

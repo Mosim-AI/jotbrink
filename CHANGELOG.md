@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
-## [1.4.0] — Unreleased
+## [1.4.1] — 2026-12-23
+
+### Fixed
+
+- Show a newly created manual milestone in the version history when the history filter is set to auto or agent. Creating one from the history drawer button or the Ctrl+K command palette now switches the filter back to all, so the new backup is visible. ([#1](https://github.com/Mosim-AI/jotbrink/pull/1))
+
+## [1.4.0] — 2026-12-21
 
 ### Upgrade notes
 
