@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   CheckCircle2,
@@ -78,6 +78,9 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
 
+  // Snapshot ids already shown for this workbook; null until its first list load.
+  const seenSnapshotIdsRef = useRef<{ workbookId: string; ids: Set<string> } | null>(null);
+
   const isDark = theme.isDark;
 
   const refreshList = async () => {
@@ -85,6 +88,19 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
     try {
       const res = await listWorkbookSnapshots(workbook.id);
       setSnapshots(res.snapshots);
+      // A manual milestone that arrived since the last load must be visible, whichever path created it.
+      const seen = seenSnapshotIdsRef.current;
+      if (
+        seen &&
+        seen.workbookId === workbook.id &&
+        res.snapshots.some((s) => s.trigger === 'manual' && !seen.ids.has(s.id))
+      ) {
+        setFilter((current) => (current === 'agent' || current === 'auto' ? 'all' : current));
+      }
+      seenSnapshotIdsRef.current = {
+        workbookId: workbook.id,
+        ids: new Set(res.snapshots.map((s) => s.id)),
+      };
       setHistoryDir(res.dir);
       setDiskBacked(res.diskBacked);
       setSelectedId((prev) => {
