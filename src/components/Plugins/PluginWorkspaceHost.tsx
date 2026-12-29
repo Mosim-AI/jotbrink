@@ -15,6 +15,7 @@ import {
   Sparkles,
   Table2,
   Video,
+  X,
 } from 'lucide-react';
 import {
   resolveLocalizedExtensionText,
@@ -220,6 +221,22 @@ export const PluginWorkspaceHost: React.FC<PluginWorkspaceHostProps> = ({
           />
         ) : null}
       </PluginErrorBoundary>
+      {!ctx.isSecondaryView && (
+        <button
+          type="button"
+          data-plugin-primary-close={extension.id}
+          onClick={onFallbackToCanvas}
+          title={t('plugin.runtime.backToCanvas')}
+          aria-label={t('plugin.runtime.backToCanvas')}
+          className={`absolute right-2.5 top-2.5 z-30 flex h-7 w-7 items-center justify-center rounded-lg border shadow-sm backdrop-blur-sm transition ${
+            ctx.isDark
+              ? 'border-slate-700/80 bg-slate-900/80 text-slate-300 hover:bg-slate-800 hover:text-white'
+              : 'border-slate-200/90 bg-white/85 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
     </div>
   );
 };

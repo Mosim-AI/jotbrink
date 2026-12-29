@@ -11,6 +11,7 @@ import {
   Repeat2,
 } from 'lucide-react';
 import { TWEET_CARD_WIDTH_PX } from '../../core/linkDisplay';
+import { handleExternalLinkClick, openExternalLink } from '../../core/openExternalLink';
 import type { LinkAttachment, TopicImageAttachment } from '../../core/types';
 import { getActiveLocale, toIntlLocaleTag, useI18n, type ResolvedLocale } from '../../i18n';
 
@@ -100,7 +101,7 @@ function renderHighlightedTweetText(text: string): React.ReactNode[] {
           href={part}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => handleExternalLinkClick(e, part)}
           className="text-[#1D9BF0] hover:underline"
         >
           {clipped}
@@ -187,7 +188,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
             href={link.url}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => handleExternalLinkClick(e, link.url)}
             className="shrink-0 rounded-md p-1 opacity-70 hover:opacity-100"
             title={t('canvas.tweet.openOnX')}
           >
@@ -268,7 +269,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
                 href={`https://x.com/${tweet.authorHandle}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
+                onClick={(e) => handleExternalLinkClick(e, `https://x.com/${tweet.authorHandle}`)}
                 className="font-semibold text-[#1D9BF0] hover:underline"
               >
                 {t('canvas.tweet.follow')}
@@ -281,7 +282,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => handleExternalLinkClick(e, link.url)}
           title={t('canvas.tweet.openOriginal')}
           className="shrink-0 rounded-md p-1 opacity-85 transition hover:bg-slate-500/15 hover:opacity-100"
           style={{ color: cardText }}
@@ -336,7 +337,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
                       height: m.height ?? 360,
                     });
                   } else {
-                    window.open(link.url, '_blank', 'noopener,noreferrer');
+                    void openExternalLink(link.url);
                   }
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
@@ -368,7 +369,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
           onClick={(e) => {
             e.stopPropagation();
             if (tweet.quotedTweet?.url) {
-              window.open(tweet.quotedTweet.url, '_blank', 'noopener,noreferrer');
+              void openExternalLink(tweet.quotedTweet.url);
             }
           }}
           onPointerDown={(e) => e.stopPropagation()}
@@ -457,7 +458,7 @@ export const TweetEmbedCard: React.FC<TweetEmbedCardProps> = ({
         href={link.url}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={(e) => e.stopPropagation()}
+        onClick={(e) => handleExternalLinkClick(e, link.url)}
         onPointerDown={(e) => e.stopPropagation()}
         style={{ borderColor: dividerColor }}
         className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-full border py-1 text-[11.5px] font-bold text-[#1D9BF0] transition hover:bg-[#1D9BF0]/10"

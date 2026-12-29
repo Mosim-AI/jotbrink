@@ -1,4 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  getSplitModeClickOptions,
+  isSplitModeOptionSelected,
+} from '../components/Toolbar/WorkbookTabBar';
 import { createBlankWorkbook } from '../core/treeOps';
 import {
   computeWorkspacePaneLayout,
@@ -123,5 +129,56 @@ describe('Wave 0: 4-Zone Simultaneous Workspace & Right Inspector Preservation',
     expect(extreme.notePercent).toBeGreaterThanOrEqual(17.99);
     expect(extreme.rightPercent).toBeGreaterThanOrEqual(17.99);
     expect(extreme.leftPercent + extreme.notePercent + extreme.rightPercent).toBeCloseTo(100, 5);
+  });
+
+  it('keeps MD note pane open when clicking Single (單格) in WorkbookTabBar', async () => {
+    expect(getSplitModeClickOptions('off')).toEqual({ keepNotePane: true });
+    expect(getSplitModeClickOptions('workbook')).toBeUndefined();
+    expect(getSplitModeClickOptions('view')).toBeUndefined();
+
+    expect(isSplitModeOptionSelected('off', 'off')).toBe(true);
+    expect(isSplitModeOptionSelected('off', 'note')).toBe(true);
+    expect(isSplitModeOptionSelected('off', 'view')).toBe(false);
+    expect(isSplitModeOptionSelected('view', 'view')).toBe(true);
+
+    // MD note open + single-pane canvas: clicking Single keeps MD note open
+    useWorkbookStore.getState().openNoteInSplit(undefined, false);
+    expect(useWorkbookStore.getState().notePaneOpen).toBe(true);
+    await useWorkbookStore.getState().setSplitMode('off', getSplitModeClickOptions('off'));
+    expect(useWorkbookStore.getState().splitMode).toBe('off');
+    expect(useWorkbookStore.getState().notePaneOpen).toBe(true);
+
+    // MD note open + secondary view: clicking Single closes secondary view and keeps MD note open
+    await useWorkbookStore.getState().setSplitMode('view');
+    expect(useWorkbookStore.getState().splitMode).toBe('view');
+    expect(useWorkbookStore.getState().notePaneOpen).toBe(true);
+    await useWorkbookStore.getState().setSplitMode('off', getSplitModeClickOptions('off'));
+    expect(useWorkbookStore.getState().splitMode).toBe('off');
+    expect(useWorkbookStore.getState().notePaneOpen).toBe(true);
+
+    // MD note open + dual workbook split: clicking Single closes split and keeps MD note open
+    await useWorkbookStore.getState().setSplitMode('workbook');
+    expect(useWorkbookStore.getState().splitMode).toBe('workbook');
+    expect(useWorkbookStore.getState().notePaneOpen).toBe(true);
+    await useWorkbookStore.getState().setSplitMode('off', getSplitModeClickOptions('off'));
+    expect(useWorkbookStore.getState().splitMode).toBe('off');
+    expect(useWorkbookStore.getState().notePaneOpen).toBe(true);
+  });
+
+  it('orders panes left-to-right as Left, Secondary, MD Note, then Right Inspector sidebar', () => {
+    const appSource = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    const leftPaneIdx = appSource.indexOf('key="pane-left"');
+    const secondaryDividerIdx = appSource.indexOf('data-split-divider="secondary"');
+    const rightPaneIdx = appSource.indexOf('key="pane-right"');
+    const noteDividerIdx = appSource.indexOf('data-split-divider="note"');
+    const notePaneIdx = appSource.indexOf('<NoteSplitPane');
+    const rightSidebarIdx = appSource.indexOf('Right Side Panels:');
+
+    expect(leftPaneIdx).toBeGreaterThan(-1);
+    expect(secondaryDividerIdx).toBeGreaterThan(leftPaneIdx);
+    expect(rightPaneIdx).toBeGreaterThan(secondaryDividerIdx);
+    expect(noteDividerIdx).toBeGreaterThan(rightPaneIdx);
+    expect(notePaneIdx).toBeGreaterThan(noteDividerIdx);
+    expect(rightSidebarIdx).toBeGreaterThan(notePaneIdx);
   });
 });

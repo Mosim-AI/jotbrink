@@ -25,6 +25,7 @@ import {
   resolveThumbnailSize,
   THUMBNAIL_DIMENSIONS,
 } from '../../core/linkDisplay';
+import { handleExternalLinkClick } from '../../core/openExternalLink';
 import type { TaskRollup } from '../../core/markers';
 import type { MindMapTheme } from '../../core/themes';
 import type {
@@ -382,7 +383,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                   href={link.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={(e) => handleExternalLinkClick(e, link.url)}
                   title={t('canvas.node.openLinkTitle')}
                   className={`absolute right-1 top-1 flex items-center justify-center rounded-md bg-slate-950/70 text-white opacity-0 transition-opacity hover:bg-slate-950 group-hover/card:opacity-100 ${
                     isXs ? 'h-4.5 w-4.5' : 'h-6 w-6'
@@ -417,7 +418,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                   href={link.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={(e) => handleExternalLinkClick(e, link.url)}
                   className="shrink-0 rounded p-1 opacity-60 hover:bg-slate-500/15 hover:opacity-100"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
@@ -506,7 +507,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                 href={link.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
+                onClick={(e) => handleExternalLinkClick(e, link.url)}
                 title={t('canvas.node.openUrlTitle', { url: link.url })}
                 className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-60 transition hover:bg-slate-500/15 hover:opacity-100"
                 style={{ color: isRoot ? theme.rootText : theme.nodeSubText }}
@@ -592,7 +593,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
                 href={link.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
+                onClick={(e) => handleExternalLinkClick(e, link.url)}
                 title={t('canvas.node.openUrlTitle', { url: link.url })}
                 className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-65 transition hover:bg-slate-500/15 hover:opacity-100"
                 style={{ color: isRoot ? theme.rootText : theme.nodeSubText }}
@@ -646,7 +647,7 @@ export const TopicNodeView: React.FC<TopicNodeViewProps> = React.memo(
             href={link.url}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => handleExternalLinkClick(e, link.url)}
             title={t('canvas.node.openNewTabTitle')}
             className="ml-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-60 transition hover:bg-slate-500/15 hover:opacity-100"
             style={{ color: isRoot ? theme.rootText : theme.nodeSubText }}

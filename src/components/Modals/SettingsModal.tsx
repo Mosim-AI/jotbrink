@@ -1675,6 +1675,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <PluginMarketplaceSection
                 isDark={isDark}
                 active={open && activeTab === 'plugins'}
+                onCloseModal={onClose}
               />
             )}
 

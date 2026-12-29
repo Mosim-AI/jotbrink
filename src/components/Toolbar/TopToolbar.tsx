@@ -13,20 +13,29 @@ import {
   HelpCircle,
   Info,
   Maximize,
+  Maximize2,
   PanelLeft,
   PanelRight,
   Presentation,
+  Puzzle,
   Redo2,
   Search,
   Settings,
   Undo2,
 } from 'lucide-react';
-import { useToolbarActionExtensions } from '../../core/extensions';
+import {
+  isPluginViewMode,
+  resolveLocalizedExtensionText,
+  toPluginViewMode,
+  useToolbarActionExtensions,
+  useWorkspaceViewExtensions,
+} from '../../core/extensions';
 import { getActiveSheet, hasAnyCollapsedTopic } from '../../core/treeOps';
 import { useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useUiChromeTheme } from '../../store/useTheme';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
+import { PluginIcon } from '../Plugins/PluginWorkspaceHost';
 
 interface TopToolbarProps {
   agentOpen: boolean;
@@ -47,9 +56,15 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 }) => {
   const workbook = useWorkbookStore((s) => s.workbook);
   const viewMode = useWorkbookStore((s) => s.viewMode);
+  const setViewMode = useWorkbookStore((s) => s.setViewMode);
+  const splitMode = useWorkbookStore((s) => s.splitMode);
+  const secondaryViewKind = useWorkbookStore((s) => s.secondaryViewKind);
+  const setSplitMode = useWorkbookStore((s) => s.setSplitMode);
+  const setSecondaryViewKind = useWorkbookStore((s) => s.setSecondaryViewKind);
   const selectedTopicId = useWorkbookStore((s) => s.selectedTopicId);
   const selectedTopicIds = useWorkbookStore((s) => s.selectedTopicIds);
   const toolbarActionExtensions = useToolbarActionExtensions();
+  const workspaceViewExtensions = useWorkspaceViewExtensions();
   const focusedTopicId = useWorkbookStore((s) => s.focusedTopicId);
   const inspectorOpen = useWorkbookStore((s) => s.inspectorOpen);
   const outlineSidebarOpen = useWorkbookStore((s) => s.outlineSidebarOpen);
@@ -93,7 +108,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(workbook.name);
-  const [openMenu, setOpenMenu] = useState<'fold' | 'help' | 'save' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'fold' | 'plugins' | 'help' | 'save' | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const anyCollapsed = hasAnyCollapsedTopic(sheet);
 
@@ -596,6 +611,101 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               <React.Fragment key={ext.id}>{ext.render(toolbarCtx)}</React.Fragment>
             ));
           })()}
+
+        {workspaceViewExtensions.length > 0 && (
+          <div className="relative">
+            <button
+              type="button"
+              data-toolbar-plugins-btn
+              onClick={() => setOpenMenu((m) => (m === 'plugins' ? null : 'plugins'))}
+              title={t('toolbar.plugins.title')}
+              aria-label={t('toolbar.plugins.title')}
+              aria-expanded={openMenu === 'plugins'}
+              className={`flex h-8 w-7 items-center justify-center rounded-lg transition 2xl:w-8 ${
+                openMenu === 'plugins' ||
+                isPluginViewMode(viewMode) ||
+                (splitMode === 'view' && isPluginViewMode(secondaryViewKind))
+                  ? 'bg-indigo-600 text-white'
+                  : subtleBtnCls
+              }`}
+            >
+              <Puzzle className="h-4 w-4" />
+            </button>
+
+            {openMenu === 'plugins' && (
+              <div
+                data-toolbar-plugins-menu
+                className={`absolute right-0 top-full mt-2 w-64 rounded-xl border p-1.5 shadow-2xl ${popoverCls}`}
+              >
+                <div className="mb-1 px-2 py-1 text-[11px] font-bold opacity-65">
+                  {t('toolbar.plugins.menuHeader')}
+                </div>
+                <div className="space-y-0.5">
+                  {workspaceViewExtensions.map((ext) => {
+                    const modeKey = toPluginViewMode(ext.id);
+                    const viewTitle = resolveLocalizedExtensionText(ext.title, locale, ext.id);
+                    const isPrimaryActive = viewMode === modeKey;
+                    const isSplitActive = splitMode === 'view' && secondaryViewKind === modeKey;
+                    return (
+                      <div key={ext.id} className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          data-toolbar-plugin-view={ext.id}
+                          aria-pressed={isSplitActive}
+                          onClick={() => {
+                            setOpenMenu(null);
+                            if (isSplitActive) {
+                              void setSplitMode('off', { keepNotePane: true });
+                            } else {
+                              void setSplitMode('view', { keepNotePane: true }).then(() => {
+                                setSecondaryViewKind(modeKey);
+                              });
+                            }
+                          }}
+                          className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                            isSplitActive
+                              ? 'bg-indigo-600 text-white'
+                              : isDark
+                                ? 'hover:bg-slate-800'
+                                : 'hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <PluginIcon icon={ext.icon} className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{viewTitle}</span>
+                          </span>
+                          {isSplitActive && (
+                            <span className="shrink-0 rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold leading-none">
+                              {t('settings.plugins.closeViewBtn')}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          data-toolbar-plugin-view-primary={ext.id}
+                          title={t('plugin.runtime.openInPrimary')}
+                          onClick={() => {
+                            setViewMode(modeKey);
+                            setOpenMenu(null);
+                          }}
+                          className={`flex shrink-0 items-center justify-center rounded-lg p-1.5 transition ${
+                            isPrimaryActive
+                              ? 'bg-indigo-500/15 text-indigo-500'
+                              : isDark
+                                ? 'text-slate-300 hover:bg-slate-800'
+                                : 'text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          <Maximize2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Help Menu (F2) */}
         <div className="relative">

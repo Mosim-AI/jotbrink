@@ -21,7 +21,9 @@ import {
   disablePluginFromHost,
   getPluginLoaderSnapshot,
   handlePluginChangeEvent,
+  initPluginLoader,
   isSafePluginAssetUrl,
+  PLUGINS_CHANGED_EVENT,
   resetPluginLoaderForTests,
   syncPluginsFromServer,
 } from '../core/plugins/pluginLoader';
@@ -522,6 +524,19 @@ describe('Wave 2A: Plugin SDK Runtime, Host Bridge, Dynamic Loader & Workspace H
     );
     expect(renderedHtml).toContain('data-plugin-workspace-host="demo:board"');
     expect(renderedHtml).toContain('Hello Waterfall');
+    // Secondary split pane already has its own WorkspacePane header close button
+    expect(renderedHtml).not.toContain('data-plugin-primary-close="demo:board"');
+
+    // Primary pane includes subtle floating close button returning to canvas
+    const primaryHtml = renderToStaticMarkup(
+      React.createElement(PluginWorkspaceHost, {
+        viewId: 'demo:board',
+        ctx: { ...baseCtx, pane: 'left', isSecondaryView: false },
+        onFallbackToCanvas: () => {},
+      })
+    );
+    expect(primaryHtml).toContain('Hello Waterfall');
+    expect(primaryHtml).toContain('data-plugin-primary-close="demo:board"');
     unreg();
 
     // PluginErrorBoundary renders children when healthy and exposes error state structure
@@ -535,5 +550,67 @@ describe('Wave 2A: Plugin SDK Runtime, Host Bridge, Dynamic Loader & Workspace H
     expect(healthyHtml).toContain('Safe Content');
     const derived = PluginErrorBoundary.getDerivedStateFromError(new Error('Boom!'));
     expect(derived).toEqual({ hasError: true, errorMessage: 'Boom!' });
+  });
+
+  it('keeps plugins-changed listener active across React StrictMode double initPluginLoader()', async () => {
+    const fakeWindow = new EventTarget();
+    const prevWindow = (globalThis as Record<string, unknown>).window;
+    (globalThis as Record<string, unknown>).window = fakeWindow;
+
+    const activateSpy = vi.fn((hostApi: JotbrinkPluginHostApi) => {
+      hostApi.registerWorkspaceView({
+        id: 'waterfall',
+        title: 'Waterfall',
+        render: () => null,
+      });
+    });
+
+    const overrides = {
+      fetchImpl: vi.fn(async () =>
+        new Response(JSON.stringify({ ok: true, plugins: [] }), { status: 200 })
+      ) as unknown as typeof fetch,
+      importModuleImpl: vi.fn(async () => ({ activate: activateSpy })),
+    };
+
+    try {
+      const dispose1 = await initPluginLoader(overrides);
+      const dispose2 = await initPluginLoader(overrides);
+      // Simulate StrictMode unmounting the first mount while the second stays mounted
+      dispose1();
+
+      const info = makeInstallInfo(makeTestManifest({ permissions: ['view:workspace'] }));
+      fakeWindow.dispatchEvent(
+        new CustomEvent(PLUGINS_CHANGED_EVENT, {
+          detail: { action: 'install', pluginId: info.id, plugin: info },
+        })
+      );
+
+      // Flush async activation triggered by the event listener
+      await vi.waitFor(() => {
+        expect(activateSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(getWorkspaceViewById(`${info.id}:waterfall`)).toBeDefined();
+
+      // Calling dispose1 twice must not decrement refcount below dispose2
+      dispose1();
+      expect(getPluginLoaderSnapshot().plugins[info.id]?.status).toBe('active');
+
+      // Disposing the last mount cleanly detaches the listener
+      dispose2();
+      activateSpy.mockClear();
+      fakeWindow.dispatchEvent(
+        new CustomEvent(PLUGINS_CHANGED_EVENT, {
+          detail: { action: 'install', pluginId: info.id, plugin: info },
+        })
+      );
+      await new Promise((r) => setTimeout(r, 15));
+      expect(activateSpy).not.toHaveBeenCalled();
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as Record<string, unknown>).window;
+      } else {
+        (globalThis as Record<string, unknown>).window = prevWindow;
+      }
+    }
   });
 });

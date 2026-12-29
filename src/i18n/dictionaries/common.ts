@@ -821,6 +821,7 @@ export const commonMessages = {
   },
   'plugin.runtime.viewsHeading': { en: 'Plugin Views', 'zh-TW': '插件視圖' },
   'plugin.runtime.openInSplit': { en: 'Open in right split pane', 'zh-TW': '於右側分屏開啟' },
+  'plugin.runtime.openInPrimary': { en: 'Open in full canvas', 'zh-TW': '於主畫布開啟' },
   'plugin.runtime.cmdSwitchView': {
     en: 'Switch to Plugin View: {title}',
     'zh-TW': '切換至插件視圖：{title}',

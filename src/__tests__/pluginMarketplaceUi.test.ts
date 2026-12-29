@@ -12,11 +12,18 @@ import {
   filterCatalogPlugins,
   getCatalogCategories,
   getPermissionTranslationKey,
+  getPluginRuntimeStatus,
+  getPluginWorkspaceViews,
   getSourceBadgeTranslationKey,
   PluginMarketplaceSection,
   type CatalogPluginEntry,
   type PluginInstallSourceType,
 } from '../components/Modals/PluginMarketplaceSection';
+import { TopToolbar } from '../components/Toolbar/TopToolbar';
+import {
+  registerWorkspaceView,
+  resetExtensionRegistry,
+} from '../core/extensions';
 import { PLUGIN_PERMISSIONS, type PluginSettingField } from '../core/plugins/manifest';
 import { setActiveLocale } from '../i18n/core';
 import { t } from '../i18n/messages';
@@ -348,5 +355,123 @@ describe('Wave 2B: PluginMarketplaceSection Filtering, Encoding & Trilingual SSR
     );
     expect(sideloadCn).toContain('Tier 1 纯前端安全侧载原则');
     expect(sideloadCn).toContain('data-plugins-sideload-dropzone');
+  });
+
+  it('filters plugin workspace views and resolves runtime status badges accurately', () => {
+    const views = [
+      {
+        id: 'jotbrink-waterfall:waterfall',
+        pluginId: 'jotbrink-waterfall',
+        title: 'Waterfall',
+      },
+      {
+        id: 'other-plugin:board',
+        pluginId: 'other-plugin',
+        title: 'Board',
+      },
+      {
+        id: 'jotbrink-waterfall:gallery',
+        title: 'Gallery',
+      },
+    ];
+
+    expect(getPluginWorkspaceViews('jotbrink-waterfall', views).map((v) => v.id)).toEqual([
+      'jotbrink-waterfall:waterfall',
+      'jotbrink-waterfall:gallery',
+    ]);
+    expect(getPluginWorkspaceViews('missing-plugin', views)).toEqual([]);
+
+    expect(getPluginRuntimeStatus({ enabled: false })).toBe('disabled');
+    expect(
+      getPluginRuntimeStatus(
+        { enabled: true },
+        {
+          id: 'p1',
+          manifest: {} as never,
+          enabled: true,
+          status: 'loading',
+          config: {},
+          registeredViewIds: [],
+        }
+      )
+    ).toBe('loading');
+    expect(
+      getPluginRuntimeStatus(
+        { enabled: true },
+        {
+          id: 'p1',
+          manifest: {} as never,
+          enabled: true,
+          status: 'error',
+          error: 'Import failed',
+          config: {},
+          registeredViewIds: [],
+        }
+      )
+    ).toBe('error');
+    expect(getPluginRuntimeStatus({ enabled: true })).toBe('active');
+  });
+
+  it('shows TopToolbar plugin views button only when a plugin workspace view is registered', () => {
+    resetExtensionRegistry();
+    setTestLocale('en');
+
+    const toolbarProps = {
+      agentOpen: false,
+      onToggleAgent: () => {},
+      onStartPitch: () => {},
+      onOpenFiles: () => {},
+      onOpenSettings: () => {},
+    };
+
+    const emptyHtml = renderToStaticMarkup(React.createElement(TopToolbar, toolbarProps));
+    expect(emptyHtml).not.toContain('data-toolbar-plugins-btn');
+
+    const unregister = registerWorkspaceView({
+      id: 'jotbrink-waterfall:waterfall',
+      pluginId: 'jotbrink-waterfall',
+      title: 'Waterfall',
+      icon: 'layout-grid',
+      render: () => null,
+    });
+
+    try {
+      const withViewHtml = renderToStaticMarkup(React.createElement(TopToolbar, toolbarProps));
+      expect(withViewHtml).toContain('data-toolbar-plugins-btn');
+      expect(withViewHtml).toContain('title="Plugin Views"');
+      expect(withViewHtml).toContain('aria-label="Plugin Views"');
+      const pluginsBtnMatch = withViewHtml.match(/<button[^>]*data-toolbar-plugins-btn[^>]*>[\s\S]*?<\/button>/);
+      expect(pluginsBtnMatch).not.toBeNull();
+      expect(CJK_REGEX.test(pluginsBtnMatch![0])).toBe(false);
+    } finally {
+      unregister();
+      resetExtensionRegistry();
+    }
+  });
+
+  it('provides trilingual translations for plugin launch and runtime status keys', () => {
+    const keys = [
+      'plugin.runtime.openInPrimary',
+      'settings.plugins.openViewBtn',
+      'settings.plugins.openViewTitle',
+      'settings.plugins.closeViewBtn',
+      'settings.plugins.closeViewTitle',
+      'settings.plugins.runtimeLoadingBadge',
+      'settings.plugins.runtimeErrorBadge',
+      'settings.plugins.runtimeErrorHint',
+      'settings.plugins.commandPaletteHint',
+      'toolbar.plugins.title',
+      'toolbar.plugins.menuHeader',
+    ] as const;
+
+    for (const key of keys) {
+      const enVal = t(key, { name: 'Waterfall' }, 'en');
+      const twVal = t(key, { name: 'Waterfall' }, 'zh-TW');
+      const cnVal = t(key, { name: 'Waterfall' }, 'zh-CN');
+      expect(enVal.length).toBeGreaterThan(0);
+      expect(CJK_REGEX.test(enVal)).toBe(false);
+      expect(twVal.length).toBeGreaterThan(0);
+      expect(cnVal.length).toBeGreaterThan(0);
+    }
   });
 });

@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { buildPitchSlides, type PitchChildCard } from '../../core/pitchSlides';
+import { handleExternalLinkClick } from '../../core/openExternalLink';
 import { getMarkerLabel, MARKER_MAP } from '../../core/markers';
 import type { MindMapTheme } from '../../core/themes';
 import type { Sheet } from '../../core/types';
@@ -155,6 +156,7 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
               href={item.link.url}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => handleExternalLinkClick(e, item.link!.url)}
               className="shrink-0 rounded-lg p-1.5 opacity-70 hover:bg-slate-500/20 hover:opacity-100"
               title={t('pitch.openUrlTitle', { url: item.link.url })}
             >
@@ -426,6 +428,7 @@ export const PitchModeOverlay: React.FC<PitchModeOverlayProps> = ({
                         href={slide.link.url}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={(e) => handleExternalLinkClick(e, slide.link!.url)}
                         className="mt-3 inline-flex w-max items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />

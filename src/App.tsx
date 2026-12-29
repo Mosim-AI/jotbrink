@@ -239,7 +239,8 @@ export const App: React.FC = () => {
     });
   };
 
-  // Draggable Split View Divider Handlers (supports 2-pane & 3-pane simultaneous layouts)
+  // Draggable Split View Divider Handlers (supports 2-pane & 3-pane simultaneous layouts:
+  // [Left] |secondary| [Secondary] |note| [MD Note], with Right Inspector always rightmost)
   const handleNoteDividerMouseDown = (e: React.MouseEvent) => {
     e.preventDefault();
     setDraggingDivider('note');
@@ -251,7 +252,7 @@ export const App: React.FC = () => {
       true,
       hasSecondaryInit
     );
-    const pinnedRight = initLayout.rightPercent / 100;
+    const pinnedLeft = initLayout.leftPercent / 100;
 
     const onMove = (ev: MouseEvent) => {
       const container = splitContainerRef.current;
@@ -263,12 +264,13 @@ export const App: React.FC = () => {
         setNotePaneRatio(1 - x);
         return;
       }
-      const nextLeft = Math.min(1 - pinnedRight - 0.18, Math.max(0.18, x));
-      const nextNote = Math.max(0.18, 1 - pinnedRight - nextLeft);
-      const nextRem = nextLeft + pinnedRight;
+      // 3-pane: Left | Secondary | Note (dragging between Secondary and Note keeps Left pinned)
+      const nextRight = Math.min(1 - pinnedLeft - 0.18, Math.max(0.18, x - pinnedLeft));
+      const nextNote = Math.max(0.18, 1 - pinnedLeft - nextRight);
+      const nextRem = pinnedLeft + nextRight;
       setNotePaneRatio(nextNote);
       if (nextRem > 0) {
-        setSplitRatio(nextLeft / nextRem);
+        setSplitRatio(pinnedLeft / nextRem);
       }
     };
     const onUp = () => {
@@ -293,7 +295,7 @@ export const App: React.FC = () => {
       hasNoteInit,
       true
     );
-    const pinnedLeft = initLayout.leftPercent / 100;
+    const pinnedNote = initLayout.notePercent / 100;
 
     const onMove = (ev: MouseEvent) => {
       const container = splitContainerRef.current;
@@ -305,12 +307,13 @@ export const App: React.FC = () => {
         setSplitRatio(x);
         return;
       }
-      const nextNote = Math.min(1 - pinnedLeft - 0.18, Math.max(0.18, x - pinnedLeft));
-      const nextRight = Math.max(0.18, 1 - pinnedLeft - nextNote);
-      const nextRem = pinnedLeft + nextRight;
-      setNotePaneRatio(nextNote);
+      // 3-pane: Left | Secondary | Note (dragging between Left and Secondary keeps Note pinned)
+      const availableForSplit = 1 - pinnedNote;
+      const nextLeft = Math.min(availableForSplit - 0.18, Math.max(0.18, x));
+      const nextRight = Math.max(0.18, availableForSplit - nextLeft);
+      const nextRem = nextLeft + nextRight;
       if (nextRem > 0) {
-        setSplitRatio(pinnedLeft / nextRem);
+        setSplitRatio(nextLeft / nextRem);
       }
     };
     const onUp = () => {
@@ -587,7 +590,70 @@ export const App: React.FC = () => {
               />
             </div>
 
-            {/* Independent Middle MD Note Pane (can coexist with Secondary View / Plugin View & Right Inspector!) */}
+            {/* Secondary Pane (Dual-Workbook OR Dual-View / Plugin Workspace View) */}
+            {isSecondaryPaneVisible && (
+              <>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  data-split-divider="secondary"
+                  onMouseDown={handleSecondaryDividerMouseDown}
+                  onDoubleClick={() => {
+                    if (isNotePaneVisible) {
+                      setSplitRatio(0.5);
+                      setNotePaneRatio(0.3);
+                    } else {
+                      setSplitRatio(0.5);
+                    }
+                  }}
+                  title={t('appUi.splitDividerTitle')}
+                  className={`group relative z-20 flex w-1.5 shrink-0 cursor-col-resize items-center justify-center transition ${
+                    draggingDivider === 'secondary'
+                      ? 'bg-indigo-500'
+                      : theme.isDark
+                        ? 'bg-slate-800 hover:bg-indigo-500/70'
+                        : 'bg-slate-200 hover:bg-indigo-500/60'
+                  }`}
+                >
+                  <div className="h-8 w-0.5 rounded-full bg-slate-400/60 group-hover:bg-white" />
+                </div>
+
+                <div
+                  style={
+                    isNotePaneVisible
+                      ? { width: `${paneLayout.rightPercent}%` }
+                      : undefined
+                  }
+                  className={`flex h-full min-w-[200px] overflow-hidden ${
+                    isNotePaneVisible ? 'shrink-0' : 'flex-1'
+                  }`}
+                >
+                  <WorkspacePane
+                    key="pane-right"
+                    pane="right"
+                    workbook={rightWorkbook}
+                    isActivePane={
+                      !notePaneFocused && splitMode === 'workbook' && activePane === 'right'
+                    }
+                    splitMode={splitMode}
+                    hasNoteSplit={isNotePaneVisible}
+                    isSecondaryView={splitMode === 'view'}
+                    externalCanvasRef={activeCanvasRef}
+                    onActivate={(tid) => {
+                      setNotePaneFocused(false);
+                      if (splitMode === 'view') {
+                        if (tid) selectTopic(tid);
+                      } else {
+                        void setActivePane('right', tid);
+                      }
+                    }}
+                    onCloseSplit={() => void setSplitMode('off', { keepNotePane: true })}
+                  />
+                </div>
+              </>
+            )}
+
+            {/* Independent Rightmost Content MD Note Pane (always to the right of both split panes, while Right Inspector stays forever rightmost!) */}
             {isNotePaneVisible && (
               <>
                 <div
@@ -616,15 +682,8 @@ export const App: React.FC = () => {
                 </div>
 
                 <div
-                  style={
-                    isSecondaryPaneVisible
-                      ? { width: `${paneLayout.notePercent}%` }
-                      : undefined
-                  }
-                  className={`flex h-full overflow-hidden ${
-                    isSecondaryPaneVisible
-                      ? 'min-w-[200px] shrink-0'
-                      : 'min-w-[220px] flex-1'
+                  className={`flex h-full flex-1 overflow-hidden ${
+                    isSecondaryPaneVisible ? 'min-w-[200px]' : 'min-w-[220px]'
                   }`}
                 >
                   <NoteSplitPane
@@ -635,60 +694,6 @@ export const App: React.FC = () => {
                       setNotePaneFocused(false);
                       setNotePaneOpen(false);
                     }}
-                  />
-                </div>
-              </>
-            )}
-
-            {/* Right Secondary Pane (Dual-Workbook OR Dual-View / Plugin Workspace View) */}
-            {isSecondaryPaneVisible && (
-              <>
-                <div
-                  role="separator"
-                  aria-orientation="vertical"
-                  data-split-divider="secondary"
-                  onMouseDown={handleSecondaryDividerMouseDown}
-                  onDoubleClick={() => {
-                    if (isNotePaneVisible) {
-                      setSplitRatio(0.5);
-                      setNotePaneRatio(0.3);
-                    } else {
-                      setSplitRatio(0.5);
-                    }
-                  }}
-                  title={t('appUi.splitDividerTitle')}
-                  className={`group relative z-20 flex w-1.5 shrink-0 cursor-col-resize items-center justify-center transition ${
-                    draggingDivider === 'secondary'
-                      ? 'bg-indigo-500'
-                      : theme.isDark
-                        ? 'bg-slate-800 hover:bg-indigo-500/70'
-                        : 'bg-slate-200 hover:bg-indigo-500/60'
-                  }`}
-                >
-                  <div className="h-8 w-0.5 rounded-full bg-slate-400/60 group-hover:bg-white" />
-                </div>
-
-                <div className="flex h-full min-w-[200px] flex-1 overflow-hidden">
-                  <WorkspacePane
-                    key="pane-right"
-                    pane="right"
-                    workbook={rightWorkbook}
-                    isActivePane={
-                      !notePaneFocused && splitMode === 'workbook' && activePane === 'right'
-                    }
-                    splitMode={splitMode}
-                    hasNoteSplit={isNotePaneVisible}
-                    isSecondaryView={splitMode === 'view'}
-                    externalCanvasRef={activeCanvasRef}
-                    onActivate={(tid) => {
-                      setNotePaneFocused(false);
-                      if (splitMode === 'view') {
-                        if (tid) selectTopic(tid);
-                      } else {
-                        void setActivePane('right', tid);
-                      }
-                    }}
-                    onCloseSplit={() => void setSplitMode('off', { keepNotePane: true })}
                   />
                 </div>
               </>
