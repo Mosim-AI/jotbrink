@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
-## [Unreleased]
+## [1.4.2] — 2026-12-29
 
 ### Upgrade notes
 
@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Preserve unsaved edits across tabs, restarts and peer updates. On a sync conflict, keep both the local draft and the disk version, and offer recovery from the toolbar save status. ([#3](https://github.com/Mosim-AI/jotbrink/pull/3))
+- Accept workbook and snapshot requests up to 128 MiB and two-revision pushes up to 256 MiB, and keep oversized drafts exportable as JSON. ([#3](https://github.com/Mosim-AI/jotbrink/pull/3))
+- Reconcile milestone requests with an uncertain result before retrying, so retries do not duplicate history entries, and warn when disk or browser history cannot be loaded or the copies differ. ([#3](https://github.com/Mosim-AI/jotbrink/pull/3))
+- Cancel a restore when the current state cannot be safely backed up, leaving the canvas unchanged. ([#3](https://github.com/Mosim-AI/jotbrink/pull/3))
 - Check Node.js version compatibility in the in-app updater both during preflight (`GET /api/runtime/update/check` and `POST /api/runtime/update/apply`) and immediately after `git pull --ff-only` by running the updated `scripts/check-node.cjs` with `process.execPath`, distinguishing `UNSUPPORTED_NODE` (exit code 2) from `NODE_CHECK_FAILED`.
 - Back up existing `dist/` outside the working tree before installing or building, verify both `dist/index.html` and `dist/mcp/server.mjs` after building, and restore `node_modules` (via lockfile-aware `npm ci`/`npm install`) and `dist/` on install or build failure with granular `codeRolledBack`, `depsRollback`, and `distRollback` status reporting in the About update card.
 - Serialize concurrent update requests. Check the branch, commit and local edits before rollback. Verify the server loads and the MCP bundle parses before reporting recovery or scheduling a restart.
