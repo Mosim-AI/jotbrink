@@ -117,8 +117,7 @@ export const FileDrawer: React.FC<FileDrawerProps> = ({
         const text = await file.text();
         wb = parseWorkbookFromJson(text);
       }
-      await importWorkbookObject(wb);
-      onClose();
+      if (await importWorkbookObject(wb)) onClose();
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('sidebar.files.importFailed'));
     } finally {

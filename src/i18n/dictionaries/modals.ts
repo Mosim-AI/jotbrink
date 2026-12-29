@@ -270,6 +270,26 @@ export const modalsMessages = {
     en: 'Installed from a source archive (non-Git folder). Download the latest release from GitHub and replace the app folder (your ~/.jotbrink data stays intact).',
     'zh-TW': '目前為壓縮檔安裝（非 Git 儲存庫）。請前往 GitHub Releases 下載新版覆蓋程式資料夾，~/.jotbrink 筆記資料不會受影響。',
   },
+  'settings.update.reason.unsupported_node': {
+    en: 'Current Node.js ({version}) is not supported. Upgrade to Node.js 24 LTS (recommended) or Node.js 22 LTS (22.13.0 or newer in 22.x) and restart Jotbrink before updating.',
+    'zh-TW': '目前 Node.js 版本（{version}）不受支援。請升級至 Node.js 24 LTS（建議）或 22 LTS（22.13.0 以上的 22.x）並重新啟動 Jotbrink 後再更新。',
+  },
+  'settings.update.downloadNodeLink': {
+    en: 'Download Node.js (nodejs.org)',
+    'zh-TW': '前往 Node.js 官網下載',
+  },
+  'settings.update.postPullUnsupportedNode': {
+    en: 'The new version requires a newer Node.js runtime. Upgrade Node.js and restart Jotbrink before retrying:',
+    'zh-TW': '新版本需要較新的 Node.js 執行環境。請升級 Node.js 並重新啟動 Jotbrink 後再重試：',
+  },
+  'settings.update.nodeCheckFailedHint': {
+    en: 'Node.js compatibility verification failed (script missing, timed out, or execution error). Check the logs below before retrying.',
+    'zh-TW': '無法完成 Node.js 相容性檢查（腳本遺失、逾時或執行異常）。請檢視下方紀錄後再重試。',
+  },
+  'settings.update.reason.git_status_failed': {
+    en: 'Cannot verify local changes. Check git status before updating.',
+    'zh-TW': '無法確認本機變更。請先執行 git status 檢查，再進行更新。',
+  },
   'settings.update.reason.dirty_worktree': {
     en: 'Detected {count} uncommitted local file(s) in this Git repository. Commit or stash your changes first so one-click update will not overwrite local edits.',
     'zh-TW': '偵測到本機 Git 儲存庫有 {count} 項未提交變更。為避免覆蓋您的本機修改，請先 commit 或 stash 後再使用一鍵更新。',
@@ -341,6 +361,42 @@ export const modalsMessages = {
   'settings.update.rolledBackBadge': {
     en: 'Safely rolled back to previous commit',
     'zh-TW': '已安全回滾至更新前版本',
+  },
+  'settings.update.partialRollbackBadge': {
+    en: 'Rollback incomplete',
+    'zh-TW': '回退未完全完成',
+  },
+  'settings.update.partialRollbackTitle': {
+    en: 'Rollback summary (manual recovery needed):',
+    'zh-TW': '回退狀態明細（需要手動處理）：',
+  },
+  'settings.update.rollbackItem.codeSuccess': {
+    en: 'Source code: restored',
+    'zh-TW': '程式碼：已還原',
+  },
+  'settings.update.rollbackItem.codeFailed': {
+    en: 'Source code: not restored (check git status / HEAD)',
+    'zh-TW': '程式碼：未還原（請確認 git status 與 HEAD）',
+  },
+  'settings.update.rollbackItem.depsSuccess': {
+    en: 'Dependencies (node_modules): restored',
+    'zh-TW': '相依套件（node_modules）：已還原',
+  },
+  'settings.update.rollbackItem.depsFailed': {
+    en: 'Dependencies (node_modules): restore failed',
+    'zh-TW': '相依套件（node_modules）：還原失敗',
+  },
+  'settings.update.rollbackItem.distSuccess': {
+    en: 'Build output (dist): restored',
+    'zh-TW': '建置產物（dist）：已還原',
+  },
+  'settings.update.rollbackItem.distFailed': {
+    en: 'Build output (dist): restore failed',
+    'zh-TW': '建置產物（dist）：還原失敗',
+  },
+  'settings.update.partialRollbackHint': {
+    en: 'Stop Jotbrink, verify your git HEAD and Node.js version, then run npm ci (or npm install if no lockfile) and npm run build before restarting.',
+    'zh-TW': '請先停止 Jotbrink、確認目前 git HEAD 與 Node.js 版本，再依情況執行 npm ci（無 lockfile 時用 npm install）與 npm run build 後重新啟動。',
   },
   'settings.update.showLogs': {
     en: 'Show logs ({count})',

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [Unreleased]
+
+### Upgrade notes
+
+- Before upgrading from older versions (such as v1.3.0), back up `~/.jotbrink` and run `node -v` to confirm a stable release of Node.js 24 LTS (recommended) or 22 LTS (22.13.0 or newer in 22.x). Restart Jotbrink after switching Node versions. Because in-app updates run inside the currently active server, the new pre/post-pull Node checks and rollback protections take effect after upgrading and restarting into this version.
+- If an older version's in-app upgrade fails, inspect `git log -n 1`, `git status`, and `node -v` first while keeping local changes. Stop Jotbrink, run `npm ci` (when `package-lock.json` exists) or `npm install` (without a lockfile), then run `npm run build` before restarting. Avoid hard-resetting if `HEAD` is unclear or local edits are present.
+
+### Fixed
+
+- Check Node.js version compatibility in the in-app updater both during preflight (`GET /api/runtime/update/check` and `POST /api/runtime/update/apply`) and immediately after `git pull --ff-only` by running the updated `scripts/check-node.cjs` with `process.execPath`, distinguishing `UNSUPPORTED_NODE` (exit code 2) from `NODE_CHECK_FAILED`.
+- Back up existing `dist/` outside the working tree before installing or building, verify both `dist/index.html` and `dist/mcp/server.mjs` after building, and restore `node_modules` (via lockfile-aware `npm ci`/`npm install`) and `dist/` on install or build failure with granular `codeRolledBack`, `depsRollback`, and `distRollback` status reporting in the About update card.
+- Serialize concurrent update requests. Check the branch, commit and local edits before rollback. Verify the server loads and the MCP bundle parses before reporting recovery or scheduling a restart.
+- Keep the current server running if the restart helper cannot start.
+
 ## [1.4.1] — 2026-12-23
 
 ### Fixed

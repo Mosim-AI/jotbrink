@@ -1004,6 +1004,8 @@ function mergeTopicFieldsThreeWay(
     note: pick('note'),
     image: pick('image'),
     callout: pick('callout'),
+    createdAt: pick('createdAt'),
+    extensions: pick('extensions'),
   };
 }
 
@@ -1141,12 +1143,16 @@ function mergeSheetThreeWay(
     return preferLocalOnTie ? localSheet[key] : remoteSheet[key];
   };
 
-  // Merge floatingTopics by topicId
+  // An unchanged local position must not undo a move or reattachment by a peer.
+  const basePositions = new Map(baseSheet?.floatingTopics?.map(p => [p.topicId, p]));
+  const localPositions = new Map(localSheet.floatingTopics?.map(p => [p.topicId, p]));
+  const remotePositions = new Map(remoteSheet.floatingTopics?.map(p => [p.topicId, p]));
   const floatingMap = new Map<string, { topicId: string; x: number; y: number }>();
-  for (const ft of [...(remoteSheet.floatingTopics ?? []), ...(localSheet.floatingTopics ?? [])]) {
-    if (mergedTopics[ft.topicId]) {
-      floatingMap.set(ft.topicId, ft);
-    }
+  for (const id of new Set([...remotePositions.keys(), ...localPositions.keys()])) {
+    const local = localPositions.get(id);
+    const remote = remotePositions.get(id);
+    const position = jsonEqual(local, basePositions.get(id)) ? remote : local;
+    if (position && mergedTopics[id] && !mergedTopics[id].parentId) floatingMap.set(id, position);
   }
 
   const mergedSheet: Sheet = {
@@ -1189,6 +1195,8 @@ function mergeSheetThreeWay(
     logicLineStyle: pickSheetField('logicLineStyle'),
     themeId: pickSheetField('themeId'),
     handDrawn: pickSheetField('handDrawn'),
+    extensions: jsonEqual(localSheet.extensions, baseSheet?.extensions)
+      ? remoteSheet.extensions : localSheet.extensions,
   };
 
   return { sheet: mergedSheet, mergedCount };
@@ -1276,6 +1284,7 @@ export function mergeWorkbooksThreeWay(
         ? structuredClone(localWb.linkSettings)
         : structuredClone(remoteWb.linkSettings),
     activeSheetId,
+    extensions: jsonEqual(localWb.extensions, baseWb?.extensions) ? remoteWb.extensions : localWb.extensions,
     sheets: mergedSheets,
   };
 

@@ -20,17 +20,21 @@ import { useWorkbookStore } from '../../store/useWorkbookStore';
 
 type UpdateStatusKind = 'update_available' | 'up_to_date' | 'ahead' | 'unknown';
 type InstallType = 'git' | 'docker' | 'archive';
-type CannotApplyReason =
+export type CannotApplyReason =
   | 'docker'
   | 'dev_mode'
   | 'not_git'
+  | 'unsupported_node'
   | 'detached_head'
   | 'no_upstream'
+  | 'git_status_failed'
   | 'dirty_worktree'
   | 'no_shutdown_hook'
   | null;
 
-type UpdateJobPhase =
+export type RollbackStepStatus = 'skipped' | 'success' | 'failed';
+
+export type UpdateJobPhase =
   | 'idle'
   | 'preflight'
   | 'pulling'
@@ -41,10 +45,11 @@ type UpdateJobPhase =
   | 'done'
   | 'error';
 
-interface UpdateEnvironmentInfo {
+export interface UpdateEnvironmentInfo {
   mode: 'standalone' | 'dev';
   installType: InstallType;
   platform: string;
+  nodeVersion?: string;
   branch: string | null;
   upstream: string | null;
   commitShort: string | null;
@@ -57,7 +62,7 @@ interface UpdateEnvironmentInfo {
   manualCommand: string | null;
 }
 
-interface UpdateJobSnapshot {
+export interface UpdateJobSnapshot {
   id: string | null;
   phase: UpdateJobPhase;
   running: boolean;
@@ -69,6 +74,9 @@ interface UpdateJobSnapshot {
   toCommit: string | null;
   depsInstalled: boolean;
   rolledBack: boolean;
+  codeRolledBack?: boolean;
+  depsRollback?: RollbackStepStatus;
+  distRollback?: RollbackStepStatus;
   oldPid: number | null;
   oldStartedAt: number | null;
   errorCode: string | null;
@@ -76,7 +84,7 @@ interface UpdateJobSnapshot {
   logs: string[];
 }
 
-interface UpdateCheckResponse {
+export interface UpdateCheckResponse {
   ok: boolean;
   checkedAt: number;
   cached: boolean;
@@ -105,9 +113,12 @@ interface AboutUpdateCardProps {
   isDark: boolean;
   subtleBtnCls: string;
   active: boolean;
+  initialCheckData?: UpdateCheckResponse | null;
+  initialJob?: UpdateJobSnapshot | null;
 }
 
 const DEFAULT_RELEASES_URL = 'https://github.com/Mosim-AI/jotbrink/releases';
+const NODEJS_DOWNLOAD_URL = 'https://nodejs.org/';
 const PIPELINE_STEPS: Array<{
   phase: 'preflight' | 'pulling' | 'installing' | 'building' | 'restarting';
   labelKey:
@@ -147,19 +158,21 @@ export const AboutUpdateCard: React.FC<AboutUpdateCardProps> = ({
   isDark,
   subtleBtnCls,
   active,
+  initialCheckData = null,
+  initialJob = null,
 }) => {
   const { t } = useI18n();
   const showToast = useWorkbookStore((s) => s.showToast);
 
   const [checking, setChecking] = useState(false);
-  const [checkData, setCheckData] = useState<UpdateCheckResponse | null>(null);
+  const [checkData, setCheckData] = useState<UpdateCheckResponse | null>(initialCheckData);
   const [loopbackBlocked, setLoopbackBlocked] = useState(false);
   const [serverOffline, setServerOffline] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const [confirmApply, setConfirmApply] = useState(false);
   const [startingApply, setStartingApply] = useState(false);
-  const [job, setJob] = useState<UpdateJobSnapshot | null>(null);
+  const [job, setJob] = useState<UpdateJobSnapshot | null>(initialJob ?? initialCheckData?.job ?? null);
   const [reconnecting, setReconnecting] = useState(false);
   const [reconnectError, setReconnectError] = useState<string | null>(null);
   const [showReleaseNotes, setShowReleaseNotes] = useState(false);
@@ -204,17 +217,20 @@ export const AboutUpdateCard: React.FC<AboutUpdateCardProps> = ({
       if (!mountedRef.current) return;
       if (Date.now() > deadline) {
         setReconnecting(false);
+        setJob(null);
         setReconnectError(t('settings.update.reconnectTimeout'));
         return;
       }
       try {
-        const res = await fetch('/api/runtime/status', { cache: 'no-store' });
+        const res = await fetch('/api/runtime/update/status', { cache: 'no-store' });
         if (res.ok) {
           const data = (await res.json()) as {
             ok?: boolean;
             pid?: number;
             startedAt?: number;
+            job?: UpdateJobSnapshot;
           };
+          if (!mountedRef.current) return;
           const prev = oldIdentityRef.current;
           const isNewInstance =
             Boolean(data?.ok) &&
@@ -222,6 +238,12 @@ export const AboutUpdateCard: React.FC<AboutUpdateCardProps> = ({
               (prev.startedAt !== null &&
                 typeof data.startedAt === 'number' &&
                 data.startedAt !== prev.startedAt));
+          if (!isNewInstance && data.job?.phase === 'error') {
+            setJob(data.job);
+            setReconnecting(false);
+            setShowLogs(true);
+            return;
+          }
           if (isNewInstance) {
             showToast(t('settings.update.reloadedToast'));
             window.setTimeout(() => {
@@ -431,6 +453,14 @@ export const AboutUpdateCard: React.FC<AboutUpdateCardProps> = ({
     if (reason === 'dirty_worktree') {
       return t('settings.update.reason.dirty_worktree', {
         count: String(env?.dirtyCount ?? 1),
+      });
+    }
+    if (reason === 'unsupported_node') {
+      const normalizedNode = env?.nodeVersion
+        ? `v${env.nodeVersion.replace(/^v/i, '')}`
+        : 'unknown';
+      return t('settings.update.reason.unsupported_node', {
+        version: normalizedNode,
       });
     }
     return t(`settings.update.reason.${reason}` as const);
@@ -768,7 +798,23 @@ export const AboutUpdateCard: React.FC<AboutUpdateCardProps> = ({
               >
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
-                  <span>{renderCannotApplyReason(env.cannotApplyReason)}</span>
+                  <div className="space-y-1.5">
+                    <span>{renderCannotApplyReason(env.cannotApplyReason)}</span>
+                    {env.cannotApplyReason === 'unsupported_node' && (
+                      <div>
+                        <a
+                          href={NODEJS_DOWNLOAD_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-nodejs-download-link
+                          className="inline-flex items-center gap-1 font-semibold text-indigo-500 hover:underline"
+                        >
+                          {t('settings.update.downloadNodeLink')}
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
                 </div>
                 {env.manualCommand && (
                   <div
@@ -828,22 +874,115 @@ export const AboutUpdateCard: React.FC<AboutUpdateCardProps> = ({
             </div>
           )}
 
-          {job?.phase === 'error' && (
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2 font-semibold text-rose-500">
-                <AlertTriangle className="h-3.5 w-3.5" />
-                <span>{t('settings.update.failedTitle')}</span>
-                {job.rolledBack && (
-                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">
-                    {t('settings.update.rolledBackBadge')}
-                  </span>
+          {job?.phase === 'error' && (() => {
+            const hasRollbackFailure =
+              !job.rolledBack &&
+              (job.codeRolledBack ||
+                (job.errorCode !== 'RESTART_FAILED' && job.fromCommit && job.toCommit && job.fromCommit !== job.toCommit) ||
+                job.depsRollback === 'success' || job.distRollback === 'success' ||
+                job.depsRollback === 'failed' ||
+                job.distRollback === 'failed' ||
+                job.errorCode === 'GIT_HEAD_FAILED');
+            const codeChangedOrUnknown =
+              job.errorCode === 'GIT_HEAD_FAILED' ||
+              Boolean(job.fromCommit && job.toCommit && job.fromCommit !== job.toCommit);
+            const rollbackItems: Array<{ ok: boolean; label: string }> = [];
+            if (hasRollbackFailure) {
+              if (job.codeRolledBack) {
+                rollbackItems.push({ ok: true, label: t('settings.update.rollbackItem.codeSuccess') });
+              } else if (codeChangedOrUnknown) {
+                rollbackItems.push({ ok: false, label: t('settings.update.rollbackItem.codeFailed') });
+              }
+              if (job.depsRollback === 'success') {
+                rollbackItems.push({ ok: true, label: t('settings.update.rollbackItem.depsSuccess') });
+              } else if (job.depsRollback === 'failed') {
+                rollbackItems.push({ ok: false, label: t('settings.update.rollbackItem.depsFailed') });
+              }
+              if (job.distRollback === 'success') {
+                rollbackItems.push({ ok: true, label: t('settings.update.rollbackItem.distSuccess') });
+              } else if (job.distRollback === 'failed') {
+                rollbackItems.push({ ok: false, label: t('settings.update.rollbackItem.distFailed') });
+              }
+            }
+
+            return (
+              <div className="space-y-2" data-update-error-panel>
+                <div className="flex flex-wrap items-center gap-2 font-semibold text-rose-500">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  <span>{t('settings.update.failedTitle')}</span>
+                  {job.rolledBack && (
+                    <span
+                      data-update-rolled-back-badge
+                      className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-500"
+                    >
+                      {t('settings.update.rolledBackBadge')}
+                    </span>
+                  )}
+                  {hasRollbackFailure && (
+                    <span
+                      data-update-partial-rollback-badge
+                      className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-500"
+                    >
+                      {t('settings.update.partialRollbackBadge')}
+                    </span>
+                  )}
+                </div>
+
+                {job.errorCode === 'UNSUPPORTED_NODE' && (
+                  <div className="space-y-1 text-[11px]" data-post-pull-unsupported-node>
+                    <p className="opacity-85">{t('settings.update.postPullUnsupportedNode')}</p>
+                    <a
+                      href={NODEJS_DOWNLOAD_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-indigo-500 hover:underline"
+                    >
+                      {t('settings.update.downloadNodeLink')}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                )}
+
+                {job.errorCode === 'NODE_CHECK_FAILED' && (
+                  <p className="text-[11px] opacity-85" data-node-check-failed-hint>
+                    {t('settings.update.nodeCheckFailedHint')}
+                  </p>
+                )}
+
+                {job.errorMessage && (
+                  <p className="text-[11px] break-words opacity-80">{job.errorMessage}</p>
+                )}
+
+                {hasRollbackFailure && (
+                  <div
+                    data-partial-rollback-details
+                    className={`space-y-1.5 rounded-lg border p-2.5 text-[11px] ${
+                      isDark
+                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                        : 'border-amber-300 bg-amber-50/80 text-amber-900'
+                    }`}
+                  >
+                    <div className="font-semibold">
+                      {t('settings.update.partialRollbackTitle')}
+                    </div>
+                    {rollbackItems.length > 0 && (
+                      <ul className="space-y-0.5 pl-4 list-disc">
+                        {rollbackItems.map((item, idx) => (
+                          <li
+                            key={idx}
+                            className={item.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}
+                          >
+                            {item.label}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className="opacity-85">{t('settings.update.partialRollbackHint')}</p>
+                  </div>
                 )}
               </div>
-              {job.errorMessage && (
-                <p className="text-[11px] opacity-80">{job.errorMessage}</p>
-              )}
-            </div>
-          )}
+            );
+          })()}
 
           {reconnectError && (
             <div className="flex items-start gap-2 text-[11.5px] text-rose-500">

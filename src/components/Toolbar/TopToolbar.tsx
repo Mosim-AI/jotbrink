@@ -55,6 +55,16 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const outlineSidebarOpen = useWorkbookStore((s) => s.outlineSidebarOpen);
   const searchOpen = useWorkbookStore((s) => s.search.open);
   const saveStatus = useWorkbookStore((s) => s.saveStatus);
+  const saveState = useWorkbookStore((s) => s.saveState);
+  const hasPendingSave = useWorkbookStore((s) => s.hasPendingSave);
+  const workbookSaveStates = useWorkbookStore((s) => s.workbookSaveStates);
+  const workbookList = useWorkbookStore((s) => s.workbookList);
+  const openWorkbooks = useWorkbookStore((s) => s.openWorkbooks);
+  const retryPendingSave = useWorkbookStore((s) => s.retryPendingSave);
+  const exportRecoveryWorkbook = useWorkbookStore((s) => s.exportRecoveryWorkbook);
+  const saveConflictLocalAsNew = useWorkbookStore((s) => s.saveConflictLocalAsNew);
+  const adoptConflictRemoteWorkbook = useWorkbookStore((s) => s.adoptConflictRemoteWorkbook);
+  const dismissLegacyCacheBackup = useWorkbookStore((s) => s.dismissLegacyCacheBackup);
   const pastLen = useWorkbookStore((s) => s.past.length);
   const futureLen = useWorkbookStore((s) => s.future.length);
   const renameWorkbook = useWorkbookStore((s) => s.renameWorkbook);
@@ -83,9 +93,73 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(workbook.name);
-  const [openMenu, setOpenMenu] = useState<'fold' | 'help' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'fold' | 'help' | 'save' | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const anyCollapsed = hasAnyCollapsedTopic(sheet);
+
+  // Never treat `idle` as saved. Derive effective toolbar save indicator from fine-grained
+  // per-workbook saveState plus legacy saveStatus/hasPendingSave guards.
+  const effectiveSaveState = (() => {
+    if (saveState === 'conflict' || saveState === 'failed' || saveState === 'unconfirmed' || saveState === 'local-only' || saveState === 'saving') {
+      return saveState;
+    }
+    if (saveStatus === 'saving') return 'saving';
+    if (hasPendingSave) return 'failed';
+    if (saveStatus === 'idle' || saveState === 'idle') return 'idle';
+    return 'saved';
+  })();
+
+  const actionableSaveEntries = Object.values(workbookSaveStates).filter(
+    (entry) => entry.status !== 'saved' || Boolean(entry.legacyCacheConflict)
+  );
+  const hasSaveActionMenu =
+    effectiveSaveState !== 'saved' || actionableSaveEntries.length > 0;
+
+  const saveBadgeStyle = (() => {
+    switch (effectiveSaveState) {
+      case 'saving':
+        return {
+          cls: isDark ? 'bg-amber-500/15 text-amber-400' : 'bg-amber-50 text-amber-700',
+          label: t('toolbar.save.saving'),
+        };
+      case 'local-only':
+        return {
+          cls: isDark ? 'bg-sky-500/15 text-sky-400' : 'bg-sky-50 text-sky-700',
+          label: t('toolbar.save.localOnly'),
+        };
+      case 'unconfirmed':
+        return {
+          cls: isDark ? 'bg-orange-500/15 text-orange-400' : 'bg-orange-50 text-orange-700',
+          label: t('toolbar.save.unconfirmed'),
+        };
+      case 'failed':
+        return {
+          cls: isDark ? 'bg-rose-500/15 text-rose-400' : 'bg-rose-50 text-rose-700',
+          label: t('toolbar.save.failed'),
+        };
+      case 'conflict':
+        return {
+          cls: isDark ? 'bg-rose-500/15 text-rose-400' : 'bg-rose-50 text-rose-700',
+          label: t('toolbar.save.conflict'),
+        };
+      case 'idle':
+        return {
+          cls: isDark ? 'bg-slate-500/15 text-slate-300' : 'bg-slate-100 text-slate-600',
+          label: t('toolbar.save.idle'),
+        };
+      case 'saved':
+      default:
+        return {
+          cls: isDark ? 'bg-emerald-500/15 text-emerald-400' : 'bg-emerald-50 text-emerald-600',
+          label: t('toolbar.save.saved'),
+        };
+    }
+  })();
+
+  const resolveWorkbookLabel = (id: string) =>
+    openWorkbooks[id]?.name ??
+    workbookList.find((w) => w.id === id)?.name ??
+    (workbook.id === id ? workbook.name : id);
 
   useEffect(() => {
     setNameDraft(workbook.name);
@@ -184,17 +258,148 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           </button>
         )}
 
-        <span
-          className={`hidden shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium 2xl:inline-flex ${
-            saveStatus === 'saving'
-              ? 'bg-amber-500/15 text-amber-500'
-              : isDark
-                ? 'bg-emerald-500/15 text-emerald-400'
-                : 'bg-emerald-50 text-emerald-600'
-          }`}
-        >
-          {saveStatus === 'saving' ? t('toolbar.save.saving') : t('toolbar.save.saved')}
-        </span>
+        <div className="relative flex items-center">
+          <button
+            type="button"
+            data-toolbar-save-status={effectiveSaveState}
+            onClick={() => {
+              if (hasSaveActionMenu) {
+                setOpenMenu((m) => (m === 'save' ? null : 'save'));
+              }
+            }}
+            className={`hidden shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium 2xl:inline-flex ${
+              hasSaveActionMenu ? 'cursor-pointer' : 'cursor-default'
+            } ${saveBadgeStyle.cls}`}
+          >
+            {saveBadgeStyle.label}
+          </button>
+
+          {openMenu === 'save' && hasSaveActionMenu && (
+            <div
+              data-toolbar-save-menu
+              className={`absolute left-0 top-full z-50 mt-2 w-72 rounded-xl border p-2 text-xs shadow-2xl ${popoverCls}`}
+            >
+              <div className="mb-1.5 px-1 text-[11px] font-bold opacity-70">
+                {t('toolbar.save.menuHeader')}
+              </div>
+              <div className="space-y-2">
+                {actionableSaveEntries.length === 0 ? (
+                  <div className="rounded-lg border border-slate-400/20 px-2 py-1.5 text-[11px] opacity-80">
+                    {saveBadgeStyle.label}
+                  </div>
+                ) : (
+                  actionableSaveEntries.map((entry) => (
+                    <div
+                      key={entry.workbookId}
+                      data-save-entry={entry.workbookId}
+                      className="rounded-lg border border-slate-400/25 p-2 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold">
+                          {resolveWorkbookLabel(entry.workbookId)}
+                        </span>
+                        <span className="shrink-0 text-[10px] font-bold opacity-80">
+                          {entry.status === 'conflict'
+                            ? t('toolbar.save.conflict')
+                            : entry.status === 'failed'
+                              ? t('toolbar.save.failed')
+                              : entry.status === 'unconfirmed'
+                                ? t('toolbar.save.unconfirmed')
+                                : entry.status === 'local-only'
+                                  ? t('toolbar.save.localOnly')
+                                  : entry.status === 'saving'
+                                    ? t('toolbar.save.saving')
+                                    : t('toolbar.save.saved')}
+                        </span>
+                      </div>
+                      {entry.error === 'PAYLOAD_TOO_LARGE' && (
+                        <div className="text-[11px] opacity-80">{t('store.sync.payloadTooLarge')}</div>
+                      )}
+                      {entry.status === 'conflict' && (
+                        <div className="text-[11px] opacity-80">{t('toolbar.save.conflictHint')}</div>
+                      )}
+                      {entry.deletedOnDisk && (
+                        <div className="text-[11px] opacity-80">{t('toolbar.save.deletedOnDiskHint')}</div>
+                      )}
+                      {entry.legacyCacheConflict && (
+                        <div className="text-[11px] opacity-80">{t('toolbar.save.legacyBackupHint')}</div>
+                      )}
+                      <div className="flex flex-wrap gap-1">
+                        {!entry.deletedOnDisk &&
+                          entry.status !== 'conflict' &&
+                          entry.status !== 'saved' && (
+                            <button
+                              type="button"
+                              data-toolbar-save-retry={entry.workbookId}
+                              onClick={() => {
+                                void retryPendingSave(entry.workbookId);
+                                setOpenMenu(null);
+                              }}
+                              className="rounded-md border border-indigo-500/40 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold"
+                            >
+                              {t('toolbar.save.retry')}
+                            </button>
+                          )}
+                        {(entry.status === 'conflict' ||
+                          entry.deletedOnDisk ||
+                          entry.legacyCacheConflict) && (
+                          <button
+                            type="button"
+                            data-toolbar-save-local-as-new={entry.workbookId}
+                            onClick={() => {
+                              void saveConflictLocalAsNew(entry.workbookId);
+                              setOpenMenu(null);
+                            }}
+                            className="rounded-md border border-indigo-500/40 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold"
+                          >
+                            {t('toolbar.save.saveLocalAsNew')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          data-toolbar-save-export={entry.workbookId}
+                          onClick={() => {
+                            exportRecoveryWorkbook(entry.workbookId, 'local');
+                            setOpenMenu(null);
+                          }}
+                          className="rounded-md border border-slate-400/40 px-2 py-0.5 text-[11px] font-semibold"
+                        >
+                          {t('toolbar.save.exportLocal')}
+                        </button>
+                        {entry.status === 'conflict' && entry.conflictRemoteWorkbook && (
+                          <button
+                            type="button"
+                            data-toolbar-adopt-disk={entry.workbookId}
+                            onClick={() => {
+                              void adoptConflictRemoteWorkbook(entry.workbookId);
+                              setOpenMenu(null);
+                            }}
+                            className="rounded-md border border-slate-400/40 px-2 py-0.5 text-[11px] font-semibold"
+                          >
+                            {t('toolbar.save.adoptDisk')}
+                          </button>
+                        )}
+                        {entry.legacyCacheConflict && (
+                          <button
+                            type="button"
+                            data-toolbar-dismiss-legacy={entry.workbookId}
+                            onClick={() => {
+                              void dismissLegacyCacheBackup(entry.workbookId);
+                              setOpenMenu(null);
+                            }}
+                            className="rounded-md border border-slate-400/40 px-2 py-0.5 text-[11px] font-semibold"
+                          >
+                            {t('toolbar.save.dismissLegacy')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Right: Undo/Redo + Fold + Tools + Help + Settings + Inspector */}

@@ -650,7 +650,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
     if (!previewMarkdown.trim()) return;
     const finalName =
       newWorkbookName.trim() || t('agent.newWorkbookDefaultName', { name: workbook.name });
-    await createWorkbookFromMarkdown(finalName, previewMarkdown);
+    const created = await createWorkbookFromMarkdown(finalName, previewMarkdown);
+    if (!created) return;
     setPreviewMarkdown('');
     setUserInput('');
   };
