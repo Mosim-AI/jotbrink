@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.4.4] — 2026-12-29
+
+### Changed
+
+- Canvas wheel navigation: mouse wheel without a modifier zooms around the pointer (same default as v1.4.3). **Ctrl + wheel** (Ctrl only, no Shift/Meta/Alt) now pans vertically; previously Ctrl + wheel still zoomed around the cursor with higher sensitivity. **Shift + wheel** continues to pan horizontally. Keyboard shortcut help labels are **Wheel / Ctrl / Shift / 0** (en) and **滾輪 / Ctrl / Shift / 0** (zh-TW) for zoom, vertical pan, horizontal pan, and fit view.
+
 ## [1.4.3] — 2026-12-29
 
 ### Fixed
