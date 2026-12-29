@@ -65,7 +65,11 @@
 
 Use **Node.js 24 LTS** (the default in `.nvmrc`) or **22 LTS** (22.13.0 or newer in 22.x). Node 20 is no longer supported.
 
-**Upgrading an existing installation** — Stop Jotbrink, switch Node versions before updating Jotbrink, then check `node -v` in a new terminal. After updating the source, run `npm ci` and `npm run build` before restarting. This refreshes existing dependencies and the desktop and MCP builds.
+**Upgrading an existing installation** — Back up your user data (`~/.jotbrink`), check `node -v`, and ensure you are running a stable release of **Node.js 24 LTS** (recommended) or **Node.js 22 LTS** (`22.13.0` or newer in `22.x`) before updating. Stop Jotbrink and restart the server after switching Node versions so the running process uses the new runtime. Because in-app updates are executed by the currently running server, upgrading from an older version (such as v1.3.0) only gains the new Node-check and rollback safeguards after updating and restarting into a release that includes them. After pulling manually, run `npm ci` (or `npm install` if no `package-lock.json` exists) and `npm run build` before restarting.
+
+For the first upgrade from an older updater, keep the old installation intact and build the new release in a separate directory. Stop the old service before switching. If verification fails, stop the new service and reopen the old installation. Preserve both the data backup and any newer edits.
+
+If an older version's in-app upgrade failed mid-way: inspect `git log -n 1`, `git status`, and `node -v` first without discarding local changes. Stop Jotbrink, run `npm ci` (with lockfile) or `npm install` (without lockfile), then `npm run build`, and restart once it succeeds. If `HEAD` is unclear or local modifications exist, inspect them manually instead of running a hard reset.
 
 ```bash
 git clone https://github.com/Mosim-AI/jotbrink.git

@@ -3,6 +3,8 @@ import crypto from 'node:crypto';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import {
   isAllowedLoopbackRequestOrigin,
@@ -13,10 +15,19 @@ import type { RuntimeServerMeta } from './runtimeControlHandler.ts';
 
 export { isLoopbackOriginHeader };
 
+const requireFromHere = createRequire(import.meta.url);
+const supportsNode = requireFromHere('../scripts/check-node.cjs') as ((version: string) => boolean) & {
+  UNSUPPORTED_NODE_EXIT_CODE?: number;
+};
+export const UNSUPPORTED_NODE_EXIT_CODE = supportsNode.UNSUPPORTED_NODE_EXIT_CODE ?? 2;
+export const SUPPORTED_NODE_RANGE =
+  'Node.js 24 LTS (recommended) or 22 LTS (22.13.0 or newer in 22.x)';
+
 export const DEFAULT_GITHUB_REPO = 'Mosim-AI/jotbrink';
 export const DEFAULT_CHECK_CACHE_TTL_MS = 5 * 60 * 1000;
 const GITHUB_FETCH_TIMEOUT_MS = 8_000;
 const GIT_PULL_TIMEOUT_MS = 90_000;
+const NODE_CHECK_TIMEOUT_MS = 10_000;
 const NPM_INSTALL_TIMEOUT_MS = 300_000;
 const NPM_BUILD_TIMEOUT_MS = 300_000;
 const MAX_JOB_LOGS = 40;
@@ -29,11 +40,15 @@ export type CannotApplyReason =
   | 'docker'
   | 'dev_mode'
   | 'not_git'
+  | 'unsupported_node'
   | 'detached_head'
   | 'no_upstream'
+  | 'git_status_failed'
   | 'dirty_worktree'
   | 'no_shutdown_hook'
   | null;
+
+export type RollbackStepStatus = 'skipped' | 'success' | 'failed';
 
 export type UpdateJobPhase =
   | 'idle'
@@ -58,6 +73,7 @@ export interface UpdateEnvironmentInfo {
   mode: 'standalone' | 'dev';
   installType: InstallType;
   platform: string;
+  nodeVersion: string;
   branch: string | null;
   upstream: string | null;
   commitShort: string | null;
@@ -82,6 +98,9 @@ export interface UpdateJobSnapshot {
   toCommit: string | null;
   depsInstalled: boolean;
   rolledBack: boolean;
+  codeRolledBack: boolean;
+  depsRollback: RollbackStepStatus;
+  distRollback: RollbackStepStatus;
   oldPid: number | null;
   oldStartedAt: number | null;
   errorCode: string | null;
@@ -115,6 +134,7 @@ export interface UpdateCheckResponse {
 }
 
 export interface CommandResult {
+  interrupted?: boolean;
   exitCode: number;
   stdout: string;
   stderr: string;
@@ -157,6 +177,10 @@ export interface UpdateHandlerOptions {
   spawnRestartHelper?: SpawnRestartHelperFn;
   detectDocker?: () => boolean;
   restartDelayMs?: number;
+  nodeVersion?: string;
+  distBackupRoot?: string;
+  copyDir?: (src: string, dest: string) => Promise<void>;
+  removeDir?: (target: string) => Promise<void>;
 }
 
 interface RemoteReleaseCacheEntry {
@@ -332,6 +356,7 @@ export function defaultExecCommand(
             : 1;
         resolve({
           exitCode: code,
+          interrupted: Boolean(error.killed || error.signal),
           stdout: stdout ?? '',
           stderr: stderr || error.message || 'Command failed',
         });
@@ -341,6 +366,10 @@ export function defaultExecCommand(
 }
 
 export function defaultSpawnRestartHelper(ctx: RestartContext): void {
+  launchRestartHelper(ctx);
+}
+
+function launchRestartHelper(ctx: RestartContext) {
   // Detached Node helper waits for oldPid exit & port release, then spawns server/serve.ts
   // with identical host, port, log-file, and working directory (zero console popup on Windows).
   const helperScript = `
@@ -423,6 +452,16 @@ main().catch(() => process.exit(1));
     },
   });
   helper.unref();
+  return helper;
+}
+
+// Keep the current service alive if the OS rejects the detached process.
+function startUpdateRestart(ctx: RestartContext): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const helper = launchRestartHelper(ctx);
+    helper.once('error', reject);
+    helper.once('spawn', resolve);
+  });
 }
 
 function readPackageJsonInfo(projectRoot: string, fallbackVersion: string): {
@@ -494,15 +533,18 @@ export async function inspectUpdateEnvironment(
   deps: {
     execCommand?: ExecCommandFn;
     detectDocker?: () => boolean;
+    nodeVersion?: string;
   } = {}
 ): Promise<UpdateEnvironmentInfo> {
   const exec = deps.execCommand ?? defaultExecCommand;
   const isDocker = (deps.detectDocker ?? defaultDetectDocker)();
+  const nodeVersion = deps.nodeVersion ?? process.versions.node;
 
   const base: UpdateEnvironmentInfo = {
     mode,
     installType: isDocker ? 'docker' : 'archive',
     platform: process.platform,
+    nodeVersion,
     branch: null,
     upstream: null,
     commitShort: null,
@@ -577,6 +619,13 @@ export async function inspectUpdateEnvironment(
     }
   }
 
+  if (!supportsNode(nodeVersion)) {
+    base.canOneClickUpdate = false;
+    base.cannotApplyReason = 'unsupported_node';
+    base.manualCommand = null;
+    return base;
+  }
+
   if (mode === 'dev') {
     base.cannotApplyReason = 'dev_mode';
     base.manualCommand = 'git pull --ff-only && npm install && npm run build';
@@ -598,6 +647,12 @@ export async function inspectUpdateEnvironment(
   if (!base.upstream) {
     base.cannotApplyReason = 'no_upstream';
     base.manualCommand = `git branch --set-upstream-to=origin/${base.branch} && git pull --ff-only`;
+    return base;
+  }
+
+  if (statusRes.exitCode !== 0) {
+    base.cannotApplyReason = 'git_status_failed';
+    base.manualCommand = 'git status';
     return base;
   }
 
@@ -626,6 +681,9 @@ function createInitialJobSnapshot(): UpdateJobSnapshot {
     toCommit: null,
     depsInstalled: false,
     rolledBack: false,
+    codeRolledBack: false,
+    depsRollback: 'skipped',
+    distRollback: 'skipped',
     oldPid: null,
     oldStartedAt: null,
     errorCode: null,
@@ -824,12 +882,25 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
       const res = await fetch(input, init);
       return res;
     });
-  const spawnRestartHelper = options.spawnRestartHelper ?? defaultSpawnRestartHelper;
+  const spawnRestartHelper = options.spawnRestartHelper ?? startUpdateRestart;
   const detectDocker = options.detectDocker ?? defaultDetectDocker;
   const cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CHECK_CACHE_TTL_MS;
   const restartDelayMs = options.restartDelayMs ?? 450;
+  const nodeVersion = options.nodeVersion ?? process.versions.node;
+  const distBackupRoot = options.distBackupRoot ?? os.tmpdir();
+  const copyDir =
+    options.copyDir ??
+    (async (src: string, dest: string) => {
+      await fs.cp(src, dest, { recursive: true, force: true });
+    });
+  const removeDir =
+    options.removeDir ??
+    (async (target: string) => {
+      await fs.rm(target, { recursive: true, force: true });
+    });
 
   let remoteCache: RemoteReleaseCacheEntry | null = null;
+  let checkingApply = false;
   let job: UpdateJobSnapshot = createInitialJobSnapshot();
 
   const cloneJob = (): UpdateJobSnapshot => ({
@@ -862,36 +933,280 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
     return pkgRepo ?? DEFAULT_GITHUB_REPO;
   };
 
-  const runApplyPipeline = async (meta: RuntimeServerMeta, currentVersion: string): Promise<void> => {
+  const runApplyPipeline = async (meta: RuntimeServerMeta, currentVersion: string, branch: string | null): Promise<void> => {
     const projectRoot = meta.projectRoot;
+    const distDir = path.join(projectRoot, 'dist');
+    const npmCmd = resolveNpmCommand();
     let beforeHead: string | null = null;
     let afterHead: string | null = null;
+    let headUnknown = false;
+    let interrupted = false;
+    let depsInstallAttempted = false;
+    let outputsAtRisk = false;
+    let distExistedBeforeBuild = false;
+    let distBackupParentDir: string | null = null;
+    let distBackupPath: string | null = null;
+    let inFailJob = false;
+
+    const verifyCheckout = async (expected: string) => {
+      const opts = { cwd: projectRoot, timeoutMs: 8_000 };
+      const [ref, head, status] = await Promise.all([
+        execCommand('git', ['rev-parse', '--abbrev-ref', 'HEAD'], opts),
+        execCommand('git', ['rev-parse', 'HEAD'], opts),
+        execCommand('git', ['status', '--porcelain'], opts),
+      ]);
+      if (ref.exitCode || head.exitCode || status.exitCode ||
+          ref.stdout.trim() !== branch || head.stdout.trim() !== expected || status.stdout.trim()) {
+        throw new Error('Branch, HEAD or working tree changed or could not be verified. Check git status.');
+      }
+    };
+
+    const usableFile = (file: string) => {
+      try {
+        const stat = fsSync.lstatSync(file);
+        return stat.isFile() && stat.size > 0;
+      } catch {
+        return false;
+      }
+    };
+    const hasOutputs = (dir: string) =>
+      usableFile(path.join(dir, 'index.html')) && usableFile(path.join(dir, 'mcp', 'server.mjs'));
+
+    // Load the actual server dependency graph in a fresh process without binding a port.
+    const verifyRuntime = async () => {
+      const opts = { cwd: projectRoot, timeoutMs: 20_000 };
+      const server = await execCommand(process.execPath, [
+        '--import', 'tsx', '--input-type=module', '--eval',
+        "import { createJotbrinkServer } from './server/serve.ts'; if (typeof createJotbrinkServer !== 'function') process.exit(1)",
+      ], opts);
+      if (server.exitCode !== 0) throw new Error(server.stderr || 'Server dependencies failed to load');
+      const mcp = await execCommand(process.execPath, ['--check', 'dist/mcp/server.mjs'], opts);
+      if (mcp.exitCode !== 0) throw new Error(mcp.stderr || 'MCP bundle failed syntax check');
+    };
 
     const failJob = async (
       errorCode: string,
-      errorMessage: string,
-      allowRollback: boolean
+      errorMessage: string
     ): Promise<void> => {
-      let rolledBack = false;
-      if (allowRollback && beforeHead && afterHead && beforeHead !== afterHead) {
-        appendLogs(`[update] Rolling back working tree to ${beforeHead.slice(0, 7)}...`);
-        const resetRes = await execCommand('git', ['reset', '--hard', beforeHead], {
-          cwd: projectRoot,
-          timeoutMs: 20_000,
-        });
-        if (resetRes.exitCode === 0) {
-          rolledBack = true;
-          appendLogs('[update] Rollback succeeded. User data in ~/.jotbrink was untouched.');
-        } else {
-          appendLogs(`[update] Rollback failed: ${resetRes.stderr}`);
+      if (inFailJob) return;
+      inFailJob = true;
+
+      const needsCodeRollback = Boolean(
+        !headUnknown && beforeHead && afterHead && beforeHead !== afterHead
+      );
+      const needsDepsRollback = depsInstallAttempted;
+      const needsDistRollback = outputsAtRisk;
+
+      let codeRolledBack = false;
+      let depsRollback: RollbackStepStatus = 'skipped';
+      let distRollback: RollbackStepStatus = 'skipped';
+      let atOriginalHead = false;
+      let runtimeVerified = false;
+      const rollbackNotes: string[] = [];
+
+      try {
+        // 1. Code rollback (only when HEAD is verified and changed by this update)
+        if (interrupted) {
+          // Terminating npm does not prove its child processes have stopped writing.
+          const warning = 'Automatic rollback blocked. Stop remaining Git/npm/build processes and inspect git status before manual recovery.';
+          appendLogs(warning);
+          rollbackNotes.push(warning);
+        } else if (headUnknown) {
+          appendLogs(
+            '[update] Git HEAD is unknown; skipping automatic reset and dependency restore. Inspect with "git status" and "git log -n 3" manually.'
+          );
+          rollbackNotes.push(
+            'Git HEAD could not be verified; automatic reset was skipped. Run "git status" and "git log -n 3" to inspect manually.'
+          );
+        } else if (beforeHead && afterHead) {
+          try {
+            await verifyCheckout(afterHead);
+            if (needsCodeRollback) {
+              appendLogs(`[update] Rolling back working tree to ${beforeHead.slice(0, 7)}...`);
+              const reset = await execCommand('git', ['reset', '--keep', beforeHead], {
+                cwd: projectRoot, timeoutMs: 20_000,
+              });
+              if (reset.exitCode !== 0) {
+                throw new Error(stripAnsi(reset.stderr || reset.stdout).trim() || 'git reset --keep failed');
+              }
+              await verifyCheckout(beforeHead);
+              codeRolledBack = true;
+              appendLogs('[update] Code rollback succeeded.');
+            }
+            atOriginalHead = true;
+          } catch (err) {
+            const reason = err instanceof Error ? err.message : String(err);
+            appendLogs(`[update] Code rollback error: ${reason}`);
+            rollbackNotes.push(`Code rollback error (${reason}). Inspect repository manually.`);
+          }
         }
+
+        // 2. Dependency rollback (Scheme A: rebuild dependencies from restored manifests)
+        if (needsDepsRollback) {
+          if (!atOriginalHead) {
+            depsRollback = 'failed';
+            appendLogs(
+              '[update] Skipping dependency restore because working tree is not confirmed at the original HEAD.'
+            );
+            rollbackNotes.push(
+              'Dependency restore skipped because git HEAD could not be restored. Verify git HEAD manually, then run "npm ci" (or "npm install") and "npm run build".'
+            );
+          } else {
+            const hasLockfile = fsSync.existsSync(path.join(projectRoot, 'package-lock.json'));
+            const restoreSubcmd = hasLockfile ? 'ci' : 'install';
+            const manualRestoreCmd = hasLockfile ? 'npm ci' : 'npm install';
+            appendLogs(
+              `[update] Restoring dependencies for previous version (npm ${restoreSubcmd} --no-audit --no-fund)...`
+            );
+            try {
+              const restoreRes = await execCommand(
+                npmCmd.command,
+                [...npmCmd.prefixArgs, restoreSubcmd, '--no-audit', '--no-fund'],
+                {
+                  cwd: projectRoot,
+                  timeoutMs: NPM_INSTALL_TIMEOUT_MS,
+                  useShell: npmCmd.useShell,
+                }
+              );
+              interrupted = Boolean(restoreRes.interrupted);
+              if (restoreRes.stdout) appendLogs(restoreRes.stdout);
+              if (restoreRes.stderr) appendLogs(restoreRes.stderr);
+
+              if (restoreRes.exitCode === 0) {
+                depsRollback = 'success';
+                appendLogs('[update] Dependencies restored successfully.');
+              } else {
+                depsRollback = 'failed';
+                const reason =
+                  stripAnsi(restoreRes.stderr || restoreRes.stdout).trim() ||
+                  `npm ${restoreSubcmd} exited with code ${restoreRes.exitCode}`;
+                appendLogs(
+                  `[update] Dependency restore failed (${reason}). Manual fix: stop Jotbrink and run "${manualRestoreCmd}".`
+                );
+                rollbackNotes.push(
+                  `Dependency restore failed (${reason}). Stop Jotbrink and run "${manualRestoreCmd}".`
+                );
+              }
+            } catch (err) {
+              depsRollback = 'failed';
+              const reason = err instanceof Error ? err.message : String(err);
+              appendLogs(
+                `[update] Dependency restore error (${reason}). Manual fix: stop Jotbrink and run "${manualRestoreCmd}".`
+              );
+              rollbackNotes.push(
+                `Dependency restore failed (${reason}). Stop Jotbrink and run "${manualRestoreCmd}".`
+              );
+            }
+          }
+        }
+
+        // 3. Build output (dist/) rollback (independent of dependency restore outcome)
+        if (needsDistRollback) {
+          if (!atOriginalHead || interrupted) {
+            distRollback = 'failed';
+            if (interrupted) rollbackNotes.push('Stop any remaining processes before restoring dist/ manually.');
+            const backupInfo = distBackupPath
+              ? ` Backup preserved at: ${distBackupPath}.`
+              : '';
+            appendLogs(
+              `[update] Skipping dist/ restore because working tree is not confirmed at the original HEAD.${backupInfo}`
+            );
+            rollbackNotes.push(
+              `dist/ restore skipped because git HEAD could not be restored.${backupInfo}`
+            );
+          } else if (distExistedBeforeBuild) {
+            if (!distBackupPath || !distBackupParentDir || !fsSync.existsSync(distBackupPath)) {
+              distRollback = 'failed';
+              appendLogs(
+                '[update] Failed to restore dist/: temporary backup is unavailable. Run "npm run build" manually.'
+              );
+              rollbackNotes.push(
+                'Failed to restore dist/: backup is unavailable. Run "npm run build" manually.'
+              );
+            } else {
+              try {
+                await removeDir(distDir);
+                await copyDir(distBackupPath, distDir);
+                if (!hasOutputs(distDir)) {
+                  throw new Error('Restored frontend or MCP entry is missing or empty');
+                }
+                distRollback = 'success';
+                appendLogs('[update] Restored previous dist/ build output from backup.');
+              } catch (err) {
+                distRollback = 'failed';
+                const reason = err instanceof Error ? err.message : String(err);
+                appendLogs(
+                  `[update] Failed to restore dist/ (${reason}). Backup preserved at: ${distBackupPath}`
+                );
+                rollbackNotes.push(
+                  `Failed to restore dist/ (${reason}). Backup preserved at ${distBackupPath}; restore manually or run "npm run build".`
+                );
+              }
+            }
+          } else {
+            // No dist/ existed before build: remove only partial output created by this build
+            try {
+              if (fsSync.existsSync(distDir)) {
+                await removeDir(distDir);
+              }
+              distRollback = 'failed';
+              const message = 'No previous dist/ to restore. Run "npm run build" before restarting.';
+              appendLogs(message);
+              rollbackNotes.push(message);
+            } catch (err) {
+              distRollback = 'failed';
+              const reason = err instanceof Error ? err.message : String(err);
+              appendLogs(
+                `[update] Failed to remove partial dist/ (${reason}). Run "npm run build" manually.`
+              );
+              rollbackNotes.push(
+                `Failed to clean up partial dist/ (${reason}). Run "npm run build" manually.`
+              );
+            }
+          }
+        }
+        if (atOriginalHead && beforeHead && depsRollback !== 'failed' && distRollback !== 'failed') {
+          try {
+            if (!hasOutputs(distDir)) throw new Error('Missing frontend or MCP output');
+            await verifyRuntime();
+            await verifyCheckout(beforeHead);
+            runtimeVerified = true;
+          } catch (err) {
+            const message = `Recovery verification failed: ${String(err)}. Check git status, dependencies and run "npm run build".`;
+            appendLogs(message);
+            rollbackNotes.push(message);
+          }
+        }
+        if (distBackupParentDir && runtimeVerified) {
+          await removeDir(distBackupParentDir).catch((err) =>
+            appendLogs(`[update] Warning: backup cleanup failed: ${String(err)}`)
+          );
+        } else if (distBackupPath && !rollbackNotes.some(note => note.includes(distBackupPath!))) {
+          rollbackNotes.push(`Backup preserved at: ${distBackupPath}`);
+        }
+      } finally {
+        const codeOk = !needsCodeRollback || codeRolledBack;
+        const depsOk = !needsDepsRollback || depsRollback === 'success';
+        const distOk = !needsDistRollback || distRollback === 'success';
+        const anyRestored =
+          codeRolledBack || depsRollback === 'success' || distRollback === 'success';
+        const rolledBack = runtimeVerified && !headUnknown && anyRestored && codeOk && depsOk && distOk;
+
+        const finalErrorMessage =
+          rollbackNotes.length > 0
+            ? `${errorMessage} | Rollback issues: ${rollbackNotes.join(' ')}`
+            : errorMessage;
+
+        job.codeRolledBack = codeRolledBack;
+        job.depsRollback = depsRollback;
+        job.distRollback = distRollback;
+        job.rolledBack = rolledBack;
+        job.errorCode = errorCode;
+        job.errorMessage = finalErrorMessage;
+        job.phase = 'error';
+        job.running = false;
+        job.finishedAt = Date.now();
       }
-      job.phase = 'error';
-      job.running = false;
-      job.finishedAt = Date.now();
-      job.rolledBack = rolledBack;
-      job.errorCode = errorCode;
-      job.errorMessage = errorMessage;
     };
 
     try {
@@ -903,12 +1218,19 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
         timeoutMs: 5_000,
       });
       if (headBeforeRes.exitCode !== 0 || !headBeforeRes.stdout.trim()) {
-        await failJob('GIT_HEAD_FAILED', 'Unable to read current git HEAD commit', false);
+        headUnknown = true;
+        await failJob('GIT_HEAD_FAILED', 'Unable to read current git HEAD commit');
         return;
       }
       beforeHead = headBeforeRes.stdout.trim();
       job.fromCommit = beforeHead.slice(0, 7);
       const beforeDepHash = await computeDependencyFingerprint(projectRoot);
+      try {
+        await verifyCheckout(beforeHead);
+      } catch (err) {
+        await failJob('GIT_HEAD_FAILED', String(err));
+        return;
+      }
 
       // 2. Pull with strict --ff-only (zero merge commits, zero conflict markers)
       job.phase = 'pulling';
@@ -921,14 +1243,20 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
       if (pullRes.stderr) appendLogs(pullRes.stderr);
 
       if (pullRes.exitCode !== 0) {
+        interrupted = Boolean(pullRes.interrupted);
+        // Even a failed pull may have advanced HEAD. Never reset an unconfirmed checkout.
+        try {
+          await verifyCheckout(beforeHead);
+        } catch {
+          headUnknown = true;
+        }
         const combined = `${pullRes.stdout}\n${pullRes.stderr}`;
         const diverged = /not possible to fast-forward|diverging branches/i.test(combined);
         await failJob(
           diverged ? 'DIVERGED_BRANCH' : 'GIT_PULL_FAILED',
           diverged
             ? 'Local branch has diverged from upstream; fast-forward pull aborted safely.'
-            : (pullRes.stderr.trim() || 'git pull --ff-only failed'),
-          false
+            : (pullRes.stderr.trim() || 'git pull --ff-only failed')
         );
         return;
       }
@@ -937,15 +1265,75 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
         cwd: projectRoot,
         timeoutMs: 5_000,
       });
-      afterHead = headAfterRes.exitCode === 0 ? headAfterRes.stdout.trim() : beforeHead;
+      if (headAfterRes.exitCode !== 0 || !headAfterRes.stdout.trim()) {
+        headUnknown = true;
+        await failJob(
+          'GIT_HEAD_FAILED',
+          'Unable to verify git HEAD after git pull --ff-only. Manual inspection is required before retrying.'
+        );
+        return;
+      }
+      afterHead = headAfterRes.stdout.trim();
       job.toCommit = afterHead.slice(0, 7);
       const afterVersion = readPackageJsonInfo(projectRoot, currentVersion).version;
       job.toVersion = afterVersion;
 
-      // If no new commits were pulled and build outputs already exist, finish cleanly without restarting
-      const distIndexExists = fsSync.existsSync(path.join(projectRoot, 'dist', 'index.html'));
-      const distMcpExists = fsSync.existsSync(path.join(projectRoot, 'dist', 'mcp', 'server.mjs'));
-      if (beforeHead === afterHead && distIndexExists && distMcpExists) {
+      try {
+        await verifyCheckout(afterHead);
+      } catch (err) {
+        headUnknown = true;
+        await failJob('GIT_HEAD_FAILED', String(err));
+        return;
+      }
+
+      // 2b. Post-pull Node.js compatibility check using the updated scripts/check-node.cjs
+      // Runs with process.execPath in projectRoot BEFORE any early up_to_date return, install, or build.
+      appendLogs('[update] Verifying Node.js compatibility with scripts/check-node.cjs...');
+      let nodeCheckRes: CommandResult;
+      try {
+        nodeCheckRes = await execCommand(process.execPath, ['scripts/check-node.cjs'], {
+          cwd: projectRoot,
+          timeoutMs: NODE_CHECK_TIMEOUT_MS,
+        });
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Failed to execute scripts/check-node.cjs';
+        await failJob(
+          'NODE_CHECK_FAILED',
+          `Unable to verify Node.js compatibility after pull: ${msg}`
+        );
+        return;
+      }
+      if (nodeCheckRes.stdout) appendLogs(nodeCheckRes.stdout);
+      if (nodeCheckRes.stderr) appendLogs(nodeCheckRes.stderr);
+
+      if (nodeCheckRes.exitCode === UNSUPPORTED_NODE_EXIT_CODE) {
+        const detail =
+          stripAnsi(nodeCheckRes.stderr || nodeCheckRes.stdout).trim() ||
+          `Current Node.js v${nodeVersion.replace(/^v/i, '')} does not meet the updated version requirement (${SUPPORTED_NODE_RANGE}).`;
+        await failJob('UNSUPPORTED_NODE', detail);
+        return;
+      }
+      if (nodeCheckRes.exitCode !== 0) {
+        const detail =
+          stripAnsi(nodeCheckRes.stderr || nodeCheckRes.stdout).trim() ||
+          `scripts/check-node.cjs exited with code ${nodeCheckRes.exitCode}`;
+        await failJob(
+          'NODE_CHECK_FAILED',
+          `Unable to verify Node.js compatibility after pull: ${detail}`
+        );
+        return;
+      }
+
+      // If no new commits were pulled, node_modules exists, and both build outputs already exist, finish cleanly
+      const nodeModulesExists = fsSync.existsSync(path.join(projectRoot, 'node_modules'));
+      if (beforeHead === afterHead && nodeModulesExists && hasOutputs(distDir)) {
+        try {
+          await verifyRuntime();
+        } catch (err) {
+          await failJob('RUNTIME_CHECK_FAILED', `${String(err)}. Check dependencies and run "npm run build".`);
+          return;
+        }
         appendLogs('[update] Branch is already at the latest upstream commit.');
         job.phase = 'up_to_date';
         job.running = false;
@@ -956,14 +1344,48 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
 
       // 3. Reinstall dependencies only when lockfile / package dependencies changed or node_modules missing
       const afterDepHash = await computeDependencyFingerprint(projectRoot);
-      const nodeModulesExists = fsSync.existsSync(path.join(projectRoot, 'node_modules'));
-      const npmCmd = resolveNpmCommand();
+
+      // Back up before npm lifecycle hooks or the build can change dist/
+      try {
+        distExistedBeforeBuild = Boolean(fsSync.lstatSync(distDir, { throwIfNoEntry: false }));
+      } catch (err) {
+        await failJob('DIST_BACKUP_FAILED', `Cannot inspect dist/: ${String(err)}`);
+        return;
+      }
+      if (distExistedBeforeBuild) {
+        appendLogs('[update] Backing up existing dist/ before build...');
+        try {
+          if (!(await fs.lstat(distDir)).isDirectory()) throw new Error('Expected a real dist/ directory');
+          distBackupParentDir = await fs.mkdtemp(
+            path.join(distBackupRoot, `jotbrink-dist-backup-${job.id ?? 'job'}-`)
+          );
+          distBackupPath = path.join(distBackupParentDir, 'dist');
+          await copyDir(distDir, distBackupPath);
+          if (hasOutputs(distDir) && !hasOutputs(distBackupPath)) throw new Error('Incomplete dist/ backup');
+          appendLogs('[update] Backed up existing dist/ outside working tree.');
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (distBackupParentDir) {
+            await removeDir(distBackupParentDir).catch(() => {});
+            distBackupParentDir = null;
+            distBackupPath = null;
+          }
+          await failJob(
+            'DIST_BACKUP_FAILED',
+            `Failed to back up existing dist/ before build: ${msg}`
+          );
+          return;
+        }
+      }
+
+      outputsAtRisk = true;
 
       if (beforeDepHash !== afterDepHash || !nodeModulesExists) {
         job.phase = 'installing';
         const hasLockfile = fsSync.existsSync(path.join(projectRoot, 'package-lock.json'));
         const installSubcmd = hasLockfile ? 'ci' : 'install';
-        appendLogs(`[update] Dependencies changed — running npm ${installSubcmd}...`);
+        appendLogs(`[update] Dependencies changed or missing — running npm ${installSubcmd}...`);
+        depsInstallAttempted = true;
         const installRes = await execCommand(
           npmCmd.command,
           [...npmCmd.prefixArgs, installSubcmd, '--no-audit', '--no-fund'],
@@ -977,10 +1399,10 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
         if (installRes.stderr) appendLogs(installRes.stderr);
 
         if (installRes.exitCode !== 0) {
+          interrupted = Boolean(installRes.interrupted);
           await failJob(
             'NPM_INSTALL_FAILED',
-            installRes.stderr.trim() || `npm ${installSubcmd} failed`,
-            true
+            installRes.stderr.trim() || `npm ${installSubcmd} failed`
           );
           return;
         }
@@ -1005,12 +1427,49 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
       if (buildRes.stderr) appendLogs(buildRes.stderr);
 
       if (buildRes.exitCode !== 0) {
+        interrupted = Boolean(buildRes.interrupted);
         await failJob(
           'BUILD_FAILED',
-          buildRes.stderr.trim() || 'npm run build failed',
-          true
+          buildRes.stderr.trim() || 'npm run build failed'
         );
         return;
+      }
+
+      // Verify both required build outputs exist before restarting
+      const builtIndexExists = usableFile(path.join(distDir, 'index.html'));
+      const builtMcpExists = usableFile(path.join(distDir, 'mcp', 'server.mjs'));
+      if (!builtIndexExists || !builtMcpExists) {
+        const missing = [
+          !builtIndexExists ? 'dist/index.html' : null,
+          !builtMcpExists ? 'dist/mcp/server.mjs' : null,
+        ].filter(Boolean);
+        await failJob(
+          'BUILD_ARTIFACTS_MISSING',
+          `Build exited cleanly but required build artifacts are missing: ${missing.join(', ')}`
+        );
+        return;
+      }
+
+      try {
+        await verifyRuntime();
+        await verifyCheckout(afterHead);
+      } catch (err) {
+        await failJob('RUNTIME_CHECK_FAILED', String(err));
+        return;
+      }
+
+      // Clean up temporary dist backup on success; cleanup failure is warning only
+      if (distBackupParentDir) {
+        try {
+          await removeDir(distBackupParentDir);
+        } catch (cleanupErr) {
+          const cmsg = cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr);
+          appendLogs(
+            `[update] Warning: failed to clean up dist backup (${distBackupParentDir}): ${cmsg}`
+          );
+        }
+        distBackupParentDir = null;
+        distBackupPath = null;
       }
 
       // 5. Detached smooth restart
@@ -1020,9 +1479,9 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
       appendLogs(`[update] Build complete (v${afterVersion}). Scheduling detached server restart...`);
       remoteCache = null;
 
-      setTimeout(() => {
+      setTimeout(async () => {
         try {
-          spawnRestartHelper({
+          await spawnRestartHelper({
             oldPid: meta.pid,
             host: meta.host,
             port: meta.port,
@@ -1030,7 +1489,12 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
             projectRoot: meta.projectRoot,
           });
         } catch (err) {
-          console.error('[Jotbrink] Failed to spawn restart helper:', err);
+          job.phase = 'error';
+          job.running = false;
+          job.finishedAt = Date.now();
+          job.errorCode = 'RESTART_FAILED';
+          job.errorMessage = `Update built but restart failed. Restart Jotbrink manually. ${String(err)}`;
+          appendLogs(job.errorMessage);
           return;
         }
         void Promise.resolve(options.onShutdown?.()).catch(() => {
@@ -1040,8 +1504,7 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
     } catch (err) {
       await failJob(
         'UNEXPECTED_ERROR',
-        err instanceof Error ? err.message : 'Unexpected update error',
-        true
+        err instanceof Error ? err.message : 'Unexpected update error'
       );
     }
   };
@@ -1113,6 +1576,7 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
         inspectUpdateEnvironment(meta.projectRoot, meta.mode, Boolean(options.onShutdown), {
           execCommand,
           detectDocker,
+          nodeVersion,
         }),
         (async () => {
           const now = Date.now();
@@ -1184,7 +1648,7 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
 
     // POST /api/runtime/update/apply — safe loopback one-click update & detached restart
     if (pathname === '/api/runtime/update/apply' && req.method === 'POST') {
-      if (job.running || job.phase === 'restarting') {
+      if (checkingApply || job.running || job.phase === 'restarting') {
         res.statusCode = 409;
         res.end(
           JSON.stringify({
@@ -1199,12 +1663,17 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
 
       const meta = options.getMeta();
       const pkgInfo = readPackageJsonInfo(meta.projectRoot, meta.version);
-      const envInfo = await inspectUpdateEnvironment(
-        meta.projectRoot,
-        meta.mode,
-        Boolean(options.onShutdown),
-        { execCommand, detectDocker }
-      );
+      // Reserve the slot before the first asynchronous preflight operation.
+      checkingApply = true;
+      let envInfo: UpdateEnvironmentInfo;
+      try {
+        envInfo = await inspectUpdateEnvironment(
+          meta.projectRoot, meta.mode, Boolean(options.onShutdown),
+          { execCommand, detectDocker, nodeVersion }
+        );
+      } finally {
+        checkingApply = false;
+      }
 
       if (!envInfo.canOneClickUpdate) {
         const reasonToCode: Record<Exclude<CannotApplyReason, null>, { status: number; code: string; message: string }> = {
@@ -1223,6 +1692,11 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
             code: 'NOT_GIT_REPO',
             message: 'This installation is not a git repository. Download the latest release from GitHub.',
           },
+          unsupported_node: {
+            status: 400,
+            code: 'UNSUPPORTED_NODE',
+            message: `Unsupported Node.js version v${envInfo.nodeVersion.replace(/^v/i, '')}. Jotbrink requires ${SUPPORTED_NODE_RANGE}. Install a supported version from https://nodejs.org/ and restart Jotbrink before updating.`,
+          },
           detached_head: {
             status: 409,
             code: 'DETACHED_HEAD',
@@ -1232,6 +1706,11 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
             status: 409,
             code: 'NO_UPSTREAM',
             message: 'Current git branch has no upstream tracking branch configured.',
+          },
+          git_status_failed: {
+            status: 409,
+            code: 'GIT_STATUS_FAILED',
+            message: 'Cannot verify the working tree. Check git status before updating.',
           },
           dirty_worktree: {
             status: 409,
@@ -1256,6 +1735,12 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
             ok: false,
             code: detail.code,
             error: detail.message,
+            ...(envInfo.cannotApplyReason === 'unsupported_node'
+              ? {
+                  nodeVersion: envInfo.nodeVersion,
+                  supportedNodeRange: SUPPORTED_NODE_RANGE,
+                }
+              : {}),
             environment: envInfo,
           })
         );
@@ -1274,6 +1759,9 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
         toCommit: null,
         depsInstalled: false,
         rolledBack: false,
+        codeRolledBack: false,
+        depsRollback: 'skipped',
+        distRollback: 'skipped',
         oldPid: meta.pid,
         oldStartedAt: meta.startedAt,
         errorCode: null,
@@ -1291,7 +1779,7 @@ export function createUpdateHandler(options: UpdateHandlerOptions) {
       );
 
       // Run asynchronously after 202 Accepted so the UI can poll /api/runtime/update/status live
-      void runApplyPipeline(meta, pkgInfo.version);
+      void runApplyPipeline(meta, pkgInfo.version, envInfo.branch);
       return true;
     }
 

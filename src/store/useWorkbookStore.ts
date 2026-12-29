@@ -81,28 +81,37 @@ import {
 } from '../core/uiReorder';
 import { exportSheetToMarkdown, parseMarkdownToForest } from '../io/markdownCodec';
 import {
+  computeWorkbookContentHash,
   countSubtreeTopics,
   type SnapshotTrigger,
   type WorkbookSnapshotMeta,
   type WorkbookSnapshotRecord,
 } from '../core/versionHistory';
+import { exportWorkbookToJson } from '../io/jsonCodec';
 import { mergeWorkbooksThreeWay } from '../core/collabSync';
-import { createWorkbookSnapshot } from './historyClient';
+import { createWorkbookSnapshot, HistoryApiError, milestoneRetries } from './historyClient';
 import { fetchLinkPreview } from './linkFetcher';
 import {
+  areWorkbooksContentEqual,
+  cacheWorkbook,
+  cacheWorkbookWithMeta,
+  createWorkbookOnDiskDetailed,
   deleteWorkbookFromDb,
+  deleteWorkbookLocalOnly,
   fetchHostActiveWorkbookId,
-  flushWorkbookBeacon,
+  fetchWorkbookFromDiskDetailed,
   getLastDiskWorkbooksDir,
   listWorkbookSummaries,
   loadLastWorkbookId,
   loadOpenWorkbookIds,
   loadWorkbook,
-  pushWorkbookToCollabServer,
+  loadWorkbookWithSource,
+  pushWorkbookToCollabServerDetailed,
   saveLastWorkbookId,
   saveOpenWorkbookIds,
-  saveWorkbook,
+  saveWorkbookDetailed,
   saveWorkbookLocalCache,
+  type PersistedWorkbookSyncMeta,
 } from './storage';
 import { getActiveLocale, isChineseLocale } from '../i18n/core';
 import { t } from '../i18n/messages';
@@ -238,6 +247,7 @@ interface PerWorkbookRuntime {
   past: Workbook[];
   future: Workbook[];
   selectedTopicId: string | null;
+  selectedTopicIds?: string[];
   focusedTopicId: string | null;
   viewMode: ViewMode;
 }
@@ -266,7 +276,6 @@ function summarizeWorkbook(wb: Workbook): WorkbookSummary {
   };
 }
 
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 const SYNC_CHANNEL_NAME = 'jotbrink-sync-v1';
 
@@ -291,6 +300,202 @@ export interface CollabStatusState {
   connected: boolean;
   connectedClients: number;
   sameWorkbookPeers: number;
+}
+
+export type WorkbookSaveVisualStatus =
+  | 'idle'
+  | 'saving'
+  | 'local-only'
+  | 'unconfirmed'
+  | 'failed'
+  | 'conflict'
+  | 'saved';
+
+export interface WorkbookSaveStateEntry {
+  workbookId: string;
+  status: WorkbookSaveVisualStatus;
+  generation: number;
+  diskConfirmed: boolean;
+  localConfirmed: boolean;
+  error: string | null;
+  deletedOnDisk?: boolean;
+  legacyCacheConflict?: boolean;
+  conflictLocalWorkbook?: Workbook | null;
+  conflictRemoteWorkbook?: Workbook | null;
+}
+
+export type CreateWorkbookOutcomeKind =
+  | 'both-succeeded'
+  | 'disk-only'
+  | 'local-only'
+  | 'unknown'
+  | 'dual-failed';
+
+export interface CreateWorkbookOutcome {
+  ok: boolean;
+  workbookId: string;
+  workbook: Workbook;
+  diskStatus: 'synced' | 'failed' | 'unknown';
+  localSaved: boolean;
+  outcome: CreateWorkbookOutcomeKind;
+  error: string | null;
+}
+
+function stableJsonEqual(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Strict conflict detector: returns true if local and remote both modified the same field/item
+ * to different values (or one side deleted while the other modified), or if no reliable base exists.
+ * Only when this returns false is 3-way merge provably lossless without dropping either side's edits.
+ */
+function hasTrueMergeConflict(
+  baseWb: Workbook | null,
+  localWb: Workbook,
+  remoteWb: Workbook
+): boolean {
+  if (!baseWb) return true;
+  if (
+    localWb.name !== remoteWb.name &&
+    localWb.name !== baseWb.name &&
+    remoteWb.name !== baseWb.name
+  ) {
+    return true;
+  }
+  if (
+    !stableJsonEqual(localWb.linkSettings, remoteWb.linkSettings) &&
+    !stableJsonEqual(localWb.linkSettings, baseWb.linkSettings) &&
+    !stableJsonEqual(remoteWb.linkSettings, baseWb.linkSettings)
+  ) {
+    return true;
+  }
+  if (
+    !stableJsonEqual(localWb.extensions ?? null, remoteWb.extensions ?? null) &&
+    !stableJsonEqual(localWb.extensions ?? null, baseWb.extensions ?? null) &&
+    !stableJsonEqual(remoteWb.extensions ?? null, baseWb.extensions ?? null)
+  ) {
+    return true;
+  }
+
+  const baseSheets = new Map(baseWb.sheets.map((s) => [s.id, s]));
+  const localSheets = new Map(localWb.sheets.map((s) => [s.id, s]));
+  const remoteSheets = new Map(remoteWb.sheets.map((s) => [s.id, s]));
+  const allSheetIds = new Set([...baseSheets.keys(), ...localSheets.keys(), ...remoteSheets.keys()]);
+
+  const topicScalarFields = [
+    'title',
+    'titleManuallyEdited',
+    'parentId',
+    'collapsed',
+    'side',
+    'logicSide',
+    'freeOffset',
+    'link',
+    'style',
+    'taskStatus',
+    'note',
+    'image',
+    'callout',
+    'createdAt',
+    'extensions',
+  ] as const;
+
+  const sheetScalarFields = ['title', 'structure', 'logicLineStyle', 'themeId', 'handDrawn', 'extensions'] as const;
+
+  const hasIdArrayConflict = <T extends { id: string }>(
+    baseArr: T[] | undefined,
+    localArr: T[] | undefined,
+    remoteArr: T[] | undefined
+  ): boolean => {
+    const bMap = new Map((baseArr ?? []).map((x) => [x.id, x]));
+    const lMap = new Map((localArr ?? []).map((x) => [x.id, x]));
+    const rMap = new Map((remoteArr ?? []).map((x) => [x.id, x]));
+    for (const id of new Set([...bMap.keys(), ...lMap.keys(), ...rMap.keys()])) {
+      const b = bMap.get(id);
+      const l = lMap.get(id);
+      const r = rMap.get(id);
+      if (l && r) {
+        if (!stableJsonEqual(l, r) && (!b || (!stableJsonEqual(l, b) && !stableJsonEqual(r, b)))) {
+          return true;
+        }
+      } else if (b && l && !r && !stableJsonEqual(l, b)) {
+        return true;
+      } else if (b && r && !l && !stableJsonEqual(r, b)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  for (const sid of allSheetIds) {
+    const bSheet = baseSheets.get(sid);
+    const lSheet = localSheets.get(sid);
+    const rSheet = remoteSheets.get(sid);
+    if (bSheet && lSheet && !rSheet && !stableJsonEqual(lSheet, bSheet)) return true;
+    if (bSheet && rSheet && !lSheet && !stableJsonEqual(rSheet, bSheet)) return true;
+    if (!bSheet && lSheet && rSheet && !stableJsonEqual(lSheet, rSheet)) return true;
+    if (!lSheet || !rSheet) continue;
+
+    for (const key of sheetScalarFields) {
+      if (
+        !stableJsonEqual(lSheet[key], rSheet[key]) &&
+        !stableJsonEqual(lSheet[key], bSheet?.[key]) &&
+        !stableJsonEqual(rSheet[key], bSheet?.[key])
+      ) {
+        return true;
+      }
+    }
+
+    if (
+      hasIdArrayConflict(
+        bSheet?.floatingTopics?.map(p => ({ ...p, id: p.topicId })),
+        lSheet.floatingTopics?.map(p => ({ ...p, id: p.topicId })),
+        rSheet.floatingTopics?.map(p => ({ ...p, id: p.topicId }))
+      ) ||
+      hasIdArrayConflict(bSheet?.boundaries, lSheet.boundaries, rSheet.boundaries) ||
+      hasIdArrayConflict(bSheet?.summaries, lSheet.summaries, rSheet.summaries) ||
+      hasIdArrayConflict(bSheet?.relationships, lSheet.relationships, rSheet.relationships) ||
+      hasIdArrayConflict(bSheet?.strokes, lSheet.strokes, rSheet.strokes) ||
+      hasIdArrayConflict(bSheet?.inkLayers, lSheet.inkLayers, rSheet.inkLayers)
+    ) {
+      return true;
+    }
+
+    const bTopics = bSheet?.topics ?? {};
+    const lTopics = lSheet.topics;
+    const rTopics = rSheet.topics;
+    const allTopicIds = new Set([
+      ...Object.keys(bTopics),
+      ...Object.keys(lTopics),
+      ...Object.keys(rTopics),
+    ]);
+    for (const tid of allTopicIds) {
+      const b = bTopics[tid];
+      const l = lTopics[tid];
+      const r = rTopics[tid];
+      if (l && r) {
+        if (!b) {
+          if (!stableJsonEqual(l, r)) return true;
+          continue;
+        }
+        for (const field of topicScalarFields) {
+          if (
+            !stableJsonEqual(l[field], r[field]) &&
+            !stableJsonEqual(l[field], b[field]) &&
+            !stableJsonEqual(r[field], b[field])
+          ) {
+            return true;
+          }
+        }
+      } else if (b && l && !r && !stableJsonEqual(l, b)) {
+        return true;
+      } else if (b && r && !l && !stableJsonEqual(r, b)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 const INITIAL_SEARCH_STATE: SearchFilterState = {
@@ -350,6 +555,9 @@ interface WorkbookState {
   measuredSizes: Record<string, NodeSize>;
   measureEpoch: number;
   saveStatus: 'idle' | 'saving' | 'saved';
+  saveState: WorkbookSaveVisualStatus;
+  workbookSaveStates: Record<string, WorkbookSaveStateEntry>;
+  listLoadError: string | null;
   hasPendingSave: boolean;
   diskSynced: boolean;
   diskWorkbooksDir: string | null;
@@ -363,7 +571,12 @@ interface WorkbookState {
 
   // Lifecycle, Persistence & Files
   initApp: () => Promise<void>;
-  flushPendingSave: (useBeacon?: boolean) => Promise<void>;
+  flushPendingSave: (unloading?: boolean) => Promise<void>;
+  retryPendingSave: (workbookId?: string) => Promise<boolean>;
+  exportRecoveryWorkbook: (workbookId?: string, which?: 'local' | 'remote') => boolean;
+  saveConflictLocalAsNew: (workbookId: string) => Promise<CreateWorkbookOutcome | null>;
+  adoptConflictRemoteWorkbook: (workbookId: string) => Promise<void>;
+  dismissLegacyCacheBackup: (workbookId: string) => Promise<void>;
   setCollabStatus: (patch: Partial<CollabStatusState>) => void;
   applyRemoteWorkbookSync: (
     remoteWb: Workbook,
@@ -382,17 +595,20 @@ interface WorkbookState {
     options?: { pinned?: boolean; silent?: boolean; workbookOverride?: Workbook }
   ) => Promise<WorkbookSnapshotMeta | null>;
   restoreFromSnapshot: (snapshot: WorkbookSnapshotRecord) => Promise<void>;
-  saveSnapshotAsNewWorkbook: (snapshot: WorkbookSnapshotRecord) => Promise<void>;
+  saveSnapshotAsNewWorkbook: (
+    snapshot: WorkbookSnapshotRecord,
+    options?: { reuseWorkbook?: Workbook }
+  ) => Promise<CreateWorkbookOutcome>;
   bumpHistorySeq: () => void;
-  createNewWorkbook: (name?: string) => Promise<void>;
+  createNewWorkbook: (name?: string) => Promise<CreateWorkbookOutcome>;
   openWorkbook: (id: string) => Promise<void>;
   switchWorkbookTab: (id: string) => Promise<void>;
   closeWorkbookTab: (id: string) => Promise<void>;
   reorderWorkbookTabs: (sourceId: string, targetId: string, position: DropInsertPosition) => void;
   renameWorkbook: (name: string) => void;
-  duplicateWorkbook: (id: string) => Promise<void>;
+  duplicateWorkbook: (id: string) => Promise<CreateWorkbookOutcome | null>;
   removeWorkbook: (id: string) => Promise<void>;
-  importWorkbookObject: (wb: Workbook) => Promise<void>;
+  importWorkbookObject: (wb: Workbook) => Promise<boolean>;
   createWorkbookFromMarkdown: (
     name: string,
     markdown: string,
@@ -402,12 +618,12 @@ interface WorkbookState {
       themeId?: string;
       sheetTitle?: string;
     }
-  ) => Promise<Workbook>;
+  ) => Promise<Workbook | null>;
   registerRemoteCreatedWorkbook: (
     wb: Workbook,
     options?: { source?: string; openInUi?: boolean }
   ) => void;
-  createWorkbookFromTemplate: (templateId: string) => Promise<void>;
+  createWorkbookFromTemplate: (templateId: string) => Promise<CreateWorkbookOutcome | null>;
 
   // Multi-Pane Split View & Independent Markdown Note Split
   setSplitMode: (mode: SplitMode, options?: { keepNotePane?: boolean }) => Promise<void>;
@@ -627,83 +843,928 @@ interface WorkbookState {
   showToast: (message: string) => void;
 }
 
-const initialWb = createWelcomeWorkbook(getActiveLocale());
-
-export const useWorkbookStore = create<WorkbookState>((set, get) => {
-  const performSaveNow = async (wb: Workbook) => {
-    await saveWorkbookLocalCache(wb);
-    const { collabClientId, syncedBaseWorkbooks } = get();
-    const baseWb = syncedBaseWorkbooks[wb.id] ?? null;
-    const baseRevision = baseWb?.revision ?? wb.revision ?? 0;
-
-    // Prefer L2 authoritative push (serial queue + 3-way merge + targeted SSE notify to same-workbook peers)
-    const pushed = await pushWorkbookToCollabServer({
-      clientId: collabClientId,
-      workbook: wb,
-      baseRevision,
-      baseWorkbook: baseWb,
-    });
-
-    let finalWb = wb;
-    let diskSynced = false;
-
-    if (pushed?.ok) {
-      finalWb = pushed.workbook;
-      diskSynced = true;
-      await saveWorkbookLocalCache(finalWb);
-      broadcastWorkbookOverChannel(collabClientId, finalWb);
-    } else {
-      const res = await saveWorkbook(wb);
-      diskSynced = res.diskSynced;
-      broadcastWorkbookOverChannel(collabClientId, wb);
-    }
-
-    set((state) => {
-      const summary = summarizeWorkbook(finalWb);
-      const others = state.workbookList.filter((item) => item.id !== finalWb.id);
-      const isCurrentActive = state.workbook.id === finalWb.id;
-      const shouldAdoptMerged = Boolean(pushed?.merged);
-      const nextActiveWb = isCurrentActive
-        ? shouldAdoptMerged
-          ? finalWb
-          : { ...state.workbook, revision: finalWb.revision }
-        : state.workbook;
-      const nextOpenWb = shouldAdoptMerged
-        ? finalWb
-        : state.openWorkbooks[finalWb.id]
-          ? { ...state.openWorkbooks[finalWb.id], revision: finalWb.revision }
-          : finalWb;
-
-      return {
-        workbook: nextActiveWb,
-        openWorkbooks: { ...state.openWorkbooks, [finalWb.id]: nextOpenWb },
-        syncedBaseWorkbooks: {
-          ...state.syncedBaseWorkbooks,
-          [finalWb.id]: structuredClone(finalWb),
-        },
-        saveStatus: 'saved',
-        hasPendingSave: false,
-        diskSynced: diskSynced || state.diskSynced,
-        diskWorkbooksDir: getLastDiskWorkbooksDir() ?? state.diskWorkbooksDir,
-        workbookList: [summary, ...others].sort((a, b) => b.updatedAt - a.updatedAt),
-        ...(shouldAdoptMerged && isCurrentActive
-          ? { measureEpoch: state.measureEpoch + 1 }
-          : {}),
-      };
-    });
-
-    if (pushed?.merged) {
-      get().showToast(t('store.sync.autoMerged', { rev: pushed.revision }));
+/** @internal Shared by the App effect and lifecycle regression tests. */
+export function bindWorkbookUnload() {
+  const handleVisibility = () => {
+    if (document.visibilityState === 'hidden') {
+      void useWorkbookStore.getState().flushPendingSave(true);
     }
   };
 
+  const handlePageHide = () => {
+    void useWorkbookStore.getState().flushPendingSave(true);
+  };
+
+  const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+    const st = useWorkbookStore.getState();
+    const hasUnsaved =
+      st.hasPendingSave ||
+      st.saveStatus === 'saving' ||
+      (st.saveState !== 'saved' && st.saveState !== 'idle');
+    const hasRunningAgent = st.activeAgentTasksCount > 0;
+    if (hasUnsaved) {
+      void st.flushPendingSave(true);
+    }
+    if (hasUnsaved || hasRunningAgent || milestoneRetries.hasOutstanding()) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  };
+
+  document.addEventListener('visibilitychange', handleVisibility);
+  window.addEventListener('pagehide', handlePageHide);
+  window.addEventListener('beforeunload', handleBeforeUnload);
+  return () => {
+    document.removeEventListener('visibilitychange', handleVisibility);
+    window.removeEventListener('pagehide', handlePageHide);
+    window.removeEventListener('beforeunload', handleBeforeUnload);
+  };
+}
+
+const initialWb = createWelcomeWorkbook(getActiveLocale());
+
+export const useWorkbookStore = create<WorkbookState>((set, get) => {
+  // Only dirty or unresolved workbooks have an entry. A local generation is independent of the
+  // server revision: edits made during a push must survive its acknowledgement.
+  interface PendingSave {
+    latest: Workbook;
+    version: number;
+    timer: ReturnType<typeof setTimeout> | null;
+    inFlight: Promise<boolean> | null;
+    localVersion: number;
+    unknown: boolean;
+    error: string | null;
+    status: 'saving' | 'local-only' | 'unconfirmed' | 'failed' | 'conflict';
+    pendingCreate: boolean;
+    deletedOnDisk: boolean;
+    conflictRemoteWorkbook: Workbook | null;
+    lastAttemptedWorkbook: Workbook | null;
+  }
+  const pending = new Map<string, PendingSave>();
+  let navigation = 0;
+
+  const buildSyncMeta = (
+    wb: Workbook,
+    status: PersistedWorkbookSyncMeta['status'],
+    options: {
+      baseWorkbook?: Workbook | null;
+      lastError?: string | null;
+      pendingCreate?: boolean;
+      diskConfirmedRevision?: number | null;
+      diskConfirmedHash?: string | null;
+    } = {}
+  ): PersistedWorkbookSyncMeta => {
+    const hash = computeWorkbookContentHash(wb);
+    const now = Date.now();
+    const baseWb = status === 'synced' ? null : (options.baseWorkbook ?? null);
+    return {
+      workbookId: wb.id,
+      status,
+      localContentHash: hash,
+      localUpdatedAt: wb.updatedAt ?? now,
+      baseRevision:
+        status === 'synced'
+          ? (wb.revision ?? 1)
+          : (baseWb?.revision ?? (options.pendingCreate ? 0 : (wb.revision ?? null))),
+      baseContentHash:
+        status === 'synced'
+          ? hash
+          : (baseWb ? computeWorkbookContentHash(baseWb) : null),
+      baseWorkbook: baseWb ? structuredClone(baseWb) : null,
+      lastError: status === 'synced' ? null : (options.lastError ?? null),
+      diskConfirmedRevision:
+        status === 'synced'
+          ? (options.diskConfirmedRevision ?? wb.revision ?? 1)
+          : (options.diskConfirmedRevision ?? null),
+      diskConfirmedHash:
+        status === 'synced'
+          ? (options.diskConfirmedHash ?? hash)
+          : (options.diskConfirmedHash ?? null),
+      pendingCreate: status === 'synced' ? false : Boolean(options.pendingCreate),
+      updatedAt: now,
+    };
+  };
+
+  const toSaveStateEntry = (id: string, entry: PendingSave): WorkbookSaveStateEntry => ({
+    workbookId: id,
+    status: entry.status,
+    generation: entry.version,
+    diskConfirmed: false,
+    localConfirmed: entry.localVersion >= entry.version && entry.localVersion > 0,
+    error: entry.error,
+    deletedOnDisk: entry.deletedOnDisk || undefined,
+    conflictLocalWorkbook:
+      entry.status === 'conflict' || entry.deletedOnDisk ? structuredClone(entry.latest) : null,
+    conflictRemoteWorkbook: entry.conflictRemoteWorkbook
+      ? structuredClone(entry.conflictRemoteWorkbook)
+      : null,
+  });
+
+  const deriveGlobalSaveState = (
+    states: Record<string, WorkbookSaveStateEntry>,
+    activeId: string,
+    initialized: boolean
+  ): WorkbookSaveVisualStatus => {
+    const all = Object.values(states);
+    if (all.some((s) => s.status === 'conflict')) return 'conflict';
+    if (all.some((s) => s.status === 'failed')) return 'failed';
+    if (all.some((s) => s.status === 'unconfirmed')) return 'unconfirmed';
+    if (all.some((s) => s.status === 'local-only')) return 'local-only';
+    if (all.some((s) => s.status === 'saving')) return 'saving';
+    const active = states[activeId];
+    if (active) return active.status;
+    return initialized ? 'saved' : 'idle';
+  };
+
+  const saveFlags = (
+    extraSaveStates?: Record<string, WorkbookSaveStateEntry>
+  ): Pick<WorkbookState, 'saveStatus' | 'saveState' | 'workbookSaveStates' | 'hasPendingSave' | 'diskSynced'> => {
+    const curr = get();
+    const activeId = curr.workbook.id;
+    const nextMap: Record<string, WorkbookSaveStateEntry> = {};
+    for (const [id, entry] of Object.entries(curr.workbookSaveStates)) {
+      if (id === activeId || curr.openWorkbooks[id] || pending.has(id)) {
+        nextMap[id] = entry;
+      }
+    }
+    if (extraSaveStates) {
+      for (const [id, entry] of Object.entries(extraSaveStates)) {
+        nextMap[id] = entry;
+      }
+    }
+    for (const [id, entry] of pending.entries()) {
+      nextMap[id] = toSaveStateEntry(id, entry);
+    }
+    const hasPending = pending.size > 0;
+    const activeEntry = nextMap[activeId];
+    const anyConfirmedSaved = Object.values(nextMap).some(
+      (s) => s.status === 'saved' && s.diskConfirmed
+    );
+    const saveState = deriveGlobalSaveState(
+      nextMap,
+      activeId,
+      curr.initialized || curr.saveStatus === 'saved' || curr.diskSynced || anyConfirmedSaved
+    );
+    const hasBlockedOrErrored = [...pending.values()].some(
+      (entry) => Boolean(entry.error) || entry.status === 'conflict' || entry.deletedOnDisk
+    );
+    const diskSynced =
+      !hasPending &&
+      saveState === 'saved' &&
+      (activeEntry ? activeEntry.diskConfirmed : true);
+    return {
+      hasPendingSave: hasPending,
+      diskSynced,
+      saveState,
+      workbookSaveStates: nextMap,
+      saveStatus: !hasPending
+        ? (saveState === 'saved' ? 'saved' : 'idle')
+        : hasBlockedOrErrored
+          ? 'idle'
+          : 'saving',
+    };
+  };
+
+  const markPending = (
+    wb: Workbook,
+    options: {
+      status?: PendingSave['status'];
+      pendingCreate?: boolean;
+      deletedOnDisk?: boolean;
+      unknown?: boolean;
+      error?: string | null;
+      localConfirmed?: boolean;
+      conflictRemoteWorkbook?: Workbook | null;
+    } = {}
+  ): PendingSave => {
+    const existing = pending.get(wb.id);
+    const entry: PendingSave = existing ?? {
+      latest: wb,
+      version: 0,
+      timer: null,
+      inFlight: null,
+      localVersion: 0,
+      unknown: false,
+      error: null,
+      status: 'saving',
+      pendingCreate: false,
+      deletedOnDisk: false,
+      conflictRemoteWorkbook: null,
+      lastAttemptedWorkbook: null,
+    };
+    entry.latest = wb;
+    entry.version++;
+    if (options.localConfirmed) {
+      entry.localVersion = Math.max(entry.localVersion, entry.version);
+    }
+    if (options.pendingCreate !== undefined) entry.pendingCreate = options.pendingCreate;
+    if (options.deletedOnDisk !== undefined) entry.deletedOnDisk = options.deletedOnDisk;
+    if (options.unknown !== undefined) entry.unknown = options.unknown;
+    if (options.conflictRemoteWorkbook !== undefined) {
+      entry.conflictRemoteWorkbook = options.conflictRemoteWorkbook;
+    }
+    if (options.status) {
+      entry.status = options.status;
+    } else if (!entry.deletedOnDisk && entry.status !== 'conflict') {
+      entry.status = 'saving';
+    }
+    if (options.error !== undefined) {
+      entry.error = options.error;
+    } else if (entry.status === 'saving') {
+      entry.error = null;
+    }
+    pending.set(wb.id, entry);
+    return entry;
+  };
+
+  const cacheVersion = async (
+    entry: PendingSave,
+    wb: Workbook,
+    version: number,
+    metaStatus: PersistedWorkbookSyncMeta['status'] = entry.unknown ? 'unconfirmed' : 'local-only',
+    lastError: string | null = entry.error
+  ) => {
+    if (pending.get(wb.id) !== entry) return false;
+    // A delayed failure must never restore the request's old snapshot over later typing.
+    if (entry.version !== version) {
+      wb = entry.latest;
+      version = entry.version;
+    }
+    const baseWb = get().syncedBaseWorkbooks[wb.id] ?? null;
+    const meta = buildSyncMeta(wb, metaStatus, {
+      baseWorkbook: baseWb,
+      lastError,
+      pendingCreate: entry.pendingCreate,
+    });
+    if (await cacheWorkbook(wb, meta)) {
+      entry.localVersion = Math.max(entry.localVersion, version);
+      return true;
+    }
+    return false;
+  };
+
+  const confirmEntrySynced = async (
+    entry: PendingSave,
+    wb: Workbook,
+    version: number,
+    saved: Workbook,
+    merged: boolean
+  ) => {
+    const { collabClientId } = get();
+    if (pending.get(wb.id) !== entry || entry.status === 'conflict' || entry.deletedOnDisk) return;
+    const canvasVersion = entry.version;
+    const newer = canvasVersion !== version;
+    if (newer && merged && hasTrueMergeConflict(wb, entry.latest, saved)) {
+      await enterConflictState(entry, entry.latest, canvasVersion, saved, 'SYNC_CONFLICT');
+      return;
+    }
+    const current =
+      newer && merged
+        ? mergeWorkbooksThreeWay(wb, entry.latest, { ...saved, updatedAt: wb.updatedAt }).merged
+        : entry.latest;
+    const next = !newer && merged ? saved : { ...current, revision: saved.revision };
+    entry.unknown = false;
+    entry.pendingCreate = false;
+    entry.deletedOnDisk = false;
+    entry.conflictRemoteWorkbook = null;
+    entry.lastAttemptedWorkbook = null;
+    entry.latest = next;
+    const summary = summarizeWorkbook(next);
+    // Edits made while IndexedDB commits must start from the acknowledged merge.
+    // Publish the canvas and its base together, before yielding to another input event.
+    set((state) => ({
+      ...(state.workbook.id === wb.id
+        ? { workbook: next, ...(merged ? { measureEpoch: state.measureEpoch + 1 } : {}) }
+        : {}),
+      ...(state.openWorkbooks[wb.id]
+        ? { openWorkbooks: { ...state.openWorkbooks, [wb.id]: next } }
+        : {}),
+      syncedBaseWorkbooks: { ...state.syncedBaseWorkbooks, [wb.id]: structuredClone(saved) },
+      diskWorkbooksDir: getLastDiskWorkbooksDir() ?? state.diskWorkbooksDir,
+      workbookList: [summary, ...state.workbookList.filter((item) => item.id !== wb.id)]
+        .sort((a, b) => b.updatedAt - a.updatedAt),
+    }));
+    const localSaved = await cacheWorkbook(
+      entry.latest,
+      newer
+        ? buildSyncMeta(entry.latest, 'local-only', {
+            baseWorkbook: saved,
+            pendingCreate: false,
+          })
+        : buildSyncMeta(entry.latest, 'synced', {
+            diskConfirmedRevision: saved.revision ?? 1,
+            diskConfirmedHash: computeWorkbookContentHash(saved),
+          })
+    );
+    if (pending.get(wb.id) !== entry || entry.conflictRemoteWorkbook || entry.deletedOnDisk) return;
+    if ((get().syncedBaseWorkbooks[wb.id]?.revision ?? 0) > (saved.revision ?? 0)) return;
+    if (localSaved) entry.localVersion = Math.max(entry.localVersion, canvasVersion);
+    if (entry.version === version) {
+      set((state) => ({
+        workbookSaveStates: {
+          ...state.workbookSaveStates,
+          [wb.id]: {
+            workbookId: wb.id,
+            status: 'saved',
+            generation: version,
+            diskConfirmed: true,
+            localConfirmed: localSaved,
+            error: null,
+          },
+        },
+      }));
+    }
+    broadcastWorkbookOverChannel(collabClientId, saved);
+    if (merged && get().workbook.id === wb.id && entry.version === version) {
+      get().showToast(t('store.sync.autoMerged', { rev: saved.revision ?? 1 }));
+    }
+  };
+
+  const enterConflictState = async (
+    entry: PendingSave,
+    wb: Workbook,
+    version: number,
+    remoteWb: Workbook | null,
+    errorCode: string
+  ) => {
+    if (entry.timer) {
+      clearTimeout(entry.timer);
+      entry.timer = null;
+    }
+    entry.status = 'conflict';
+    entry.unknown = false;
+    entry.pendingCreate = false;
+    entry.error = errorCode;
+    entry.conflictRemoteWorkbook = remoteWb ? structuredClone(remoteWb) : null;
+    // Persist the local draft with failed/conflict meta while keeping any trusted baseWorkbook intact
+    // (never overwrite baseWorkbook with the unconfirmed draft).
+    await cacheVersion(entry, wb, version, 'failed', errorCode);
+    set(saveFlags());
+    get().showToast(t('store.sync.conflictPreserved'));
+    return errorCode;
+  };
+
+  const writeVersion = async (entry: PendingSave, wb: Workbook, version: number, unloading: boolean) => {
+    if (entry.deletedOnDisk) {
+      entry.status = 'failed';
+      return 'DELETED_ON_DISK';
+    }
+    if (entry.status === 'conflict') {
+      return 'SYNC_CONFLICT';
+    }
+    // Dispatch the versioned request in the unload event itself, even if IDB is blocked.
+    const caching = cacheVersion(entry, wb, version);
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!unloading || offline) await caching;
+    if (pending.get(wb.id) !== entry || entry.version !== version) return 'SUPERSEDED';
+    if (offline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      entry.status = entry.localVersion >= version ? 'local-only' : 'failed';
+      if (entry.localVersion >= version) {
+        void cacheVersion(entry, wb, version, 'local-only', 'LOCAL_ONLY');
+      }
+      return entry.localVersion >= version ? 'LOCAL_ONLY' : 'SAVE_FAILED';
+    }
+
+    // Reconcile a previously unconfirmed write before re-sending (prevents duplicate creates / blind re-apply).
+    if (entry.unknown && !unloading) {
+      const diskCheck = await fetchWorkbookFromDiskDetailed(wb.id);
+      if (pending.get(wb.id) !== entry) return 'SUPERSEDED';
+      if (diskCheck.status === 'error') {
+        // Read failed while write is unconfirmed: keep draft & unconfirmed status, pause push until readable.
+        entry.unknown = true;
+        entry.status = 'unconfirmed';
+        await cacheVersion(entry, wb, version, 'unconfirmed', diskCheck.error ?? 'RECONCILE_READ_FAILED');
+        return 'PUSH_RESULT_UNKNOWN';
+      }
+      if (diskCheck.status === 'ok' && diskCheck.workbook) {
+        if (areWorkbooksContentEqual(diskCheck.workbook, wb)) {
+          await confirmEntrySynced(entry, wb, version, diskCheck.workbook, false);
+          return null;
+        }
+        // Check if disk matches our own previous unconfirmed attempt (user edited again locally after lost-ack).
+        if (
+          entry.lastAttemptedWorkbook &&
+          areWorkbooksContentEqual(diskCheck.workbook, entry.lastAttemptedWorkbook)
+        ) {
+          entry.unknown = false;
+          entry.pendingCreate = false;
+          entry.lastAttemptedWorkbook = null;
+          set((s) => ({
+            syncedBaseWorkbooks: {
+              ...s.syncedBaseWorkbooks,
+              [wb.id]: structuredClone(diskCheck.workbook!),
+            },
+          }));
+        } else {
+          // Check if disk is still untouched at our trusted base (lost-ack never landed on disk).
+          const trustedBase = get().syncedBaseWorkbooks[wb.id] ?? null;
+          if (
+            !entry.pendingCreate &&
+            trustedBase &&
+            areWorkbooksContentEqual(diskCheck.workbook, trustedBase)
+          ) {
+            entry.unknown = false;
+            entry.lastAttemptedWorkbook = null;
+          } else {
+            // Disk diverged to an unknown/other-window version while our write was unconfirmed -> preserve BOTH versions!
+            return enterConflictState(entry, wb, version, diskCheck.workbook, 'SYNC_CONFLICT');
+          }
+        }
+      } else if (diskCheck.status === 'not-found' && !entry.pendingCreate) {
+        entry.deletedOnDisk = true;
+        entry.status = 'failed';
+        await cacheVersion(entry, wb, version, 'failed', 'DELETED_ON_DISK');
+        get().showToast(t('store.sync.deletedOnDiskPreserved'));
+        return 'DELETED_ON_DISK';
+      }
+    }
+
+    // Pending brand-new workbook creation: retry with the SAME workbook ID via PUT (never generates a 2nd ID).
+    if (entry.pendingCreate) {
+      if (entry.unknown && unloading) {
+        entry.status = 'unconfirmed';
+        return 'PUSH_RESULT_UNKNOWN';
+      }
+      entry.lastAttemptedWorkbook = structuredClone(wb);
+      const diskRes = await createWorkbookOnDiskDetailed(wb);
+      await caching;
+      if (pending.get(wb.id) !== entry) return 'SUPERSEDED';
+      if (diskRes.status === 'synced') {
+        const confirmedWb = { ...wb, revision: wb.revision ?? 1 };
+        await confirmEntrySynced(entry, wb, version, confirmedWb, false);
+        return null;
+      }
+      if (diskRes.status === 'unknown') {
+        entry.unknown = true;
+        entry.status = 'unconfirmed';
+        await cacheVersion(entry, wb, version, 'unconfirmed', diskRes.message);
+        return diskRes.code ?? 'PUSH_RESULT_UNKNOWN';
+      }
+      entry.status = entry.localVersion >= version ? 'local-only' : 'failed';
+      await cacheVersion(entry, wb, version, entry.status, diskRes.message);
+      return diskRes.code ?? 'PUT_FAILED';
+    }
+
+    const { collabClientId, syncedBaseWorkbooks } = get();
+    const baseWb = syncedBaseWorkbooks[wb.id] ?? null;
+
+    // Never pretend the draft's own revision is a trusted sync base when baseWb is missing!
+    if (!baseWb && (wb.revision ?? 0) > 0) {
+      if (unloading) {
+        entry.unknown = true;
+        entry.status = 'unconfirmed';
+        return 'PUSH_RESULT_UNKNOWN';
+      }
+      const diskCheck = await fetchWorkbookFromDiskDetailed(wb.id);
+      if (pending.get(wb.id) !== entry) return 'SUPERSEDED';
+      if (diskCheck.status === 'error') {
+        entry.unknown = true;
+        entry.status = 'unconfirmed';
+        await cacheVersion(entry, wb, version, 'unconfirmed', diskCheck.error ?? 'RECONCILE_READ_FAILED');
+        return 'PUSH_RESULT_UNKNOWN';
+      }
+      if (diskCheck.status === 'not-found') {
+        entry.deletedOnDisk = true;
+        entry.status = 'failed';
+        await cacheVersion(entry, wb, version, 'failed', 'DELETED_ON_DISK');
+        get().showToast(t('store.sync.deletedOnDiskPreserved'));
+        return 'DELETED_ON_DISK';
+      }
+      if (diskCheck.status === 'ok' && diskCheck.workbook) {
+        if (areWorkbooksContentEqual(diskCheck.workbook, wb)) {
+          await confirmEntrySynced(entry, wb, version, diskCheck.workbook, false);
+          return null;
+        }
+        return enterConflictState(entry, wb, version, diskCheck.workbook, 'SYNC_CONFLICT');
+      }
+    }
+
+    entry.lastAttemptedWorkbook = structuredClone(wb);
+    const [outcome] = await Promise.all([pushWorkbookToCollabServerDetailed({
+      clientId: collabClientId,
+      workbook: wb,
+      baseRevision: baseWb ? (baseWb.revision ?? 0) : 0,
+      baseWorkbook: baseWb,
+    }, unloading), caching]);
+    // An ambiguous result must never turn into an unconditional PUT.
+    if (pending.get(wb.id) !== entry) return 'SUPERSEDED';
+    if (outcome.kind === 'failed') {
+      if (outcome.status === 409 || outcome.code === 'PUSH_CONFLICT') {
+        if (!unloading) {
+          const diskLatest = await fetchWorkbookFromDiskDetailed(wb.id);
+          if (pending.get(wb.id) !== entry) return 'SUPERSEDED';
+          if (diskLatest.status === 'not-found') {
+            entry.deletedOnDisk = true;
+            entry.status = 'failed';
+            await cacheVersion(entry, wb, version, 'failed', 'DELETED_ON_DISK');
+            get().showToast(t('store.sync.deletedOnDiskPreserved'));
+            return 'DELETED_ON_DISK';
+          }
+          if (diskLatest.status === 'ok' && diskLatest.workbook) {
+            if (areWorkbooksContentEqual(diskLatest.workbook, wb)) {
+              await confirmEntrySynced(entry, wb, version, diskLatest.workbook, false);
+              return null;
+            }
+            return enterConflictState(entry, wb, version, diskLatest.workbook, 'PUSH_CONFLICT');
+          }
+          return enterConflictState(entry, wb, version, null, 'PUSH_CONFLICT');
+        }
+        return enterConflictState(entry, wb, version, null, 'PUSH_CONFLICT');
+      }
+      entry.unknown ||= outcome.unknown;
+      entry.status = entry.unknown ? 'unconfirmed' : 'failed';
+      const error = outcome.status === 413 ? 'PAYLOAD_TOO_LARGE' : outcome.code ?? 'PUSH_FAILED';
+      await cacheVersion(entry, wb, version, entry.unknown ? 'unconfirmed' : 'failed',
+        error === 'PAYLOAD_TOO_LARGE' ? error : outcome.message);
+      return error;
+    }
+    if (outcome.kind === 'unavailable') {
+      if (entry.version !== version) return 'SUPERSEDED';
+      if (entry.unknown) {
+        entry.status = 'unconfirmed';
+        return 'PUSH_RESULT_UNKNOWN';
+      }
+      if (unloading) {
+        entry.status = 'unconfirmed';
+        return 'PUSH_UNAVAILABLE';
+      }
+      const fallback = await saveWorkbookDetailed(wb);
+      if (pending.get(wb.id) !== entry) return 'SUPERSEDED';
+      if (!fallback.diskSynced) {
+        entry.unknown = fallback.disk.status === 'unknown';
+        entry.status = entry.unknown ? 'unconfirmed' : 'failed';
+        return fallback.disk.status === 'failed' && fallback.disk.code === 'PAYLOAD_TOO_LARGE'
+          ? 'PAYLOAD_TOO_LARGE' : 'PUT_FAILED';
+      }
+    }
+    const pushed = outcome.kind === 'ok' ? outcome.result : null;
+    if (pushed && pushed.workbook.id !== wb.id) {
+      entry.status = 'unconfirmed';
+      return 'UNEXPECTED_WORKBOOK';
+    }
+    const saved = pushed ? { ...pushed.workbook, revision: pushed.revision } : wb;
+
+    // A newer peer update may already have rebased the queued edits.
+    const base = get().syncedBaseWorkbooks[wb.id];
+    if ((base?.revision ?? 0) > (saved.revision ?? 0)) {
+      entry.status = 'failed';
+      return 'STALE_REVISION';
+    }
+
+    await confirmEntrySynced(entry, wb, version, saved, Boolean(pushed?.merged));
+    return null;
+  };
+
+  const flushEntry = (entry: PendingSave, unloading = false): Promise<boolean> => {
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = null;
+    if (entry.deletedOnDisk || entry.status === 'conflict') {
+      set(saveFlags());
+      return Promise.resolve(false);
+    }
+    if (entry.inFlight) {
+      // A blocked request must not also block local recovery of a newer edit.
+      if (entry.localVersion < entry.version) void cacheVersion(entry, entry.latest, entry.version);
+      return entry.inFlight;
+    }
+    entry.status = 'saving';
+    entry.error = null;
+    entry.inFlight = (async () => {
+      for (;;) {
+        const { latest, version } = entry;
+        try {
+          entry.error = await writeVersion(entry, latest, version, unloading);
+        } catch {
+          entry.status = 'failed';
+          entry.error = 'SAVE_FAILED';
+        }
+        if (entry.status === 'conflict' || entry.deletedOnDisk) {
+          entry.error ||= entry.deletedOnDisk ? 'DELETED_ON_DISK' : 'SYNC_CONFLICT';
+          break;
+        }
+        if (pending.get(latest.id) !== entry || entry.version === version) break;
+        if (entry.timer) clearTimeout(entry.timer);
+        entry.timer = null;
+        entry.status = 'saving';
+      }
+      entry.inFlight = null;
+      if (pending.get(entry.latest.id) !== entry) return false;
+      if (!entry.error) {
+        pending.delete(entry.latest.id);
+      } else if (entry.status === 'saving') {
+        entry.status = entry.unknown ? 'unconfirmed' : 'failed';
+      }
+      set(saveFlags());
+      if (entry.error === 'PAYLOAD_TOO_LARGE' && !unloading && get().workbook.id === entry.latest.id) {
+        get().showToast(t('store.sync.payloadTooLarge'));
+      }
+      return !entry.error;
+    })();
+    set(saveFlags());
+    return entry.inFlight;
+  };
+
   const scheduleSave = (wb: Workbook) => {
-    set({ saveStatus: 'saving', hasPendingSave: true });
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      void performSaveNow(wb);
-    }, 300);
+    const existing = pending.get(wb.id);
+    const entry = markPending(wb, {
+      ...(existing?.deletedOnDisk ? { status: 'failed', deletedOnDisk: true } : {}),
+      ...(existing?.status === 'conflict' ? { status: 'conflict' } : {}),
+    });
+    if (entry.deletedOnDisk || entry.status === 'conflict') {
+      void cacheVersion(entry, wb, entry.version, 'failed', entry.error ?? 'CONFLICT_OR_DELETED');
+      set(saveFlags());
+      return;
+    }
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => void flushEntry(entry), 300);
+    set(saveFlags());
+  };
+
+  interface ReconciledWorkbookLoad {
+    workbook: Workbook;
+    baseWorkbook: Workbook | null;
+    saveStateEntry: WorkbookSaveStateEntry;
+  }
+
+  /**
+   * Shared startup, background-tab restore, and later-open reconciliation.
+   * Distinguishes disk authoritative version, unconfirmed local draft, lost-ack already persisted
+   * on disk, remote deletion (never resurrected), and legacy IDB cache without sync-meta.
+   */
+  const reconcileLoadedWorkbook = async (id: string): Promise<ReconciledWorkbookLoad | null> => {
+    const { diskStatus, diskWorkbook, idbWorkbook, syncMeta } = await loadWorkbookWithSource(id);
+
+    const wasConflict = syncMeta?.status === 'failed' &&
+      ['SYNC_CONFLICT', 'PUSH_CONFLICT', 'REMOTE_OLDER_CONFLICT'].includes(syncMeta.lastError ?? '');
+
+    // 1. Disk offline or unreachable
+    if (diskStatus === 'error') {
+      if (!idbWorkbook) return null;
+      if (syncMeta && syncMeta.status !== 'synced') {
+        const status = wasConflict ? 'conflict' : syncMeta.status;
+        const entry = markPending(idbWorkbook, {
+          status,
+          unknown: status === 'unconfirmed',
+          pendingCreate: Boolean(syncMeta.pendingCreate),
+          error: syncMeta.lastError ?? 'OFFLINE',
+          localConfirmed: true,
+        });
+        return {
+          workbook: idbWorkbook,
+          baseWorkbook: syncMeta.baseWorkbook ? structuredClone(syncMeta.baseWorkbook) : null,
+          saveStateEntry: toSaveStateEntry(id, entry),
+        };
+      }
+      const isCleanSynced = syncMeta?.status === 'synced';
+      if (!isCleanSynced) {
+        const entry = markPending(idbWorkbook, {
+          status: 'unconfirmed',
+          unknown: true,
+          error: 'OFFLINE',
+          localConfirmed: true,
+        });
+        return {
+          workbook: idbWorkbook,
+          baseWorkbook: null,
+          saveStateEntry: toSaveStateEntry(id, entry),
+        };
+      }
+      return {
+        workbook: idbWorkbook,
+        baseWorkbook: structuredClone(idbWorkbook),
+        saveStateEntry: {
+          workbookId: id,
+          status: 'local-only',
+          generation: 0,
+          diskConfirmed: false,
+          localConfirmed: true,
+          error: 'OFFLINE',
+        },
+      };
+    }
+
+    // 2. Disk returned 404 (either never created on disk OR deleted on disk)
+    if (diskStatus === 'not-found') {
+      if (!idbWorkbook) return null;
+      if (syncMeta?.pendingCreate) {
+        const status = syncMeta.status === 'unconfirmed' ? 'unconfirmed' : 'local-only';
+        const entry = markPending(idbWorkbook, {
+          status,
+          unknown: status === 'unconfirmed',
+          pendingCreate: true,
+          error: syncMeta.lastError ?? 'LOCAL_ONLY',
+          localConfirmed: true,
+        });
+        return {
+          workbook: idbWorkbook,
+          baseWorkbook: null,
+          saveStateEntry: toSaveStateEntry(id, entry),
+        };
+      }
+      if (syncMeta?.status === 'synced') {
+        // Previously confirmed synced, now deleted on disk -> do NOT resurrect!
+        void deleteWorkbookLocalOnly(id);
+        return null;
+      }
+      // Either unconfirmed edits on a deleted file OR legacy cache without sync-meta:
+      // NEVER auto-push/resurrect the deleted ID; preserve local draft for export or Save-as-New.
+      const entry = markPending(idbWorkbook, {
+        status: 'failed',
+        deletedOnDisk: true,
+        error: 'DELETED_ON_DISK',
+        localConfirmed: true,
+      });
+      return {
+        workbook: idbWorkbook,
+        baseWorkbook: syncMeta?.baseWorkbook ? structuredClone(syncMeta.baseWorkbook) : null,
+        saveStateEntry: {
+          ...toSaveStateEntry(id, entry),
+          deletedOnDisk: true,
+          legacyCacheConflict: !syncMeta || undefined,
+          conflictLocalWorkbook: structuredClone(idbWorkbook),
+        },
+      };
+    }
+
+    // 3. Disk returned 200 with authoritative diskWorkbook
+    if (!diskWorkbook) return null;
+    if (!idbWorkbook) {
+      const localSaved = await cacheWorkbookWithMeta(
+        diskWorkbook,
+        buildSyncMeta(diskWorkbook, 'synced', {
+          diskConfirmedRevision: diskWorkbook.revision ?? 1,
+          diskConfirmedHash: computeWorkbookContentHash(diskWorkbook),
+        })
+      );
+      return {
+        workbook: diskWorkbook,
+        baseWorkbook: structuredClone(diskWorkbook),
+        saveStateEntry: {
+          workbookId: id,
+          status: 'saved',
+          generation: 0,
+          diskConfirmed: true,
+          localConfirmed: localSaved,
+          error: null,
+        },
+      };
+    }
+
+    const diskHash = computeWorkbookContentHash(diskWorkbook);
+    const idbHash = computeWorkbookContentHash(idbWorkbook);
+
+    // 3a. Identical content (covers both clean synced AND lost-ack reconciliation!)
+    if (areWorkbooksContentEqual(diskWorkbook, idbWorkbook)) {
+      const existingPending = pending.get(id);
+      if (existingPending?.timer) clearTimeout(existingPending.timer);
+      pending.delete(id);
+      const localSaved = await cacheWorkbookWithMeta(
+        diskWorkbook,
+        buildSyncMeta(diskWorkbook, 'synced', {
+          diskConfirmedRevision: diskWorkbook.revision ?? 1,
+          diskConfirmedHash: diskHash,
+        })
+      );
+      return {
+        workbook: diskWorkbook,
+        baseWorkbook: structuredClone(diskWorkbook),
+        saveStateEntry: {
+          workbookId: id,
+          status: 'saved',
+          generation: 0,
+          diskConfirmed: true,
+          localConfirmed: localSaved,
+          error: null,
+        },
+      };
+    }
+
+    // 3b. Previously confirmed synced cache (no unconfirmed local edits)
+    if (syncMeta?.status === 'synced' && idbHash === syncMeta.localContentHash) {
+      if (
+        typeof syncMeta.diskConfirmedRevision === 'number' &&
+        (diskWorkbook.revision ?? 0) < syncMeta.diskConfirmedRevision
+      ) {
+        // Remote unexpectedly regressed below our previously confirmed revision -> preserve both as conflict!
+        const entry = markPending(idbWorkbook, {
+          status: 'conflict',
+          error: 'REMOTE_OLDER_CONFLICT',
+          localConfirmed: true,
+          conflictRemoteWorkbook: structuredClone(diskWorkbook),
+        });
+        return {
+          workbook: idbWorkbook,
+          baseWorkbook: structuredClone(diskWorkbook),
+          saveStateEntry: toSaveStateEntry(id, entry),
+        };
+      }
+      const localSaved = await cacheWorkbookWithMeta(
+        diskWorkbook,
+        buildSyncMeta(diskWorkbook, 'synced', {
+          diskConfirmedRevision: diskWorkbook.revision ?? 1,
+          diskConfirmedHash: diskHash,
+        })
+      );
+      return {
+        workbook: diskWorkbook,
+        baseWorkbook: structuredClone(diskWorkbook),
+        saveStateEntry: {
+          workbookId: id,
+          status: 'saved',
+          generation: 0,
+          diskConfirmed: true,
+          localConfirmed: localSaved,
+          error: null,
+        },
+      };
+    }
+
+    // 3c. Confirmed unconfirmed local draft in IDB
+    if (syncMeta && syncMeta.status !== 'synced') {
+      const diskMatchesBase =
+        Boolean(syncMeta.baseContentHash) &&
+        diskHash === syncMeta.baseContentHash &&
+        (!syncMeta.baseWorkbook || areWorkbooksContentEqual(diskWorkbook, syncMeta.baseWorkbook));
+      if (!wasConflict && diskMatchesBase) {
+        // Disk is still at base A (regardless of equal or older timestamps!) -> preserve unconfirmed local draft B!
+        const status =
+          syncMeta.status === 'unconfirmed'
+            ? 'unconfirmed'
+            : syncMeta.status === 'failed'
+              ? 'failed'
+              : 'local-only';
+        const entry = markPending(idbWorkbook, {
+          status,
+          unknown: status === 'unconfirmed',
+          pendingCreate: Boolean(syncMeta.pendingCreate),
+          error: syncMeta.lastError ?? 'PENDING_SYNC',
+          localConfirmed: true,
+        });
+        return {
+          workbook: idbWorkbook,
+          baseWorkbook: structuredClone(diskWorkbook),
+          saveStateEntry: toSaveStateEntry(id, entry),
+        };
+      }
+
+      // Disk diverged to C while local had unconfirmed draft B!
+      if (!wasConflict && syncMeta.baseWorkbook && !hasTrueMergeConflict(syncMeta.baseWorkbook, idbWorkbook, diskWorkbook)) {
+        // Provably non-overlapping edits -> safe 3-way merge, keep pending until pushed & confirmed!
+        const mergedRes = mergeWorkbooksThreeWay(syncMeta.baseWorkbook, idbWorkbook, diskWorkbook);
+        const mergedWb: Workbook = {
+          ...mergedRes.merged,
+          revision: diskWorkbook.revision ?? mergedRes.merged.revision,
+        };
+        const entry = markPending(mergedWb, {
+          status: 'local-only',
+          error: 'PENDING_MERGE_PUSH',
+          localConfirmed: true,
+        });
+        await cacheWorkbookWithMeta(
+          mergedWb,
+          buildSyncMeta(mergedWb, 'local-only', {
+            baseWorkbook: diskWorkbook,
+            lastError: 'PENDING_MERGE_PUSH',
+          })
+        );
+        return {
+          workbook: mergedWb,
+          baseWorkbook: structuredClone(diskWorkbook),
+          saveStateEntry: toSaveStateEntry(id, entry),
+        };
+      }
+
+      // True conflict or missing reliable base -> preserve BOTH versions, block auto-push!
+      const entry = markPending(idbWorkbook, {
+        status: 'conflict',
+        error: 'SYNC_CONFLICT',
+        localConfirmed: true,
+        conflictRemoteWorkbook: structuredClone(diskWorkbook),
+      });
+      return {
+        workbook: idbWorkbook,
+        baseWorkbook: syncMeta.baseWorkbook ? structuredClone(syncMeta.baseWorkbook) : null,
+        saveStateEntry: toSaveStateEntry(id, entry),
+      };
+    }
+
+    // 3d. Legacy IDB cache without sync-meta (different content from disk):
+    // Show disk version on canvas, NEVER auto-push old cache, and preserve old cache for recovery/export.
+    return {
+      workbook: diskWorkbook,
+      baseWorkbook: structuredClone(diskWorkbook),
+      saveStateEntry: {
+        workbookId: id,
+        status: 'saved',
+        generation: 0,
+        diskConfirmed: true,
+        localConfirmed: false,
+        error: null,
+        legacyCacheConflict: true,
+        conflictLocalWorkbook: structuredClone(idbWorkbook),
+        conflictRemoteWorkbook: structuredClone(diskWorkbook),
+      },
+    };
   };
 
   let nextFocusSignalSeq = 1;
@@ -740,9 +1801,20 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     past: state.past,
     future: state.future,
     selectedTopicId: state.selectedTopicId,
+    selectedTopicIds: state.selectedTopicIds,
     focusedTopicId: state.focusedTopicId,
     viewMode: state.viewMode,
   });
+
+  const restoredSelection = (
+    rt: PerWorkbookRuntime | undefined,
+    sheet: ReturnType<typeof getActiveSheet>,
+    primary: string | null
+  ) => {
+    if (!primary) return [];
+    const ids = rt?.selectedTopicIds?.filter((id) => sheet.topics[id]) ?? [];
+    return ids.includes(primary) ? ids : [primary];
+  };
 
   const activateWorkbookInState = (
     targetWb: Workbook,
@@ -750,8 +1822,11 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       forcePane?: 'left' | 'right';
       selectTopicId?: string;
       extraState?: Partial<WorkbookState>;
+      syncedBase?: Workbook | null;
+      saveStateEntry?: WorkbookSaveStateEntry;
     } = {}
   ) => {
+    navigation++;
     set((state) => {
       const prevWb = state.workbook;
       const nextRuntimes: Record<string, PerWorkbookRuntime> = {
@@ -795,21 +1870,61 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           ? targetWb.id
           : state.rightWorkbookId;
 
+      const nextSyncedBase: Record<string, Workbook> = { ...state.syncedBaseWorkbooks };
+      if (options.syncedBase !== undefined) {
+        if (options.syncedBase) {
+          nextSyncedBase[targetWb.id] = structuredClone(options.syncedBase);
+        } else {
+          delete nextSyncedBase[targetWb.id];
+        }
+      } else if (!nextSyncedBase[targetWb.id] && !pending.has(targetWb.id)) {
+        nextSyncedBase[targetWb.id] = structuredClone(targetWb);
+      }
+
+      const nextSaveStates: Record<string, WorkbookSaveStateEntry> = {};
+      for (const [id, entry] of Object.entries(state.workbookSaveStates)) {
+        if (id === targetWb.id || nextOpenWorkbooks[id] || pending.has(id)) {
+          nextSaveStates[id] = entry;
+        }
+      }
+      if (options.extraState?.workbookSaveStates) {
+        Object.assign(nextSaveStates, options.extraState.workbookSaveStates);
+      }
+      if (options.saveStateEntry) {
+        nextSaveStates[targetWb.id] = options.saveStateEntry;
+      }
+      for (const [pid, pEntry] of pending.entries()) {
+        nextSaveStates[pid] = toSaveStateEntry(pid, pEntry);
+      }
+      const nextSaveState = deriveGlobalSaveState(
+        nextSaveStates,
+        targetWb.id,
+        state.initialized || state.saveStatus === 'saved' || state.diskSynced
+      );
+      const hasPending = pending.size > 0;
+      const hasBlockedOrErrored = [...pending.values()].some(
+        (entry) => Boolean(entry.error) || entry.status === 'conflict' || entry.deletedOnDisk
+      );
+      const activeSaveEntry = nextSaveStates[targetWb.id];
+      const nextDiskSynced =
+        !hasPending &&
+        nextSaveState === 'saved' &&
+        (activeSaveEntry ? activeSaveEntry.diskConfirmed : true);
+
       return {
         ...options.extraState,
         workbook: targetWb,
         openWorkbookIds: nextOpenIds,
         openWorkbooks: nextOpenWorkbooks,
-        syncedBaseWorkbooks: {
-          ...state.syncedBaseWorkbooks,
-          [targetWb.id]: state.syncedBaseWorkbooks[targetWb.id] ?? structuredClone(targetWb),
-        },
+        syncedBaseWorkbooks: nextSyncedBase,
         workbookRuntimes: nextRuntimes,
         activePane: targetPane,
         leftWorkbookId: nextLeftId,
         rightWorkbookId: nextRightId,
         selectedTopicId: validSelected,
-        selectedTopicIds: validSelected ? [validSelected] : [],
+        selectedTopicIds: options.selectTopicId && validSelected === options.selectTopicId
+          ? [validSelected]
+          : restoredSelection(restoredRt, activeSheet, validSelected),
         focusedTopicId: validFocused,
         viewMode: restoredRt?.viewMode ?? 'canvas',
         past: restoredRt?.past ?? [],
@@ -818,10 +1933,278 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         linkingSourceId: null,
         measuredSizes: {},
         measureEpoch: state.measureEpoch + 1,
-        saveStatus: 'saved',
-        hasPendingSave: false,
+        workbookSaveStates: nextSaveStates,
+        saveState: nextSaveState,
+        hasPendingSave: hasPending,
+        diskSynced: nextDiskSynced,
+        saveStatus: !hasPending
+          ? (nextSaveState === 'saved' ? 'saved' : 'idle')
+          : hasBlockedOrErrored
+            ? 'idle'
+            : 'saving',
       };
     });
+  };
+
+  const switchToWorkbook = async (id: string, pane?: 'left' | 'right', selectTopicId?: string) => {
+    const request = ++navigation;
+    const state = get();
+    if (state.workbook.id === id) return;
+    void state.flushPendingSave();
+    const inMemory = state.openWorkbooks[id] ?? pending.get(id)?.latest;
+    if (inMemory) {
+      activateWorkbookInState(inMemory, { forcePane: pane, selectTopicId });
+      void saveLastWorkbookId(id);
+      return;
+    }
+    const reconciled = await reconcileLoadedWorkbook(id);
+    if (!reconciled || request !== navigation) return;
+    activateWorkbookInState(reconciled.workbook, {
+      forcePane: pane,
+      selectTopicId,
+      syncedBase: reconciled.baseWorkbook,
+      saveStateEntry: reconciled.saveStateEntry,
+    });
+    if (reconciled.saveStateEntry.status === 'conflict') {
+      get().showToast(t('store.sync.conflictPreserved'));
+    } else if (reconciled.saveStateEntry.deletedOnDisk) {
+      get().showToast(t('store.sync.deletedOnDiskPreserved'));
+    }
+    void saveLastWorkbookId(id);
+  };
+
+  // An empty workspace needs an editable canvas even when neither destination is writable.
+  const saveInitialWorkbook = async (wb: Workbook): Promise<WorkbookSaveStateEntry> => {
+    wb.revision = 1;
+    const { disk, localSaved } = await saveWorkbookDetailed(wb);
+    if (disk.status === 'synced') {
+      return {
+        workbookId: wb.id, status: 'saved', generation: 0,
+        diskConfirmed: true, localConfirmed: localSaved, error: null,
+      };
+    }
+    const entry = markPending(wb, {
+      pendingCreate: true,
+      unknown: disk.status === 'unknown',
+      status: disk.status === 'unknown' ? 'unconfirmed' : localSaved ? 'local-only' : 'failed',
+      error: disk.message,
+      localConfirmed: localSaved,
+    });
+    return toSaveStateEntry(wb.id, entry);
+  };
+
+  const persistNewWorkbook = async (
+    copy: Workbook,
+    toasts: {
+      both: string;
+      diskOnly: string;
+      localOnly: string;
+      unknown: string;
+      dualFailed: string;
+    },
+    options: {
+      reconcileBeforeWrite?: boolean;
+      extraActivateState?: Partial<WorkbookState>;
+    } = {}
+  ): Promise<CreateWorkbookOutcome> => {
+    await get().flushPendingSave();
+    let disk: Awaited<ReturnType<typeof saveWorkbookDetailed>>['disk'];
+    let localSaved = false;
+
+    if (options.reconcileBeforeWrite) {
+      const existingOnDisk = await fetchWorkbookFromDiskDetailed(copy.id);
+      if (existingOnDisk.status === 'error') {
+        // Read failed during lost-ack retry: preserve unconfirmed state and do NOT blindly re-PUT.
+        localSaved = await cacheWorkbook(
+          copy,
+          buildSyncMeta(copy, 'unconfirmed', {
+            pendingCreate: true,
+            lastError: existingOnDisk.error ?? 'RECONCILE_READ_FAILED',
+          })
+        );
+        if (localSaved) {
+          markPending(copy, {
+            status: 'unconfirmed',
+            unknown: true,
+            pendingCreate: true,
+            error: existingOnDisk.error ?? 'RECONCILE_READ_FAILED',
+            localConfirmed: true,
+          });
+          set(saveFlags());
+        }
+        get().showToast(toasts.unknown);
+        return {
+          ok: false,
+          workbookId: copy.id,
+          workbook: copy,
+          diskStatus: 'unknown',
+          localSaved,
+          outcome: 'unknown',
+          error: existingOnDisk.error ?? 'RECONCILE_READ_FAILED',
+        };
+      }
+      if (existingOnDisk.status === 'ok' && existingOnDisk.workbook) {
+        if (areWorkbooksContentEqual(existingOnDisk.workbook, copy)) {
+          copy = { ...existingOnDisk.workbook };
+          disk = { status: 'synced', dir: getLastDiskWorkbooksDir() };
+          localSaved = await cacheWorkbook(
+            copy,
+            buildSyncMeta(copy, 'synced', {
+              diskConfirmedRevision: copy.revision ?? 1,
+              diskConfirmedHash: computeWorkbookContentHash(copy),
+            })
+          );
+        } else {
+          // Disk already holds DIFFERENT content under this ID -> stop in recoverable conflict preserving BOTH versions!
+          localSaved = await cacheWorkbook(
+            copy,
+            buildSyncMeta(copy, 'failed', {
+              pendingCreate: false,
+              lastError: 'SYNC_CONFLICT',
+            })
+          );
+          markPending(copy, {
+            status: 'conflict',
+            unknown: false,
+            pendingCreate: false,
+            error: 'SYNC_CONFLICT',
+            localConfirmed: localSaved,
+            conflictRemoteWorkbook: structuredClone(existingOnDisk.workbook),
+          });
+          set(saveFlags());
+          get().showToast(t('store.sync.conflictPreserved'));
+          return {
+            ok: false,
+            workbookId: copy.id,
+            workbook: copy,
+            diskStatus: 'unknown',
+            localSaved,
+            outcome: 'unknown',
+            error: 'SYNC_CONFLICT',
+          };
+        }
+      } else {
+        // Confirmed not-found on disk -> safe to write with the SAME workbook ID.
+        const res = await saveWorkbookDetailed(copy);
+        disk = res.disk;
+        localSaved = res.localSaved;
+      }
+    } else {
+      const res = await saveWorkbookDetailed(copy);
+      disk = res.disk;
+      localSaved = res.localSaved;
+    }
+
+    if (disk.status === 'synced') {
+      const existingPending = pending.get(copy.id);
+      if (existingPending?.timer) clearTimeout(existingPending.timer);
+      pending.delete(copy.id);
+      const saveStateEntry: WorkbookSaveStateEntry = {
+        workbookId: copy.id,
+        status: 'saved',
+        generation: 0,
+        diskConfirmed: true,
+        localConfirmed: localSaved,
+        error: null,
+      };
+      await saveLastWorkbookId(copy.id);
+      const list = [
+        summarizeWorkbook(copy),
+        ...get().workbookList.filter((item) => item.id !== copy.id),
+      ];
+      activateWorkbookInState(copy, {
+        syncedBase: copy,
+        saveStateEntry,
+        extraState: {
+          ...options.extraActivateState,
+          workbookList: list,
+          diskWorkbooksDir: getLastDiskWorkbooksDir() ?? get().diskWorkbooksDir,
+        },
+      });
+      const outcomeKind: CreateWorkbookOutcomeKind = localSaved ? 'both-succeeded' : 'disk-only';
+      get().showToast(localSaved ? toasts.both : toasts.diskOnly);
+      return {
+        ok: true,
+        workbookId: copy.id,
+        workbook: copy,
+        diskStatus: 'synced',
+        localSaved,
+        outcome: outcomeKind,
+        error: null,
+      };
+    }
+
+    if (disk.status === 'unknown') {
+      if (localSaved) {
+        markPending(copy, {
+          status: 'unconfirmed',
+          unknown: true,
+          pendingCreate: true,
+          error: disk.message,
+          localConfirmed: true,
+        });
+        set(saveFlags());
+      }
+      get().showToast(toasts.unknown);
+      return {
+        ok: false,
+        workbookId: copy.id,
+        workbook: copy,
+        diskStatus: 'unknown',
+        localSaved,
+        outcome: 'unknown',
+        error: disk.message,
+      };
+    }
+
+    // disk.status === 'failed'
+    const tooLarge = disk.code === 'PAYLOAD_TOO_LARGE';
+    if (localSaved) {
+      const entry = markPending(copy, {
+        status: 'local-only',
+        unknown: false,
+        pendingCreate: true,
+        error: tooLarge ? 'PAYLOAD_TOO_LARGE' : disk.message,
+        localConfirmed: true,
+      });
+      await saveLastWorkbookId(copy.id);
+      const list = [
+        summarizeWorkbook(copy),
+        ...get().workbookList.filter((item) => item.id !== copy.id),
+      ];
+      activateWorkbookInState(copy, {
+        syncedBase: null,
+        saveStateEntry: toSaveStateEntry(copy.id, entry),
+        extraState: {
+          ...options.extraActivateState,
+          workbookList: list,
+          diskWorkbooksDir: getLastDiskWorkbooksDir() ?? get().diskWorkbooksDir,
+        },
+      });
+      get().showToast(tooLarge ? t('store.sync.payloadTooLarge') : toasts.localOnly);
+      return {
+        ok: true,
+        workbookId: copy.id,
+        workbook: copy,
+        diskStatus: 'failed',
+        localSaved: true,
+        outcome: 'local-only',
+        error: disk.message,
+      };
+    }
+
+    // Dual failure: neither disk nor IndexedDB persisted anything!
+    // Keep source workbook & source snapshot untouched; do NOT inherit source diskSynced!
+    get().showToast(tooLarge ? t('store.sync.payloadTooLarge') : toasts.dualFailed);
+    return {
+      ok: false,
+      workbookId: copy.id,
+      workbook: copy,
+      diskStatus: 'failed',
+      localSaved: false,
+      outcome: 'dual-failed',
+      error: disk.message,
+    };
   };
 
   const triggerMetadataFetch = (
@@ -940,6 +2323,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     measuredSizes: {},
     measureEpoch: 0,
     saveStatus: 'idle',
+    saveState: 'idle',
+    workbookSaveStates: {},
+    listLoadError: null,
     hasPendingSave: false,
     diskSynced: false,
     diskWorkbooksDir: null,
@@ -966,24 +2352,85 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         : state.openWorkbooks[remoteWb.id];
       const currentRev = currentLocal?.revision ?? 0;
       const incomingRev = remoteWb.revision ?? 0;
+      const pendingEntry = pending.get(remoteWb.id);
 
-      // Ignore stale revisions unless explicitly forced by a newer op
-      if (incomingRev > 0 && incomingRev <= currentRev) {
+      // Ignore stale older revisions unless local is dirty and needs conflict inspection on equal rev.
+      if (incomingRev > 0 && incomingRev < currentRev) {
+        return;
+      }
+      if (incomingRev > 0 && incomingRev === currentRev && !pendingEntry) {
         return;
       }
 
       let adoptedWb = remoteWb;
       let mergedWithLocal = false;
 
-      // If this tab has unsaved local edits in flight for the SAME workbook, run 3-way topic merge!
-      if (isCurrentActive && state.hasPendingSave && currentLocal) {
+      // Peer updates can arrive for a dirty active OR background tab.
+      if (pendingEntry && currentLocal) {
+        // Identical content already on server -> reconcile cleanly without duplicate apply!
+        if (areWorkbooksContentEqual(remoteWb, currentLocal)) {
+          if (pendingEntry.timer) clearTimeout(pendingEntry.timer);
+          pending.delete(remoteWb.id);
+          const cleanWb = { ...remoteWb, revision: Math.max(incomingRev, currentRev) };
+          void cacheWorkbookWithMeta(
+            cleanWb,
+            buildSyncMeta(cleanWb, 'synced', {
+              diskConfirmedRevision: cleanWb.revision ?? 1,
+              diskConfirmedHash: computeWorkbookContentHash(cleanWb),
+            })
+          ).then((localSaved) => {
+            const info = get().workbookSaveStates[cleanWb.id];
+            if (localSaved && !pending.has(cleanWb.id) && get().openWorkbooks[cleanWb.id] === cleanWb && info) {
+              set(saveFlags({ [cleanWb.id]: { ...info, localConfirmed: true } }));
+            }
+          });
+          set((s) => ({
+            workbook: isCurrentActive ? cleanWb : s.workbook,
+            openWorkbooks: { ...s.openWorkbooks, [cleanWb.id]: cleanWb },
+            syncedBaseWorkbooks: { ...s.syncedBaseWorkbooks, [cleanWb.id]: structuredClone(cleanWb) },
+            ...saveFlags({
+              [cleanWb.id]: {
+                workbookId: cleanWb.id,
+                status: 'saved',
+                generation: pendingEntry.version,
+                diskConfirmed: true,
+                localConfirmed: false,
+                error: null,
+              },
+            }),
+          }));
+          return;
+        }
+
         const baseWb = state.syncedBaseWorkbooks[remoteWb.id] ?? null;
+        if (baseWb && incomingRev === baseWb.revision && areWorkbooksContentEqual(baseWb, remoteWb)) return;
+        if (
+          pendingEntry.deletedOnDisk ||
+          pendingEntry.status === 'conflict' ||
+          hasTrueMergeConflict(baseWb, currentLocal, remoteWb)
+        ) {
+          // True conflict or missing base: preserve BOTH versions, block auto-push, NEVER overwrite local or disk!
+          if (pendingEntry.timer) {
+            clearTimeout(pendingEntry.timer);
+            pendingEntry.timer = null;
+          }
+          pendingEntry.status = 'conflict';
+          pendingEntry.error = 'SYNC_CONFLICT';
+          pendingEntry.conflictRemoteWorkbook = structuredClone(remoteWb);
+          void cacheVersion(pendingEntry, currentLocal, pendingEntry.version, 'failed', 'SYNC_CONFLICT');
+          // Until the user resolves the conflict, the peer's version is not our base.
+          set(saveFlags());
+          if (isCurrentActive) {
+            get().showToast(t('store.sync.conflictPreserved'));
+          }
+          return;
+        }
+
+        // Provably non-overlapping edits -> lossless 3-way merge, keep pending until confirmed pushed!
         const mergedRes = mergeWorkbooksThreeWay(baseWb, currentLocal, remoteWb);
         adoptedWb = { ...mergedRes.merged, revision: incomingRev || mergedRes.merged.revision };
         mergedWithLocal = mergedRes.hadConflictMerge;
       }
-
-      void saveWorkbookLocalCache(adoptedWb);
 
       set((s) => {
         const summary = summarizeWorkbook(adoptedWb);
@@ -1025,6 +2472,19 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         };
       });
 
+      if (pendingEntry) {
+        scheduleSave(adoptedWb);
+      } else {
+        void cacheWorkbookWithMeta(
+          adoptedWb,
+          buildSyncMeta(adoptedWb, 'synced', {
+            diskConfirmedRevision: adoptedWb.revision ?? 1,
+            diskConfirmedHash: computeWorkbookContentHash(adoptedWb),
+          }),
+          { preservePending: true }
+        );
+      }
+
       // Trigger link metadata fetching for any links added by MCP Agents
       if (options.addedLinks && options.addedLinks.length > 0) {
         for (const item of options.addedLinks) {
@@ -1057,18 +2517,157 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       }
     },
 
-    flushPendingSave: async (useBeacon = false) => {
-      if (saveTimer) {
-        clearTimeout(saveTimer);
-        saveTimer = null;
+    flushPendingSave: async (unloading = false) => {
+      const state = get();
+      const id = state.workbook.id;
+      // A caller can seed a dirty active workbook before any save is scheduled.
+      const tracked = pending.has(id) || [...pending.keys()].some((key) => state.openWorkbooks[key]);
+      if ((!pending.size && state.hasPendingSave) || (!tracked && state.saveStatus === 'saving')) {
+        markPending(state.workbook);
       }
-      const { hasPendingSave, saveStatus, workbook } = get();
-      if (!hasPendingSave && saveStatus !== 'saving') return;
+      if (unloading) {
+        await Promise.allSettled(
+          [...pending.values()]
+            .filter((entry) => !entry.deletedOnDisk && entry.status !== 'conflict')
+            .map((entry) => flushEntry(entry, true))
+        );
+      } else {
+        const entry = pending.get(id);
+        if (entry && !entry.deletedOnDisk && entry.status !== 'conflict') {
+          await flushEntry(entry);
+        }
+      }
+    },
 
-      if (useBeacon) {
-        flushWorkbookBeacon(workbook);
+    retryPendingSave: async (workbookId) => {
+      const state = get();
+      if (state.listLoadError && (!workbookId || !pending.has(workbookId))) {
+        await get().initApp();
+        if (get().listLoadError) return false;
+        if (!workbookId || !pending.has(workbookId)) {
+          return pending.size === 0;
+        }
       }
-      await performSaveNow(workbook);
+      if (workbookId) {
+        const entry = pending.get(workbookId);
+        if (!entry || entry.deletedOnDisk || entry.status === 'conflict') return false;
+        return flushEntry(entry, false);
+      }
+      const entries = [...pending.values()].filter(
+        (entry) => !entry.deletedOnDisk && entry.status !== 'conflict'
+      );
+      if (entries.length === 0) return true;
+      const results = await Promise.all(entries.map((entry) => flushEntry(entry, false)));
+      return results.every(Boolean);
+    },
+
+    exportRecoveryWorkbook: (workbookId, which = 'local') => {
+      const state = get();
+      const id = workbookId ?? state.workbook.id;
+      const saveInfo = state.workbookSaveStates[id];
+      const wb =
+        which === 'remote'
+          ? saveInfo?.conflictRemoteWorkbook ?? null
+          : saveInfo?.conflictLocalWorkbook ??
+            pending.get(id)?.latest ??
+            state.openWorkbooks[id] ??
+            (state.workbook.id === id ? state.workbook : null);
+      if (!wb) return false;
+      exportWorkbookToJson(wb);
+      return true;
+    },
+
+    saveConflictLocalAsNew: async (workbookId) => {
+      const state = get();
+      const saveInfo = state.workbookSaveStates[workbookId];
+      const localDraft =
+        saveInfo?.conflictLocalWorkbook ??
+        pending.get(workbookId)?.latest ??
+        state.openWorkbooks[workbookId] ??
+        (state.workbook.id === workbookId ? state.workbook : null);
+      if (!localDraft) return null;
+      const now = Date.now();
+      const copy: Workbook = {
+        ...structuredClone(localDraft),
+        id: createWorkbookId(),
+        revision: 1,
+        name: t('workbook.copyName', { name: localDraft.name }),
+        createdAt: now,
+        updatedAt: now,
+      };
+      return persistNewWorkbook(copy, {
+        both: t('store.workbook.duplicated', { name: copy.name }),
+        diskOnly: t('store.workbook.createdDiskOnly', { name: copy.name }),
+        localOnly: t('store.workbook.createdLocalOnly', { name: copy.name }),
+        unknown: t('store.workbook.createdUnconfirmed', { name: copy.name }),
+        dualFailed: t('store.workbook.createFailed', { name: copy.name }),
+      });
+    },
+
+    adoptConflictRemoteWorkbook: async (workbookId) => {
+      const state = get();
+      const saveInfo = state.workbookSaveStates[workbookId];
+      const remoteWb =
+        saveInfo?.conflictRemoteWorkbook ?? pending.get(workbookId)?.conflictRemoteWorkbook ?? null;
+      if (!remoteWb) return;
+      const entry = pending.get(workbookId);
+      if (entry?.timer) clearTimeout(entry.timer);
+      pending.delete(workbookId);
+      const localSaved = await cacheWorkbookWithMeta(
+        remoteWb,
+        buildSyncMeta(remoteWb, 'synced', {
+          diskConfirmedRevision: remoteWb.revision ?? 1,
+          diskConfirmedHash: computeWorkbookContentHash(remoteWb),
+        })
+      );
+      if (pending.has(workbookId)) return;
+      set((s) => {
+        const isCurrent = s.workbook.id === workbookId;
+        const summary = summarizeWorkbook(remoteWb);
+        const others = s.workbookList.filter((item) => item.id !== workbookId);
+        return {
+          ...(isCurrent ? { workbook: remoteWb, measureEpoch: s.measureEpoch + 1 } : {}),
+          openWorkbooks: { ...s.openWorkbooks, [workbookId]: remoteWb },
+          syncedBaseWorkbooks: { ...s.syncedBaseWorkbooks, [workbookId]: structuredClone(remoteWb) },
+          workbookList: [summary, ...others].sort((a, b) => b.updatedAt - a.updatedAt),
+          ...saveFlags({
+            [workbookId]: {
+              workbookId,
+              status: 'saved',
+              generation: 0,
+              diskConfirmed: true,
+              localConfirmed: localSaved,
+              error: null,
+            },
+          }),
+        };
+      });
+      get().showToast(t('store.sync.adoptedDiskVersion'));
+    },
+
+    dismissLegacyCacheBackup: async (workbookId) => {
+      const state = get();
+      const current = state.openWorkbooks[workbookId] ?? (state.workbook.id === workbookId ? state.workbook : null);
+      if (!current) return;
+      const localSaved = await cacheWorkbookWithMeta(
+        current,
+        buildSyncMeta(current, 'synced', {
+          diskConfirmedRevision: current.revision ?? 1,
+          diskConfirmedHash: computeWorkbookContentHash(current),
+        })
+      );
+      set(
+        saveFlags({
+          [workbookId]: {
+            workbookId,
+            status: 'saved',
+            generation: 0,
+            diskConfirmed: true,
+            localConfirmed: localSaved,
+            error: null,
+          },
+        })
+      );
     },
 
     beginAgentTask: () =>
@@ -1081,14 +2680,16 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
     createSafetySnapshot: async (trigger, label, options = {}) => {
       // Synchronously clone BEFORE any await so pre-write backups capture exact pre-mutation state
-      const targetWb = structuredClone(options.workbookOverride ?? get().workbook);
+      const original = options.workbookOverride ?? get().workbook;
       try {
+        const targetWb = structuredClone(original);
         const res = await createWorkbookSnapshot({
           workbook: targetWb,
           trigger,
           label,
           pinned: options.pinned,
         });
+        if (get().workbook.id !== original.id) return res.meta;
         if (!res.skipped) {
           set((state) => ({ historySeq: state.historySeq + 1 }));
         }
@@ -1096,32 +2697,62 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           get().showToast(
             res.skipped
               ? t('store.history.unchanged')
-              : t('store.history.created', { label: res.meta.label })
+              : res.diskBacked
+                ? t('store.history.created', { label: res.meta.label })
+                : t('store.history.createdLocal', { label: res.meta.label })
           );
         }
         return res.meta;
-      } catch {
-        if (!options.silent) {
-          get().showToast(t('store.history.createFailed'));
+      } catch (err) {
+        if (!options.silent && get().workbook.id === original.id) {
+          if (err instanceof HistoryApiError) {
+            if (err.code === 'PAYLOAD_TOO_LARGE' || err.status === 413) {
+              const limitMb = Math.max(
+                1,
+                Math.round((err.maxBytes ?? 25 * 1024 * 1024) / (1024 * 1024))
+              );
+              get().showToast(t('store.history.payloadTooLarge', { limitMb }));
+            } else if (err.code === 'SNAPSHOT_RESULT_UNKNOWN') {
+              get().showToast(t('store.history.createUnconfirmed'));
+            } else {
+              get().showToast(t('store.history.createFailedDetail', { reason: err.message }));
+            }
+          } else {
+            get().showToast(t('store.history.createFailed'));
+          }
         }
         return null;
       }
     },
 
     restoreFromSnapshot: async (snapshot) => {
-      await get().flushPendingSave();
       const currentWb = get().workbook;
-      // Always capture a pre-restore safety point so restoration itself is 100% reversible
-      await get().createSafetySnapshot(
-        'pre-restore',
-        t('store.history.preRestoreLabel', { label: snapshot.meta.label }),
-        { silent: true, workbookOverride: currentWb }
-      );
+      let safetyPoint: WorkbookSnapshotMeta | null = null;
+      try {
+        safetyPoint = await get().createSafetySnapshot(
+          'pre-restore',
+          t('store.history.preRestoreLabel', { label: snapshot.meta.label }),
+          { silent: true, workbookOverride: currentWb }
+        );
+      } catch {
+        safetyPoint = null;
+      }
+      if (get().workbook.id !== currentWb.id) return;
+      if (!safetyPoint) {
+        get().showToast(t('store.history.restoreSafetyFailed'));
+        return;
+      }
 
+      // A confirmed safety point now exists, so pending writes cannot precede that protection.
+      if (get().workbook.sheets !== currentWb.sheets || get().workbook.updatedAt !== currentWb.updatedAt) return;
+      await get().flushPendingSave();
+      if (get().workbook.id !== currentWb.id || get().workbook.sheets !== currentWb.sheets ||
+          get().workbook.updatedAt !== currentWb.updatedAt) return;
+      const currentAfterSave = get().workbook;
       const restored: Workbook = {
         ...structuredClone(snapshot.workbook),
-        id: currentWb.id,
-        revision: currentWb.revision ?? 0,
+        id: currentAfterSave.id,
+        revision: currentAfterSave.revision ?? 0,
         updatedAt: Date.now(),
       };
       const targetSheet = getActiveSheet(restored);
@@ -1130,7 +2761,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       set((state) => ({
         workbook: restored,
         openWorkbooks: { ...state.openWorkbooks, [restored.id]: restored },
-        past: [...state.past.slice(-(MAX_HISTORY - 1)), currentWb],
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), currentAfterSave],
         future: [],
         selectedTopicId: restoredSelectedId,
         selectedTopicIds: restoredSelectedId ? [restoredSelectedId] : [],
@@ -1142,30 +2773,38 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         historySeq: state.historySeq + 1,
       }));
 
-      await performSaveNow(restored);
+      const saved = await flushEntry(markPending(restored));
+      if (get().workbook.id !== restored.id) return;
+      if (!saved) {
+        get().showToast(t('store.history.restoreSaveFailed'));
+        return;
+      }
       get().showToast(t('store.history.restored', { label: snapshot.meta.label }));
     },
 
-    saveSnapshotAsNewWorkbook: async (snapshot) => {
-      await get().flushPendingSave();
+    saveSnapshotAsNewWorkbook: async (snapshot, options = {}) => {
       const now = Date.now();
-      const copy: Workbook = {
-        ...structuredClone(snapshot.workbook),
-        id: createWorkbookId(),
-        name: t('workbook.snapshotCopyName', { name: snapshot.workbook.name }),
-        createdAt: now,
-        updatedAt: now,
-      };
-      const saveRes = await saveWorkbook(copy);
-      await saveLastWorkbookId(copy.id);
-      activateWorkbookInState(copy, {
-        extraState: {
-          workbookList: [summarizeWorkbook(copy), ...get().workbookList],
-          diskSynced: saveRes.diskSynced || get().diskSynced,
-          diskWorkbooksDir: getLastDiskWorkbooksDir() ?? get().diskWorkbooksDir,
+      const copy: Workbook = options.reuseWorkbook
+        ? structuredClone(options.reuseWorkbook)
+        : {
+            ...structuredClone(snapshot.workbook),
+            id: createWorkbookId(),
+            revision: 1,
+            name: t('workbook.snapshotCopyName', { name: snapshot.workbook.name }),
+            createdAt: now,
+            updatedAt: now,
+          };
+      return persistNewWorkbook(
+        copy,
+        {
+          both: t('store.history.savedAsNew', { name: copy.name }),
+          diskOnly: t('store.history.savedAsNewDiskOnly', { name: copy.name }),
+          localOnly: t('store.history.savedAsNewLocalOnly', { name: copy.name }),
+          unknown: t('store.history.savedAsNewUnconfirmed', { name: copy.name }),
+          dualFailed: t('store.history.savedAsNewFailed', { name: copy.name }),
         },
-      });
-      get().showToast(t('store.history.savedAsNew', { name: copy.name }));
+        { reconcileBeforeWrite: Boolean(options.reuseWorkbook) }
+      );
     },
 
     showToast: (message) => {
@@ -1198,7 +2837,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       }
 
       // Lightweight startup (~4 KB summaries + bridge active ID instead of downloading tens of MB)
-      const [{ summaries, diskAvailable, diskIds }, hostActiveId, lastId, persistedTabIds] =
+      const [{ summaries, diskAvailable, diskIds, diskError }, hostActiveId, lastId, persistedTabIds] =
         await Promise.all([
           listWorkbookSummaries(),
           fetchHostActiveWorkbookId(),
@@ -1207,22 +2846,59 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         ]);
 
       if (summaries.length === 0) {
-        const welcome = createWelcomeWorkbook(getActiveLocale());
-        // Only persist welcome workbook to disk when server is confirmed online with 0 files
-        const saveRes = diskAvailable
-          ? await saveWorkbook(welcome)
-          : (await saveWorkbookLocalCache(welcome), { diskSynced: false });
-        if (diskAvailable) {
-          await saveLastWorkbookId(welcome.id);
-          await saveOpenWorkbookIds([welcome.id]);
+        if (!diskAvailable) {
+          // List failed AND no cached workbooks in IndexedDB:
+          // NEVER initialize or persist a local welcome workbook; keep a retryable failure state.
+          const loadErr = diskError ?? 'LIST_LOAD_FAILED';
+          set({
+            initialized: true,
+            workbook: initialWb,
+            workbookList: [],
+            openWorkbookIds: [],
+            openWorkbooks: {},
+            syncedBaseWorkbooks: {},
+            workbookRuntimes: {},
+            leftWorkbookId: initialWb.id,
+            rightWorkbookId: null,
+            activePane: 'left',
+            selectedTopicId: getActiveSheet(initialWb).rootTopicId,
+            selectedTopicIds: [getActiveSheet(initialWb).rootTopicId],
+            editingTopicId: null,
+            past: [],
+            future: [],
+            measuredSizes: {},
+            measureEpoch: get().measureEpoch + 1,
+            listLoadError: loadErr,
+            saveStatus: 'idle',
+            saveState: 'failed',
+            workbookSaveStates: {
+              [initialWb.id]: {
+                workbookId: initialWb.id,
+                status: 'failed',
+                generation: 0,
+                diskConfirmed: false,
+                localConfirmed: false,
+                error: loadErr,
+              },
+            },
+            hasPendingSave: false,
+            diskSynced: false,
+            diskWorkbooksDir: getLastDiskWorkbooksDir(),
+          });
+          return;
         }
+        // Normal complete empty list from healthy disk -> preserve existing welcome-workbook initialization.
+        const welcome = createWelcomeWorkbook(getActiveLocale());
+        const welcomeSaveState = await saveInitialWorkbook(welcome);
+        await saveLastWorkbookId(welcome.id);
+        await saveOpenWorkbookIds([welcome.id]);
         set({
           initialized: true,
           workbook: welcome,
           workbookList: [summarizeWorkbook(welcome)],
           openWorkbookIds: [welcome.id],
           openWorkbooks: { [welcome.id]: welcome },
-          syncedBaseWorkbooks: { [welcome.id]: structuredClone(welcome) },
+          syncedBaseWorkbooks: welcomeSaveState.diskConfirmed ? { [welcome.id]: structuredClone(welcome) } : {},
           workbookRuntimes: {},
           leftWorkbookId: welcome.id,
           rightWorkbookId: null,
@@ -1233,9 +2909,12 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           future: [],
           measuredSizes: {},
           measureEpoch: get().measureEpoch + 1,
-          saveStatus: 'saved',
-          hasPendingSave: false,
-          diskSynced: saveRes.diskSynced,
+          listLoadError: null,
+          saveStatus: welcomeSaveState.diskConfirmed ? 'saved' : 'idle',
+          saveState: welcomeSaveState.status,
+          workbookSaveStates: { [welcome.id]: welcomeSaveState },
+          hasPendingSave: !welcomeSaveState.diskConfirmed,
+          diskSynced: welcomeSaveState.diskConfirmed,
           diskWorkbooksDir: getLastDiskWorkbooksDir(),
         });
         return;
@@ -1267,52 +2946,97 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         targetId = summaries[0].id;
       }
 
-      let active = targetId ? await loadWorkbook(targetId) : null;
-      if (!active && hasValidId(hostActiveId) && hostActiveId !== targetId) {
-        active = await loadWorkbook(hostActiveId);
+      let activeLoaded = targetId ? await reconcileLoadedWorkbook(targetId) : null;
+      if (!activeLoaded && hasValidId(hostActiveId) && hostActiveId !== targetId) {
+        activeLoaded = await reconcileLoadedWorkbook(hostActiveId);
       }
-      if (!active) {
+      if (!activeLoaded) {
         for (const s of summaries) {
           if (s.id === targetId) continue;
-          const candidate = await loadWorkbook(s.id);
+          const candidate = await reconcileLoadedWorkbook(s.id);
           if (candidate) {
-            active = candidate;
+            activeLoaded = candidate;
             break;
           }
         }
       }
-      if (!active) {
-        active = createWelcomeWorkbook(getActiveLocale());
+      if (!activeLoaded) {
+        // Every listed workbook failed to read and no local cache was readable -> keep retryable failure state without creating welcome file.
+        const loadErr = diskError ?? 'WORKBOOK_LOAD_FAILED';
+        set({
+          initialized: true,
+          workbook: initialWb,
+          workbookList: summaries,
+          openWorkbookIds: [],
+          openWorkbooks: {},
+          syncedBaseWorkbooks: {},
+          workbookRuntimes: {},
+          leftWorkbookId: initialWb.id,
+          rightWorkbookId: null,
+          activePane: 'left',
+          selectedTopicId: getActiveSheet(initialWb).rootTopicId,
+          selectedTopicIds: [getActiveSheet(initialWb).rootTopicId],
+          editingTopicId: null,
+          past: [],
+          future: [],
+          measuredSizes: {},
+          measureEpoch: get().measureEpoch + 1,
+          listLoadError: loadErr,
+          saveStatus: 'idle',
+          saveState: 'failed',
+          workbookSaveStates: {
+            [initialWb.id]: {
+              workbookId: initialWb.id,
+              status: 'failed',
+              generation: 0,
+              diskConfirmed: false,
+              localConfirmed: false,
+              error: loadErr,
+            },
+          },
+          hasPendingSave: false,
+          diskSynced: false,
+          diskWorkbooksDir: getLastDiskWorkbooksDir(),
+        });
+        return;
       }
+      let active: Workbook = activeLoaded.workbook;
+      const activeBase: Workbook | null = activeLoaded.baseWorkbook;
+      const activeSaveEntry: WorkbookSaveStateEntry = activeLoaded.saveStateEntry;
 
       // Apply optional `?sheet=<sheetId>` deep-link target if it exists in this workbook
       if (urlSheetId && active.sheets.some((s) => s.id === urlSheetId)) {
         active = { ...active, activeSheetId: urlSheetId };
       }
 
-      // Cache loaded active workbook in IDB for fast offline availability
-      void saveWorkbookLocalCache(active);
-
-      // B6: Restore previously open workbook tabs across Ctrl+R / browser restarts (load on demand)
+      // B6: Restore previously open workbook tabs across Ctrl+R / browser restarts (load via shared reconciliation)
       const restoredTabCandidates = persistedTabIds.filter(
-        (id) => id !== active!.id && summaryById.has(id)
+        (id) => id !== active.id && summaryById.has(id)
       );
       const loadedOtherTabs = await Promise.all(
-        restoredTabCandidates.slice(0, 8).map((id) => loadWorkbook(id))
+        restoredTabCandidates.slice(0, 8).map((id) => reconcileLoadedWorkbook(id))
       );
 
       const restoredOpenIds: string[] = [active.id];
       const restoredOpenWorkbooks: Record<string, Workbook> = {
         [active.id]: active,
       };
-      const restoredSyncedBase: Record<string, Workbook> = {
-        [active.id]: structuredClone(active),
+      const restoredSyncedBase: Record<string, Workbook> = {};
+      if (activeBase) {
+        restoredSyncedBase[active.id] = structuredClone(activeBase);
+      }
+      const restoredSaveStates: Record<string, WorkbookSaveStateEntry> = {
+        [active.id]: activeSaveEntry,
       };
-      for (const tabWb of loadedOtherTabs) {
-        if (tabWb && !restoredOpenWorkbooks[tabWb.id]) {
-          restoredOpenIds.push(tabWb.id);
-          restoredOpenWorkbooks[tabWb.id] = tabWb;
-          restoredSyncedBase[tabWb.id] = structuredClone(tabWb);
+      for (const tabLoaded of loadedOtherTabs) {
+        if (tabLoaded && !restoredOpenWorkbooks[tabLoaded.workbook.id]) {
+          const tid = tabLoaded.workbook.id;
+          restoredOpenIds.push(tid);
+          restoredOpenWorkbooks[tid] = tabLoaded.workbook;
+          if (tabLoaded.baseWorkbook) {
+            restoredSyncedBase[tid] = structuredClone(tabLoaded.baseWorkbook);
+          }
+          restoredSaveStates[tid] = tabLoaded.saveStateEntry;
         }
       }
 
@@ -1334,6 +3058,19 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const initSelectedId = hasRootTopic(getActiveSheet(active))
         ? getActiveSheet(active).rootTopicId
         : null;
+
+      for (const [pid, pEntry] of pending.entries()) {
+        restoredSaveStates[pid] = toSaveStateEntry(pid, pEntry);
+      }
+      const initSaveState = deriveGlobalSaveState(restoredSaveStates, active.id, true);
+      const initHasPending = pending.size > 0;
+      const initHasBlockedOrErrored = [...pending.values()].some(
+        (entry) => Boolean(entry.error) || entry.status === 'conflict' || entry.deletedOnDisk
+      );
+      // NEVER infer diskSynced from directory existence; require confirmed zero-pending & diskConfirmed active state.
+      const initDiskSynced =
+        !initHasPending && initSaveState === 'saved' && activeSaveEntry.diskConfirmed;
+
       set({
         initialized: true,
         workbook: active,
@@ -1352,60 +3089,55 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         future: [],
         measuredSizes: {},
         measureEpoch: get().measureEpoch + 1,
-        saveStatus: 'saved',
-        hasPendingSave: false,
-        diskSynced: Boolean(getLastDiskWorkbooksDir()),
+        saveStatus: !initHasPending
+          ? (initSaveState === 'saved' ? 'saved' : 'idle')
+          : initHasBlockedOrErrored
+            ? 'idle'
+            : 'saving',
+        saveState: initSaveState,
+        workbookSaveStates: restoredSaveStates,
+        listLoadError: diskAvailable ? null : (diskError ?? 'LIST_LOAD_FAILED'),
+        hasPendingSave: initHasPending,
+        diskSynced: initDiskSynced && diskAvailable,
         diskWorkbooksDir: getLastDiskWorkbooksDir(),
       });
     },
 
     createNewWorkbook: async (name) => {
-      await get().flushPendingSave();
       const wb = createBlankWorkbook(
         name || t('workbook.untitledNumbered', { index: get().workbookList.length + 1 })
       );
-      const saveRes = await saveWorkbook(wb);
-      await saveLastWorkbookId(wb.id);
-      activateWorkbookInState(wb, {
-        extraState: {
-          workbookList: [summarizeWorkbook(wb), ...get().workbookList],
-          diskSynced: saveRes.diskSynced || get().diskSynced,
-          diskWorkbooksDir: getLastDiskWorkbooksDir() ?? get().diskWorkbooksDir,
-        },
+      wb.revision = 1;
+      return persistNewWorkbook(wb, {
+        both: t('store.workbook.created', { name: wb.name }),
+        diskOnly: t('store.workbook.createdDiskOnly', { name: wb.name }),
+        localOnly: t('store.workbook.createdLocalOnly', { name: wb.name }),
+        unknown: t('store.workbook.createdUnconfirmed', { name: wb.name }),
+        dualFailed: t('store.workbook.createFailed', { name: wb.name }),
       });
-      get().showToast(t('store.workbook.created', { name: wb.name }));
     },
 
     createWorkbookFromTemplate: async (templateId) => {
-      await get().flushPendingSave();
       const tpl =
         getJotbrinkTemplateById(templateId, getActiveLocale()) ??
         JOTBRINK_TEMPLATES.find((item) => item.id === templateId);
-      if (!tpl) return;
+      if (!tpl) return null;
       const wb = tpl.build();
-      const saveRes = await saveWorkbook(wb);
-      await saveLastWorkbookId(wb.id);
-      activateWorkbookInState(wb, {
-        extraState: {
-          workbookList: [summarizeWorkbook(wb), ...get().workbookList],
-          viewMode: 'canvas',
-          diskSynced: saveRes.diskSynced || get().diskSynced,
-          diskWorkbooksDir: getLastDiskWorkbooksDir() ?? get().diskWorkbooksDir,
+      wb.revision = 1;
+      return persistNewWorkbook(
+        wb,
+        {
+          both: t('store.workbook.createdFromTemplate', { name: wb.name }),
+          diskOnly: t('store.workbook.createdDiskOnly', { name: wb.name }),
+          localOnly: t('store.workbook.createdLocalOnly', { name: wb.name }),
+          unknown: t('store.workbook.createdUnconfirmed', { name: wb.name }),
+          dualFailed: t('store.workbook.createFailed', { name: wb.name }),
         },
-      });
-      get().showToast(t('store.workbook.createdFromTemplate', { name: wb.name }));
+        { extraActivateState: { viewMode: 'canvas' } }
+      );
     },
 
-    openWorkbook: async (id) => {
-      await get().flushPendingSave();
-      const state = get();
-      if (state.workbook.id === id) return;
-      const cached = state.openWorkbooks[id];
-      const loaded = cached ?? (await loadWorkbook(id));
-      if (!loaded) return;
-      await saveLastWorkbookId(loaded.id);
-      activateWorkbookInState(loaded);
-    },
+    openWorkbook: (id) => switchToWorkbook(id),
 
     switchWorkbookTab: async (id) => {
       const state = get();
@@ -1432,14 +3164,17 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     },
 
     closeWorkbookTab: async (id) => {
-      const state = get();
+      let state = get();
       if (state.openWorkbookIds.length <= 1) {
         get().showToast(t('store.workbook.keepOneTab'));
         return;
       }
-      if (state.workbook.id === id) {
-        await get().flushPendingSave();
-      }
+      const entry = pending.get(id);
+      if (entry) await flushEntry(entry);
+      state = get();
+      if (pending.get(id)?.inFlight || pending.get(id)?.timer) return;
+      if (!state.openWorkbookIds.includes(id) || state.openWorkbookIds.length <= 1) return;
+      navigation++;
       const nextIds = state.openWorkbookIds.filter((item) => item !== id);
       const nextOpenWorkbooks = { ...state.openWorkbooks };
       delete nextOpenWorkbooks[id];
@@ -1448,7 +3183,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
       const fallbackId = nextIds[Math.max(0, state.openWorkbookIds.indexOf(id) - 1)] ?? nextIds[0];
       const fallbackWb = nextOpenWorkbooks[fallbackId] ?? (await loadWorkbook(fallbackId));
-      if (!fallbackWb) return;
+      if (!fallbackWb || get() !== state) return;
 
       let nextSplitMode = state.splitMode;
       let nextLeftId = state.leftWorkbookId === id ? fallbackWb.id : state.leftWorkbookId;
@@ -1465,10 +3200,13 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       }
 
       if (state.workbook.id === id) {
-        await saveLastWorkbookId(fallbackWb.id);
-        await saveOpenWorkbookIds(nextIds);
+        void saveLastWorkbookId(fallbackWb.id);
+        void saveOpenWorkbookIds(nextIds);
         const rt = nextRuntimes[fallbackWb.id];
         const sheet = getActiveSheet(fallbackWb);
+        const selected = rt?.selectedTopicId && sheet.topics[rt.selectedTopicId]
+          ? rt.selectedTopicId
+          : hasRootTopic(sheet) ? sheet.rootTopicId : null;
         set({
           workbook: fallbackWb,
           openWorkbookIds: nextIds,
@@ -1478,21 +3216,8 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           leftWorkbookId: nextLeftId,
           rightWorkbookId: nextRightId,
           activePane: nextSplitMode === 'workbook' && nextRightId === fallbackWb.id ? 'right' : 'left',
-          selectedTopicId:
-            rt?.selectedTopicId && sheet.topics[rt.selectedTopicId]
-              ? rt.selectedTopicId
-              : hasRootTopic(sheet)
-                ? sheet.rootTopicId
-                : null,
-          selectedTopicIds: (() => {
-            const sel =
-              rt?.selectedTopicId && sheet.topics[rt.selectedTopicId]
-                ? rt.selectedTopicId
-                : hasRootTopic(sheet)
-                  ? sheet.rootTopicId
-                  : null;
-            return sel ? [sel] : [];
-          })(),
+          selectedTopicId: selected,
+          selectedTopicIds: restoredSelection(rt, sheet, selected),
           focusedTopicId:
             rt?.focusedTopicId && sheet.topics[rt.focusedTopicId] ? rt.focusedTopicId : null,
           viewMode: rt?.viewMode ?? 'canvas',
@@ -1503,7 +3228,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           measureEpoch: state.measureEpoch + 1,
         });
       } else {
-        await saveOpenWorkbookIds(nextIds);
+        void saveOpenWorkbookIds(nextIds);
         set({
           openWorkbookIds: nextIds,
           openWorkbooks: nextOpenWorkbooks,
@@ -1517,10 +3242,12 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
     // Multi-Pane Split View & Independent Markdown Note Split
     setSplitMode: async (mode, options) => {
+      const request = ++navigation;
       const state = get();
       if (mode === 'off') {
         const nextNotePaneOpen = options?.keepNotePane ? state.notePaneOpen : false;
         if (state.splitMode === 'workbook' && state.activePane === 'right') {
+          void state.flushPendingSave();
           const leftWb = state.openWorkbooks[state.leftWorkbookId] ?? state.workbook;
           activateWorkbookInState(leftWb, {
             forcePane: 'left',
@@ -1559,7 +3286,11 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       }
 
       // mode === 'workbook' (Dual-Workbook Split View)
-      await get().flushPendingSave();
+      // Include pinned-note edits and background panes, without waiting on other IDs.
+      void state.flushPendingSave();
+      for (const [id, entry] of pending) {
+        if (id !== state.workbook.id && entry.timer) void flushEntry(entry);
+      }
       const freshState = get();
       const leftId = freshState.workbook.id;
       let targetRightId =
@@ -1570,8 +3301,10 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       if (!targetRightId) {
         const otherSummary = freshState.workbookList.find((w) => w.id !== leftId);
         if (otherSummary) {
-          const loaded =
-            freshState.openWorkbooks[otherSummary.id] ?? (await loadWorkbook(otherSummary.id));
+          const cached = freshState.openWorkbooks[otherSummary.id] ?? pending.get(otherSummary.id)?.latest;
+          const reconciled = cached ? null : await reconcileLoadedWorkbook(otherSummary.id);
+          const loaded = cached ?? reconciled?.workbook ?? null;
+          if (request !== navigation) return;
           if (loaded) {
             targetRightId = loaded.id;
             set((s) => ({
@@ -1579,6 +3312,15 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
                 ? s.openWorkbookIds
                 : [...s.openWorkbookIds, loaded.id],
               openWorkbooks: { ...s.openWorkbooks, [loaded.id]: loaded },
+              ...(reconciled?.baseWorkbook
+                ? {
+                    syncedBaseWorkbooks: {
+                      ...s.syncedBaseWorkbooks,
+                      [loaded.id]: structuredClone(reconciled.baseWorkbook),
+                    },
+                  }
+                : {}),
+              ...(reconciled ? saveFlags({ [loaded.id]: reconciled.saveStateEntry }) : {}),
             }));
           }
         }
@@ -1589,7 +3331,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         activePane: 'left',
         leftWorkbookId: leftId,
         rightWorkbookId: targetRightId,
-        openWorkbooks: { ...s.openWorkbooks, [freshState.workbook.id]: freshState.workbook },
+        openWorkbooks: { ...s.openWorkbooks, [leftId]: s.workbook },
       }));
     },
 
@@ -1647,22 +3389,41 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
 
     setRightWorkbookId: async (workbookId) => {
       const state = get();
-      const loaded = state.openWorkbooks[workbookId] ?? (await loadWorkbook(workbookId));
-      if (!loaded) return;
+      const request = ++navigation;
+      const cached = state.openWorkbooks[workbookId] ?? pending.get(workbookId)?.latest;
+      const reconciled = cached ? null : await reconcileLoadedWorkbook(workbookId);
+      const loaded = cached ?? reconciled?.workbook ?? null;
+      if (!loaded || request !== navigation) return;
       set((s) => ({
         openWorkbookIds: s.openWorkbookIds.includes(loaded.id)
           ? s.openWorkbookIds
           : [...s.openWorkbookIds, loaded.id],
         openWorkbooks: { ...s.openWorkbooks, [loaded.id]: loaded },
         rightWorkbookId: loaded.id,
+        ...(reconciled?.baseWorkbook
+          ? {
+              syncedBaseWorkbooks: {
+                ...s.syncedBaseWorkbooks,
+                [loaded.id]: structuredClone(reconciled.baseWorkbook),
+              },
+            }
+          : {}),
+        ...(reconciled ? saveFlags({ [loaded.id]: reconciled.saveStateEntry }) : {}),
       }));
       if (get().activePane === 'right') {
-        await saveLastWorkbookId(loaded.id);
-        activateWorkbookInState(loaded, { forcePane: 'right' });
+        void get().flushPendingSave();
+        activateWorkbookInState(loaded, {
+          forcePane: 'right',
+          ...(reconciled
+            ? { syncedBase: reconciled.baseWorkbook, saveStateEntry: reconciled.saveStateEntry }
+            : {}),
+        });
+        void saveLastWorkbookId(loaded.id);
       }
     },
 
     setActivePane: async (pane, selectTopicId) => {
+      navigation++;
       const state = get();
       if (state.splitMode !== 'workbook') {
         set({
@@ -1681,17 +3442,12 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       if (state.workbook.id === targetId) {
         set({
           activePane: pane,
-          ...(selectTopicId ? { selectedTopicId: selectTopicId } : {}),
+          ...(selectTopicId ? { selectedTopicId: selectTopicId, selectedTopicIds: [selectTopicId] } : {}),
         });
         return;
       }
 
-      await get().flushPendingSave();
-      const freshState = get();
-      const targetWb = freshState.openWorkbooks[targetId] ?? (await loadWorkbook(targetId));
-      if (!targetWb) return;
-      await saveLastWorkbookId(targetWb.id);
-      activateWorkbookInState(targetWb, { forcePane: pane, selectTopicId });
+      await switchToWorkbook(targetId, pane, selectTopicId);
     },
 
     updateNoteOnTarget: (target, note) => {
@@ -1720,7 +3476,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       set((s) => ({
         openWorkbooks: { ...s.openWorkbooks, [updated.id]: updated },
       }));
-      void saveWorkbook(updated);
+      scheduleSave(updated);
     },
 
     copySelectedBranchToOtherPane: async () => {
@@ -1743,7 +3499,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       if (!subtree) return false;
 
       const targetWb = state.openWorkbooks[targetWbId] ?? (await loadWorkbook(targetWbId));
-      if (!targetWb) return false;
+      if (!targetWb || get().workbook.id !== sourceWb.id) return false;
 
       const targetRt = state.workbookRuntimes[targetWbId];
       const nextTarget = produce(targetWb, (draft) => {
@@ -1774,6 +3530,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
             [targetWbId]: {
               past: [...(prevRt?.past ?? []).slice(-(MAX_HISTORY - 1)), targetWb],
               future: [],
+              selectedTopicIds: prevRt?.selectedTopicIds,
               selectedTopicId:
                 prevRt?.selectedTopicId && nextTargetSheet.topics[prevRt.selectedTopicId]
                   ? prevRt.selectedTopicId
@@ -1788,7 +3545,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         };
       });
 
-      await saveWorkbook(nextTarget);
+      await flushEntry(markPending(nextTarget));
       get().showToast(
         t('store.workbook.splitCopied', { topic: sourceTopic.title, target: nextTarget.name })
       );
@@ -1804,37 +3561,93 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
     },
 
     duplicateWorkbook: async (id) => {
-      const source = get().openWorkbooks[id] ?? (await loadWorkbook(id));
-      if (!source) return;
+      const source = get().openWorkbooks[id] ?? pending.get(id)?.latest ?? (await loadWorkbook(id));
+      if (!source) return null;
       const now = Date.now();
       const copy: Workbook = {
         ...structuredClone(source),
         id: createWorkbookId(),
+        revision: 1,
         name: t('workbook.copyName', { name: source.name }),
         createdAt: now,
         updatedAt: now,
       };
-      await saveWorkbook(copy);
-      await saveLastWorkbookId(copy.id);
-      activateWorkbookInState(copy, {
-        extraState: {
-          workbookList: [summarizeWorkbook(copy), ...get().workbookList],
-        },
+      return persistNewWorkbook(copy, {
+        both: t('store.workbook.duplicated', { name: copy.name }),
+        diskOnly: t('store.workbook.createdDiskOnly', { name: copy.name }),
+        localOnly: t('store.workbook.createdLocalOnly', { name: copy.name }),
+        unknown: t('store.workbook.createdUnconfirmed', { name: copy.name }),
+        dualFailed: t('store.workbook.createFailed', { name: copy.name }),
       });
-      get().showToast(t('store.workbook.duplicated', { name: copy.name }));
     },
 
     removeWorkbook: async (id) => {
-      await deleteWorkbookFromDb(id);
-      const { summaries } = await listWorkbookSummaries();
+      navigation++;
+      const entry = pending.get(id);
+      const version = entry?.version;
+      if (entry?.timer) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+      if (entry?.inFlight) await entry.inFlight;
+      const changed = () => {
+        const current = pending.get(id);
+        return current && (current !== entry || current.version !== version);
+      };
+      if (changed()) {
+        get().showToast(t('store.workbook.deleteUnconfirmed'));
+        return;
+      }
+      // Do not discard the recovery copy or clear the retry UI on a refused or lost DELETE.
+      const confirmed = await deleteWorkbookFromDb(id);
+      if (!confirmed || changed()) {
+        const current = pending.get(id);
+        if (current) {
+          if (confirmed) current.deletedOnDisk = true;
+          if (current.status !== 'conflict') {
+            current.status = 'failed';
+            current.error = confirmed ? 'DELETED_ON_DISK' : 'DELETE_UNCONFIRMED';
+          }
+          await cacheVersion(current, current.latest, current.version, 'failed', current.error);
+          set(saveFlags());
+        }
+        get().showToast(t('store.workbook.deleteUnconfirmed'));
+        return;
+      }
+      pending.delete(id);
+      await deleteWorkbookLocalOnly(id, entry?.latest);
+      if (pending.has(id)) return;
+      set((s) => {
+        const nextSaveStates = { ...s.workbookSaveStates };
+        delete nextSaveStates[id];
+        return { workbookSaveStates: nextSaveStates };
+      });
+      set(saveFlags());
+      milestoneRetries.clear(id);
+      const { summaries, diskAvailable, diskError } = await listWorkbookSummaries();
+      if (pending.has(id)) return;
       const remaining = summaries.filter((w) => w.id !== id);
       if (remaining.length === 0) {
+        if (!diskAvailable) {
+          set({
+            workbookList: [],
+            openWorkbookIds: [],
+            openWorkbooks: {},
+            listLoadError: diskError ?? 'LIST_LOAD_FAILED',
+            saveStatus: 'idle',
+            saveState: 'failed',
+            diskSynced: false,
+          });
+          return;
+        }
         const fresh = createBlankWorkbook(t('workbook.myMindMap'));
-        await saveWorkbook(fresh);
+        const freshStatus = await saveInitialWorkbook(fresh);
         await saveLastWorkbookId(fresh.id);
         await saveOpenWorkbookIds([fresh.id]);
         set((state) => ({
           workbook: fresh,
+          ...saveFlags({ [fresh.id]: freshStatus }),
+          syncedBaseWorkbooks: freshStatus.diskConfirmed ? { [fresh.id]: structuredClone(fresh) } : {},
           workbookList: [summarizeWorkbook(fresh)],
           openWorkbookIds: [fresh.id],
           openWorkbooks: { [fresh.id]: fresh },
@@ -1863,13 +3676,19 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
       const currentDeleted = currentState.workbook.id === id;
       if (currentDeleted) {
         const nextId = nextOpenIds[0] ?? remaining[0].id;
-        const next =
-          nextOpenWorkbooks[nextId] ??
-          (await loadWorkbook(nextId)) ??
-          createBlankWorkbook(t('workbook.myMindMap'));
-        await saveLastWorkbookId(next.id);
+        const cached = nextOpenWorkbooks[nextId] ?? pending.get(nextId)?.latest;
+        const restored = cached ? null : await reconcileLoadedWorkbook(nextId);
+        if (get().workbook.id !== id || pending.has(id)) return;
+        const next = cached ?? restored?.workbook;
+        if (!next) {
+          // Keep the real list retryable instead of synthesizing an apparently saved file.
+          set({ workbookList: remaining, openWorkbookIds: nextOpenIds, openWorkbooks: nextOpenWorkbooks,
+            listLoadError: diskError ?? 'LIST_LOAD_FAILED', saveStatus: 'idle', saveState: 'failed', diskSynced: false });
+          return;
+        }
+        void saveLastWorkbookId(next.id);
         const ensuredIds = nextOpenIds.includes(next.id) ? nextOpenIds : [next.id, ...nextOpenIds];
-        await saveOpenWorkbookIds(ensuredIds);
+        void saveOpenWorkbookIds(ensuredIds);
         const nextSelectedId = hasRootTopic(getActiveSheet(next))
           ? getActiveSheet(next).rootTopicId
           : null;
@@ -1878,6 +3697,9 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           workbookList: remaining,
           openWorkbookIds: ensuredIds,
           openWorkbooks: { ...nextOpenWorkbooks, [next.id]: next },
+          ...(restored?.baseWorkbook ? {
+            syncedBaseWorkbooks: { ...state.syncedBaseWorkbooks, [next.id]: restored.baseWorkbook },
+          } : {}),
           workbookRuntimes: nextRuntimes,
           splitMode: state.splitMode === 'workbook' ? 'off' : state.splitMode,
           leftWorkbookId: next.id,
@@ -1891,9 +3713,10 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           measuredSizes: {},
           measureEpoch: state.measureEpoch + 1,
         }));
+        set(saveFlags(restored ? { [next.id]: restored.saveStateEntry } : undefined));
       } else {
         const remainingIds = nextOpenIds.length > 0 ? nextOpenIds : [currentState.workbook.id];
-        await saveOpenWorkbookIds(remainingIds);
+        void saveOpenWorkbookIds(remainingIds);
         set((state) => ({
           workbookList: remaining,
           openWorkbookIds: remainingIds,
@@ -1902,6 +3725,7 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
           splitMode: state.rightWorkbookId === id && state.splitMode === 'workbook' ? 'off' : state.splitMode,
           rightWorkbookId: state.rightWorkbookId === id ? null : state.rightWorkbookId,
         }));
+        set(saveFlags());
       }
       get().showToast(t('store.workbook.deleted'));
     },
@@ -1915,14 +3739,15 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         createdAt: wb.createdAt || now,
         linkSettings: wb.linkSettings ?? { displayMode: 'inherit', thumbnailSize: 'inherit' },
       };
-      await saveWorkbook(imported);
-      await saveLastWorkbookId(imported.id);
-      activateWorkbookInState(imported, {
-        extraState: {
-          workbookList: [summarizeWorkbook(imported), ...get().workbookList],
-        },
+      imported.revision = 1;
+      const result = await persistNewWorkbook(imported, {
+        both: t('store.workbook.imported', { name: imported.name }),
+        diskOnly: t('store.workbook.createdDiskOnly', { name: imported.name }),
+        localOnly: t('store.workbook.createdLocalOnly', { name: imported.name }),
+        unknown: t('store.workbook.createdUnconfirmed', { name: imported.name }),
+        dualFailed: t('store.workbook.createFailed', { name: imported.name }),
       });
-      get().showToast(t('store.workbook.imported', { name: imported.name }));
+      return result.ok;
     },
 
     createWorkbookFromMarkdown: async (name, markdown, options = {}) => {
@@ -1958,22 +3783,14 @@ export const useWorkbookStore = create<WorkbookState>((set, get) => {
         }
       }
 
-      await saveWorkbook(wb);
-      await saveLastWorkbookId(wb.id);
-      activateWorkbookInState(wb, {
-        extraState: {
-          workbookList: [
-            summarizeWorkbook(wb),
-            ...get().workbookList.filter((item) => item.id !== wb.id),
-          ],
-          syncedBaseWorkbooks: {
-            ...get().syncedBaseWorkbooks,
-            [wb.id]: structuredClone(wb),
-          },
-        },
+      const result = await persistNewWorkbook(wb, {
+        both: t('store.workbook.aiCreatedAndOpened', { name: wb.name }),
+        diskOnly: t('store.workbook.createdDiskOnly', { name: wb.name }),
+        localOnly: t('store.workbook.createdLocalOnly', { name: wb.name }),
+        unknown: t('store.workbook.createdUnconfirmed', { name: wb.name }),
+        dualFailed: t('store.workbook.createFailed', { name: wb.name }),
       });
-      get().showToast(t('store.workbook.aiCreatedAndOpened', { name: wb.name }));
-      return wb;
+      return result.ok ? result.workbook : null;
     },
 
     registerRemoteCreatedWorkbook: (wb, options = {}) => {

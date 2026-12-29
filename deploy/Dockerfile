@@ -32,6 +32,7 @@ RUN npm ci --omit=dev --engine-strict \
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server ./server
 COPY --from=builder /app/src ./src
+COPY --from=builder /app/scripts/check-node.cjs ./scripts/check-node.cjs
 
 VOLUME ["/data"]
 EXPOSE 4173

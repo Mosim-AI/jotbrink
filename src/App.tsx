@@ -47,7 +47,7 @@ import {
   useSyncDocumentUiChrome,
   useUiChromeTheme,
 } from './store/useTheme';
-import { computeWorkspacePaneLayout, useWorkbookStore } from './store/useWorkbookStore';
+import { bindWorkbookUnload, computeWorkspacePaneLayout, useWorkbookStore } from './store/useWorkbookStore';
 
 export const App: React.FC = () => {
   const { t, locale } = useI18n();
@@ -196,40 +196,7 @@ export const App: React.FC = () => {
     }
   }, [viewport.isCompact, setOutlineSidebarOpen]);
 
-  // Flush pending auto-save on tab hide / close & smart conditional beforeunload guard
-  useEffect(() => {
-    const handleVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        void useWorkbookStore.getState().flushPendingSave(true);
-      }
-    };
-
-    const handlePageHide = () => {
-      void useWorkbookStore.getState().flushPendingSave(true);
-    };
-
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      const st = useWorkbookStore.getState();
-      const hasUnsaved = st.hasPendingSave || st.saveStatus === 'saving';
-      const hasRunningAgent = st.activeAgentTasksCount > 0;
-      if (hasUnsaved) {
-        void st.flushPendingSave(true);
-      }
-      if (hasUnsaved || hasRunningAgent) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('pagehide', handlePageHide);
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('pagehide', handlePageHide);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-    };
-  }, []);
+  useEffect(bindWorkbookUnload, []);
 
   useEffect(() => {
     if (inspectorOpen) {

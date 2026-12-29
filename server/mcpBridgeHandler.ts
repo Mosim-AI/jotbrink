@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 import { allowDataRequest, allowLocalMcpWrite, type TrustedProxyOrigins } from './endpointPermissions.ts';
 import {
   isAllowedLoopbackRequestOrigin,
@@ -54,11 +56,17 @@ import {
   readSettingsFromDisk,
   writeSettingsToDisk,
 } from './settingsHandler.ts';
+import { MAX_PUSH_PAYLOAD_BYTES } from '../src/core/workbookPayload.ts';
 import {
   getDefaultWorkbooksDir,
   listWorkbooksFromDisk,
   readWorkbookFromDisk,
-  writeWorkbookToDisk,
+  onWorkbookDeleted,
+  withWorkbookWrite,
+  MAX_WORKBOOK_PAYLOAD_BYTES,
+  PayloadTooLargeError,
+  readBoundedJsonBody,
+  sendPayloadTooLarge,
 } from './workbooksHandler.ts';
 
 export interface BridgeTopicSummary {
@@ -217,8 +225,9 @@ export interface OpenWorkbookPresence {
 const clients = new Map<string, BridgeClientSession>();
 const snapshotsByWorkbook = new Map<string, BridgeStateSnapshot>();
 const authoritativeWorkbooks = new Map<string, Workbook>();
+const confirmedPushBases = new Map<string, string>();
+const MAX_CONFIRMED_PUSH_BASES = 128;
 const opLogByWorkbook = new Map<string, BridgeOpLogEntry[]>();
-const workbookQueues = new Map<string, Promise<unknown>>();
 const canvasPreviewsByKey = new Map<
   string,
   { pngDataUrl: string; revision: number; updatedAt: number }
@@ -233,6 +242,12 @@ interface PendingPreviewRender {
 }
 const pendingPreviewRenders = new Map<string, PendingPreviewRender>();
 let latestFocusedWorkbookId: string | null = null;
+onWorkbookDeleted((id) => {
+  authoritativeWorkbooks.delete(id);
+  snapshotsByWorkbook.delete(id);
+  opLogByWorkbook.delete(id);
+  if (latestFocusedWorkbookId === id) latestFocusedWorkbookId = null;
+});
 
 const __bridgeDir = path.dirname(fileURLToPath(import.meta.url));
 export const RESOLVED_MCP_SERVER_PATH = path.resolve(__bridgeDir, 'mcpServer.ts');
@@ -301,8 +316,8 @@ export function resetBridgeCoordinatorForTests(): void {
   clients.clear();
   snapshotsByWorkbook.clear();
   authoritativeWorkbooks.clear();
+  confirmedPushBases.clear();
   opLogByWorkbook.clear();
-  workbookQueues.clear();
   canvasPreviewsByKey.clear();
   for (const pending of pendingPreviewRenders.values()) {
     clearTimeout(pending.timer);
@@ -417,19 +432,6 @@ async function requestBrowserPreviewRender(params: {
   return { pngDataUrl: null, reason: 'no_browser_preview' };
 }
 
-/**
- * Per-workbookId FIFO serial queue ensuring concurrent writes from multiple windows and AI agents execute strictly in order without races.
- */
-function enqueueWorkbookTask<T>(workbookId: string, task: () => Promise<T>): Promise<T> {
-  const prev = workbookQueues.get(workbookId) ?? Promise.resolve();
-  const next = prev.then(task, task);
-  const settled = next.then(
-    () => undefined,
-    () => undefined
-  );
-  workbookQueues.set(workbookId, settled);
-  return next;
-}
 
 function buildSnapshotFromWorkbook(
   wb: Workbook,
@@ -740,12 +742,9 @@ async function loadAuthoritativeWorkbook(
   const cached = authoritativeWorkbooks.get(workbookId);
   if (cached) return cached;
   const fromDisk = await readWorkbookFromDisk(workbookId, workbooksDir);
-  if (fromDisk) {
-    const normalized: Workbook = { ...fromDisk, revision: fromDisk.revision ?? 0 };
-    authoritativeWorkbooks.set(workbookId, normalized);
-    return normalized;
-  }
-  return null;
+  // Only a committed writer publishes authoritative state. An earlier cold
+  // read finishing after a write or delete must not repopulate that cache.
+  return authoritativeWorkbooks.get(workbookId) ?? fromDisk;
 }
 
 export function resolveTargetWorkbookId(explicitWorkbookId?: string | null): string | null {
@@ -831,6 +830,125 @@ export async function listOpenWorkbooksStatus(
   };
 }
 
+class WorkbookPushConflict extends Error {}
+
+function workbookContent(workbook: Workbook) {
+  const { revision: _revision, updatedAt: _updatedAt, ...content } = workbook;
+  return content;
+}
+
+function workbookFingerprint(workbook: Workbook): string {
+  const json = JSON.stringify(workbookContent(workbook), (_key, value: unknown) => {
+    if (!isJsonObject(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+  });
+  return createHash('sha256').update(json).digest('hex');
+}
+
+function pushBaseKey(dir: string, id: string, revision: number): string {
+  return JSON.stringify([path.resolve(dir), id, revision]);
+}
+
+function rememberPushBase(dir: string, workbook: Workbook, fingerprint: string): void {
+  const key = pushBaseKey(dir, workbook.id, workbook.revision ?? 0);
+  confirmedPushBases.delete(key);
+  confirmedPushBases.set(key, fingerprint);
+  if (confirmedPushBases.size > MAX_CONFIRMED_PUSH_BASES) {
+    const oldest = confirmedPushBases.keys().next().value;
+    if (oldest !== undefined) confirmedPushBases.delete(oldest);
+  }
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function samePersistedValue(left: unknown, right: unknown): boolean {
+  if (isDeepStrictEqual(left, right)) return true;
+  if (isJsonObject(left) && isJsonObject(right)) {
+    const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+    for (const key of keys) {
+      const a = Object.hasOwn(left, key) ? left[key] : undefined;
+      const b = Object.hasOwn(right, key) ? right[key] : undefined;
+      if (!samePersistedValue(a, b)) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function stringIds(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(id => typeof id === 'string');
+}
+
+function preservesOrder(base: string[], side: string[], result: string[]): boolean {
+  const baseIds = new Set(base);
+  const resultIds = new Set(result);
+  const surviving = side.filter(id => resultIds.has(id));
+  const survivingIds = new Set(surviving);
+  if (isDeepStrictEqual(surviving, base.filter(id => survivingIds.has(id)))) return true;
+  return isDeepStrictEqual(surviving, result.filter(id => survivingIds.has(id))) &&
+    side.every(id => baseIds.has(id) || resultIds.has(id));
+}
+
+// The merger can pick a winner or omit an unsupported field. Verify the
+// proposed data, including shared values that both drafts expect to retain.
+function isLosslessPushMerge(
+  base: unknown, local: unknown, remote: unknown, result: unknown, field = ''
+): boolean {
+  if (isJsonObject(base) && isJsonObject(local) && isJsonObject(remote) && isJsonObject(result)) {
+    const values = [base, local, remote, result];
+    const keys = new Set(values.flatMap(Object.keys));
+    for (const key of keys) {
+      const [b, l, r, m] = values.map(value => Object.hasOwn(value, key) ? value[key] : undefined);
+      if (!isLosslessPushMerge(b, l, r, m, key)) return false;
+    }
+    return true;
+  }
+  if (['floatingTopics', 'boundaries', 'summaries', 'relationships', 'strokes', 'inkLayers', 'markers', 'labels'].includes(field) &&
+    [base, local, remote, result].every(value => value === undefined || (Array.isArray(value) && value.length === 0))) {
+    return true;
+  }
+  if (samePersistedValue(local, remote)) return samePersistedValue(local, result);
+  if (samePersistedValue(base, local)) return samePersistedValue(remote, result);
+  if (samePersistedValue(base, remote)) return samePersistedValue(local, result);
+  if ((field === 'childrenIds' || field === 'sheetOrder') &&
+    stringIds(base) && stringIds(local) && stringIds(remote) && stringIds(result)) {
+    const localIds = new Set(local);
+    const remoteIds = new Set(remote);
+    const removed = new Set(base.filter(id => !localIds.has(id) || !remoteIds.has(id)));
+    const expected = new Set([...local, ...remote].filter(id => !removed.has(id)));
+    return result.length === expected.size && isDeepStrictEqual(new Set(result), expected) &&
+      preservesOrder(base, local, result) && preservesOrder(base, remote, result);
+  }
+  return false;
+}
+
+// Preserve fields the shared graph merger does not carry into its result.
+function completeWorkbookMerge(base: Workbook, draft: Workbook, current: Workbook, result: Workbook): void {
+  const choose = <T>(original: T, local: T, remote: T): T =>
+    isDeepStrictEqual(original, local) ? remote : local;
+  result.extensions = choose(base.extensions, draft.extensions, current.extensions);
+  const sheets = [base, draft, current].map(wb => new Map(wb.sheets.map(sheet => [sheet.id, sheet])));
+  for (const merged of result.sheets) {
+    const [b, l, r] = sheets.map(byId => byId.get(merged.id));
+    merged.extensions = choose(b?.extensions, l?.extensions, r?.extensions);
+    for (const [id, topic] of Object.entries(merged.topics)) {
+      topic.createdAt = choose(b?.topics[id]?.createdAt, l?.topics[id]?.createdAt, r?.topics[id]?.createdAt);
+      topic.extensions = choose(b?.topics[id]?.extensions, l?.topics[id]?.extensions, r?.topics[id]?.extensions);
+    }
+  }
+}
+
+function workbookMergeContent(workbook: Workbook) {
+  const { sheets, ...content } = workbookContent(workbook);
+  return {
+    ...content,
+    sheetOrder: sheets.map(sheet => sheet.id),
+    sheets: Object.fromEntries(sheets.map(sheet => [sheet.id, sheet])),
+  };
+}
+
 /**
  * L2 browser tab revision push (with optimistic baseRevision locking and automatic 3-way topic merge);
  * writes to disk and notifies only other windows subscribed to the same workbookId.
@@ -851,27 +969,60 @@ export async function pushWorkbookRevision(
   deliveredPeers: number;
 }> {
   const { clientId, workbook, baseRevision, baseWorkbook } = params;
-  return enqueueWorkbookTask(workbook.id, async () => {
-    const serverWb = await loadAuthoritativeWorkbook(workbook.id, workbooksDir);
+  return withWorkbookWrite(workbook.id, workbooksDir, async (serverWb, commit) => {
     const serverRev = serverWb?.revision ?? 0;
 
     let finalWb: Workbook;
     let merged = false;
 
-    if (serverWb && serverRev > baseRevision) {
-      const res = mergeWorkbooksThreeWay(baseWorkbook ?? null, workbook, serverWb);
-      finalWb = res.merged;
+    if (!Number.isSafeInteger(baseRevision) || baseRevision < 0 || baseRevision > serverRev) {
+      throw new WorkbookPushConflict();
+    }
+
+    if (serverWb) {
+      const currentFingerprint = workbookFingerprint(serverWb);
+      rememberPushBase(workbooksDir, serverWb, currentFingerprint);
+      if (currentFingerprint === workbookFingerprint(workbook)) {
+        return { ok: true, merged: false, revision: serverRev, workbook: serverWb, deliveredPeers: 0 };
+      }
+
+      if (baseWorkbook || baseRevision !== serverRev) {
+        const expected = confirmedPushBases.get(pushBaseKey(workbooksDir, workbook.id, baseRevision));
+        if (!baseWorkbook || !expected || workbookFingerprint(baseWorkbook) !== expected) {
+          throw new WorkbookPushConflict();
+        }
+      }
+    }
+
+    if (serverWb && baseWorkbook && serverRev > baseRevision) {
+      const proposal = mergeWorkbooksThreeWay(baseWorkbook, workbook, serverWb).merged;
+      completeWorkbookMerge(baseWorkbook, workbook, serverWb, proposal);
+      if (!isLosslessPushMerge(
+        workbookMergeContent(baseWorkbook),
+        workbookMergeContent(workbook),
+        workbookMergeContent(serverWb),
+        workbookMergeContent(proposal)
+      )) {
+        throw new WorkbookPushConflict();
+      }
+      finalWb = proposal;
       merged = true;
     } else {
       finalWb = {
         ...workbook,
-        revision: Math.max(serverRev, baseRevision, workbook.revision ?? 0) + 1,
+        revision: serverRev + 1,
         updatedAt: Date.now(),
       };
     }
 
+    // A two-version request must not allow a single oversized workbook onto disk.
+    // Check the final result too, since a merge can grow beyond either input.
+    if (Buffer.byteLength(JSON.stringify(finalWb)) > MAX_WORKBOOK_PAYLOAD_BYTES) {
+      throw new PayloadTooLargeError(MAX_WORKBOOK_PAYLOAD_BYTES);
+    }
+    // A failed write must not become the base revision for the next queued push.
+    await commit(finalWb);
     authoritativeWorkbooks.set(finalWb.id, finalWb);
-    await writeWorkbookToDisk(finalWb, workbooksDir);
 
     const existingSnap = snapshotsByWorkbook.get(finalWb.id);
     snapshotsByWorkbook.set(
@@ -906,7 +1057,7 @@ export async function pushWorkbookRevision(
       workbook: finalWb,
       deliveredPeers,
     };
-  });
+  }, { allowMissingDirectory: baseRevision === 0 });
 }
 
 /**
@@ -961,8 +1112,7 @@ export async function executeAuthoritativeAgentCommand(
     };
   }
 
-  return enqueueWorkbookTask(targetWorkbookId, async () => {
-    const authWb = await loadAuthoritativeWorkbook(targetWorkbookId, workbooksDir);
+  return withWorkbookWrite(targetWorkbookId, workbooksDir, async (authWb, commit) => {
     const subscribers = getSubscribersForWorkbook(targetWorkbookId);
 
     // Determine fallback selected topic from focused subscriber for this workbook
@@ -998,8 +1148,9 @@ export async function executeAuthoritativeAgentCommand(
       );
 
       if (applied.changed) {
+        rememberPushBase(workbooksDir, authWb, workbookFingerprint(authWb));
+        await commit(applied.workbook);
         authoritativeWorkbooks.set(targetWorkbookId, applied.workbook);
-        await writeWorkbookToDisk(applied.workbook, workbooksDir);
         snapshotsByWorkbook.set(
           targetWorkbookId,
           buildSnapshotFromWorkbook(applied.workbook, fallbackSelected)
@@ -1226,9 +1377,12 @@ export async function createWorkbookOnServer(
     }
   }
 
-  authoritativeWorkbooks.set(wb.id, wb);
-  await writeWorkbookToDisk(wb, workbooksDir);
-  snapshotsByWorkbook.set(wb.id, buildSnapshotFromWorkbook(wb, sheet.rootTopicId));
+  await withWorkbookWrite(wb.id, workbooksDir, async (current, commit) => {
+    if (current) throw new Error('Workbook already exists');
+    await commit(wb);
+    authoritativeWorkbooks.set(wb.id, wb);
+    snapshotsByWorkbook.set(wb.id, buildSnapshotFromWorkbook(wb, sheet.rootTopicId));
+  });
 
   const agentSource = params.source?.trim() || 'MCP Agent';
   broadcastAgentActivityPulse({
@@ -1637,7 +1791,8 @@ export async function applyThemePaletteOnServer(
 export async function handleMcpBridgeHttp(
   req: IncomingMessage,
   res: ServerResponse,
-  getTrustedProxyOrigins?: TrustedProxyOrigins
+  getTrustedProxyOrigins?: TrustedProxyOrigins,
+  options?: { maxBodyBytes?: number; workbooksDir?: string }
 ): Promise<boolean> {
   const reqUrl = req.url ?? '';
   if (!reqUrl.startsWith('/api/bridge/')) {
@@ -1849,7 +2004,14 @@ export async function handleMcpBridgeHttp(
 
     // 5. L2 revision-aware push + 3-way topic merge + targeted peer notify
     if (pathname === '/api/bridge/push' && req.method === 'POST') {
-      const body = await readJsonBody(req);
+      // The only bridge endpoint that carries full workbook(s): new version plus optional base
+      // version for the 3-way merge. It gets its own bounded limit; every other bridge route
+      // keeps its existing readJsonBody limit.
+      const body = (await readBoundedJsonBody(
+        req,
+        options?.maxBodyBytes ?? MAX_PUSH_PAYLOAD_BYTES,
+        'Bridge push'
+      )) as Record<string, unknown>;
       const clientId = String(body.clientId ?? 'anonymous');
       const workbook = body.workbook as Workbook | undefined;
       const baseRevision = Number(body.baseRevision ?? 0);
@@ -1861,12 +2023,15 @@ export async function handleMcpBridgeHttp(
         return true;
       }
 
-      const result = await pushWorkbookRevision({
-        clientId,
-        workbook,
-        baseRevision,
-        baseWorkbook,
-      });
+      const result = await pushWorkbookRevision(
+        {
+          clientId,
+          workbook,
+          baseRevision,
+          baseWorkbook,
+        },
+        options?.workbooksDir
+      );
       res.statusCode = 200;
       res.end(JSON.stringify(result));
       return true;
@@ -1892,7 +2057,7 @@ export async function handleMcpBridgeHttp(
         return true;
       }
 
-      const authWb = await loadAuthoritativeWorkbook(targetId);
+      const authWb = await loadAuthoritativeWorkbook(targetId, options?.workbooksDir);
       let snap: BridgeStateSnapshot | null = null;
       if (authWb) {
         const cachedSnap = snapshotsByWorkbook.get(targetId);
@@ -2131,8 +2296,18 @@ export async function handleMcpBridgeHttp(
     res.end(JSON.stringify({ error: 'Bridge route not found' }));
     return true;
   } catch (err) {
+    if (err instanceof PayloadTooLargeError && pathname === '/api/bridge/push' && req.method === 'POST') {
+      sendPayloadTooLarge(req, res, err);
+      return true;
+    }
+    if (err instanceof WorkbookPushConflict) {
+      res.statusCode = 409;
+      res.end(JSON.stringify({ code: 'PUSH_CONFLICT', error: 'Workbook has conflicting changes' }));
+      return true;
+    }
     res.statusCode = 500;
-    res.end(JSON.stringify({ error: isLoopbackClient && err instanceof Error ? err.message : 'Bridge error' }));
+    const showDetail = isLoopbackClient && pathname !== '/api/bridge/push' && err instanceof Error;
+    res.end(JSON.stringify({ error: showDetail ? err.message : 'Bridge error' }));
     return true;
   }
 }

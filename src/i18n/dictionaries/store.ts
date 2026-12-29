@@ -18,6 +18,22 @@ export const storeMessages = {
     en: '🔄 Synced updates from "{source}" (Rev #{rev})',
     'zh-TW': '🔄 已同步來自「{source}」的更新 (Rev #{rev})',
   },
+  'store.sync.payloadTooLarge': {
+    en: 'Too large to save to disk. Export the draft as JSON before reducing embedded images and retrying.',
+    'zh-TW': '檔案過大，未寫入磁碟。請先匯出本機 JSON 備份，再縮減內嵌圖片後重試。',
+  },
+  'store.sync.conflictPreserved': {
+    en: '⚠️ Sync conflict detected: both your local draft and disk version are preserved. Open the toolbar save status to recover.',
+    'zh-TW': '⚠️ 偵測到同步衝突：已同時保留本機稿與磁碟新版，請由工具列儲存狀態選擇另存或匯出。',
+  },
+  'store.sync.deletedOnDiskPreserved': {
+    en: '⚠️ This file was deleted on disk. Local draft is preserved for export or saving as a new file.',
+    'zh-TW': '⚠️ 磁碟上的檔案已刪除，已保留本機稿供匯出或另存新檔（不會復活原檔）。',
+  },
+  'store.sync.adoptedDiskVersion': {
+    en: 'Switched to the latest disk version',
+    'zh-TW': '已切換採用磁碟最新版本',
+  },
   'store.link.fetchFailed': {
     en: 'Unable to fetch link metadata',
     'zh-TW': '無法抓取連結資訊',
@@ -32,9 +48,25 @@ export const storeMessages = {
     en: 'Created restore point "{label}"',
     'zh-TW': '已建立還原點「{label}」',
   },
+  'store.history.createdLocal': {
+    en: 'Created browser-only restore point "{label}" (not saved to disk)',
+    'zh-TW': '已建立僅限瀏覽器的還原點「{label}」（未寫入磁碟）',
+  },
   'store.history.createFailed': {
     en: 'Failed to create version snapshot. Please check the local server status.',
     'zh-TW': '建立版本快照失敗，請檢查本機服務狀態',
+  },
+  'store.history.createFailedDetail': {
+    en: 'Failed to save snapshot to disk: {reason}',
+    'zh-TW': '寫入磁碟快照失敗：{reason}',
+  },
+  'store.history.createUnconfirmed': {
+    en: 'Snapshot result is unconfirmed. Check version history before retrying.',
+    'zh-TW': '快照結果尚未確認，請先檢查版本歷史再重試。',
+  },
+  'store.history.payloadTooLarge': {
+    en: 'Snapshot failed: workbook exceeds the {limitMb}MB disk backup limit. Not saved to disk.',
+    'zh-TW': '建立快照失敗：活頁簿超過 {limitMb}MB 磁碟備份上限，未寫入磁碟。',
   },
   'store.history.preRestoreLabel': {
     en: 'Safety backup before restoring "{label}"',
@@ -44,9 +76,49 @@ export const storeMessages = {
     en: 'Restored to "{label}" (previous state auto-backed up)',
     'zh-TW': '已還原至「{label}」（還原前狀態已自動備份）',
   },
+  'store.history.restoreSafetyFailed': {
+    en: 'Restore cancelled: the current state could not be safely backed up. No changes were made.',
+    'zh-TW': '已取消還原：無法確認現狀安全備份，畫布未作變更。',
+  },
+  'store.history.restoreSaveFailed': {
+    en: 'Restore could not be saved. The safety snapshot is preserved; retry saving or export the content.',
+    'zh-TW': '還原內容尚未儲存。安全快照已保留，請重試儲存或匯出內容。',
+  },
   'store.history.savedAsNew': {
     en: 'Saved snapshot as new workbook "{name}"',
     'zh-TW': '已將快照另存為新檔案「{name}」',
+  },
+  'store.history.savedAsNewDiskOnly': {
+    en: 'Saved "{name}" to disk (browser cache write failed)',
+    'zh-TW': '已將快照另存至磁碟「{name}」（瀏覽器本機快取寫入失敗）',
+  },
+  'store.history.savedAsNewLocalOnly': {
+    en: 'Saved "{name}" to browser only — NOT saved to disk yet',
+    'zh-TW': '「{name}」僅儲存於瀏覽器本機，尚未寫入磁碟',
+  },
+  'store.history.savedAsNewUnconfirmed': {
+    en: 'Save result for "{name}" is unconfirmed. Retry to reconcile without duplicates or export JSON.',
+    'zh-TW': '另存新檔「{name}」結果尚未確認，請重試對帳（防重複建立）或匯出 JSON。',
+  },
+  'store.history.savedAsNewFailed': {
+    en: 'Failed to save "{name}" to both disk and browser. Source snapshot is preserved; retry or export JSON.',
+    'zh-TW': '另存新檔「{name}」失敗（磁碟與瀏覽器皆未寫入）。來源快照已保留，請重試或匯出 JSON。',
+  },
+  'store.workbook.createdDiskOnly': {
+    en: 'Created "{name}" on disk (browser cache unavailable)',
+    'zh-TW': '已於磁碟建立「{name}」（瀏覽器快取寫入失敗）',
+  },
+  'store.workbook.createdLocalOnly': {
+    en: 'Created "{name}" in browser only — NOT saved to disk yet',
+    'zh-TW': '「{name}」僅建立於瀏覽器本機，尚未寫入磁碟',
+  },
+  'store.workbook.createdUnconfirmed': {
+    en: 'Creation of "{name}" is unconfirmed. Retry or check files before creating another.',
+    'zh-TW': '建立「{name}」結果尚未確認，請先重試對帳或檢查檔案。',
+  },
+  'store.workbook.createFailed': {
+    en: 'Failed to save new workbook "{name}" to both disk and browser.',
+    'zh-TW': '建立「{name}」失敗：磁碟與瀏覽器本機皆未寫入。',
   },
 
   // ── Workbook & Tabs ──
@@ -68,6 +140,10 @@ export const storeMessages = {
     'zh-TW': '已將「{topic}」分支複製至對側檔案「{target}」',
   },
   'store.workbook.duplicated': { en: 'Duplicated as "{name}"', 'zh-TW': '已複製為「{name}」' },
+  'store.workbook.deleteUnconfirmed': {
+    en: 'Deletion could not be confirmed safely. Check the file before retrying.',
+    'zh-TW': '無法確認檔案已安全刪除，請先檢查內容再重試。',
+  },
   'store.workbook.deleted': { en: 'Workbook deleted', 'zh-TW': '已刪除檔案' },
   'store.workbook.imported': { en: 'Imported "{name}"', 'zh-TW': '已匯入「{name}」' },
   'store.workbook.aiCreatedAndOpened': {

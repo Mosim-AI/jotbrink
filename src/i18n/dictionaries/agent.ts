@@ -517,6 +517,10 @@ export const agentMessages = {
   'history.drawer.diskBacked': { en: 'Local Disk History Active', 'zh-TW': '本機磁碟版本庫運作中' },
   'history.drawer.browserCache': { en: 'Browser History Cache', 'zh-TW': '瀏覽器版本快取' },
   'history.drawer.snapshotCount': { en: '{count} snapshot(s)', 'zh-TW': '共 {count} 筆快照' },
+  'history.drawer.incomplete': {
+    en: 'History is incomplete — review the warning below',
+    'zh-TW': '版本清單不完整，請查看下方警示',
+  },
   'history.drawer.safetyNote': {
     en: 'Auto-backs up before AI/MCP writes and bulk deletes; manual milestones are kept permanently.',
     'zh-TW': 'AI / MCP 寫入前、批次刪除前自動備份；手動里程碑永久保留。',
@@ -540,6 +544,16 @@ export const agentMessages = {
     'zh-TW': '不覆蓋目前檔案，將此歷史快照另存為一份新檔案以便對照',
   },
   'history.action.saveAsNew': { en: 'Save Copy', 'zh-TW': '另存新檔' },
+  'history.action.retrySaveAsNew': { en: 'Retry Save Copy', 'zh-TW': '重試另存（防重）' },
+  'history.action.exportCopyJson': { en: 'Export JSON', 'zh-TW': '匯出 JSON' },
+  'history.drawer.saveCopyUnconfirmed': {
+    en: 'Save-as-new result is unconfirmed. Retry checks the same file ID on disk first to prevent duplicates.',
+    'zh-TW': '另存新檔結果尚未確認。重試會先以同一個新檔 ID 向磁碟對帳，避免重複建立。',
+  },
+  'history.drawer.saveCopyFailed': {
+    en: 'Could not save to disk or browser cache. Your source snapshot is intact — retry or export JSON.',
+    'zh-TW': '磁碟與瀏覽器本機皆寫入失敗。來源快照未受影響，可重試或直接匯出 JSON 副本。',
+  },
   'history.filter.all': { en: 'All ({count})', 'zh-TW': '全部 ({count})' },
   'history.filter.pinned': { en: '⭐ Milestones ({count})', 'zh-TW': '⭐ 里程碑 ({count})' },
   'history.filter.agent': { en: '🤖 Agent/MCP ({count})', 'zh-TW': '🤖 Agent/MCP ({count})' },
@@ -560,6 +574,58 @@ export const agentMessages = {
   'history.item.deleteTitle': { en: 'Delete this snapshot', 'zh-TW': '刪除此快照' },
   'history.toast.pinned': { en: 'Pinned as permanent milestone', 'zh-TW': '已釘選為永久保留里程碑' },
   'history.toast.unpinned': { en: 'Snapshot unpinned', 'zh-TW': '已取消釘選' },
+  'history.drawer.diskLoadFailed': {
+    en: 'Could not load local disk history. Only browser cache snapshots are shown; disk snapshots may be hidden.',
+    'zh-TW': '無法載入本機磁碟版本庫，目前僅顯示瀏覽器快取快照，磁碟上的快照可能被隱藏。',
+  },
+  'history.drawer.localLoadFailed': {
+    en: 'Could not load browser cache history. Only disk snapshots are shown; browser-only snapshots may be hidden.',
+    'zh-TW': '無法載入瀏覽器快取版本庫，目前僅顯示磁碟快照，僅存在於瀏覽器的快照可能被隱藏。',
+  },
+  'history.drawer.snapshotConflict': {
+    en: 'Some snapshots differ between disk and browser cache (same id, different content). They are flagged below and cannot be restored until resolved.',
+    'zh-TW': '部分快照在磁碟與瀏覽器快取間內容不一致（同 ID 異內容），已標示且無法還原，請先處理衝突。',
+  },
+  'history.drawer.retry': { en: 'Retry', 'zh-TW': '重試' },
+  'history.action.retryCreate': {
+    en: 'Retry creation',
+    'zh-TW': '重試建立',
+  },
+  'history.drawer.reloadList': {
+    en: 'Reload list',
+    'zh-TW': '重新載入清單',
+  },
+  'history.drawer.retryOriginal': {
+    en: '“{label}” is unconfirmed. Retry checks the original snapshot and uses its original contents, excluding later edits.',
+    'zh-TW': '「{label}」尚未確認。重試會先核對原快照，並沿用當時內容，不含後續編輯。',
+  },
+  'history.drawer.retryUntil': {
+    en: 'Available in this window until {time} at the latest (10 minutes). Older retries may be removed sooner to free memory. Adding a milestone starts a new operation.',
+    'zh-TW': '只在此視窗保留，最晚至 {time}（10 分鐘）。記憶體不足時較舊項目可能提前移除。建立里程碑會另開新操作。',
+  },
+  'history.drawer.retryUnavailable': {
+    en: 'Retry unavailable. Check the list before adding a new milestone.',
+    'zh-TW': '已無法重試，請先核對清單再決定是否建立新里程碑。',
+  },
+  'history.source.disk': { en: 'Disk', 'zh-TW': '磁碟' },
+  'history.source.local': { en: 'Browser only', 'zh-TW': '僅瀏覽器' },
+  'history.source.both': { en: 'Disk + browser', 'zh-TW': '磁碟＋瀏覽器' },
+  'history.toast.pinForbidden': {
+    en: 'Cannot update snapshot pin status: permission denied (403)',
+    'zh-TW': '無法更新快照釘選狀態：沒有權限（403）',
+  },
+  'history.toast.deleteForbidden': {
+    en: 'Cannot delete this snapshot: permission denied (403)',
+    'zh-TW': '無法刪除此快照：沒有權限（403）',
+  },
+  'history.toast.deleteFailed': {
+    en: 'Failed to delete snapshot',
+    'zh-TW': '刪除快照失敗',
+  },
+  'history.toast.pinFailed': {
+    en: 'Failed to update snapshot pin status',
+    'zh-TW': '更新快照釘選狀態失敗',
+  },
   'history.toast.deleted': { en: 'Deleted snapshot "{label}"', 'zh-TW': '已刪除快照「{label}」' },
   'history.diff.computing': {
     en: 'Comparing with current canvas…',

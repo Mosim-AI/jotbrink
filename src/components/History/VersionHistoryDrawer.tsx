@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Bot,
   CheckCircle2,
   Clock,
   CopyPlus,
+  Download,
   HardDrive,
   History,
   Loader2,
@@ -18,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { MindMapTheme } from '../../core/themes';
+import type { Workbook } from '../../core/types';
 import {
   computeWorkbookDiff,
   formatRelativeTime,
@@ -26,12 +29,16 @@ import {
   type WorkbookSnapshotMeta,
   type WorkbookSnapshotRecord,
 } from '../../core/versionHistory';
+import { exportWorkbookToJson } from '../../io/jsonCodec';
 import { useI18n } from '../../i18n';
 import {
+  milestoneRetries,
   deleteWorkbookSnapshot,
+  HistoryApiError,
   listWorkbookSnapshots,
   loadWorkbookSnapshot,
   updateWorkbookSnapshotMeta,
+  type HistorySnapshotSource,
 } from '../../store/historyClient';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
 
@@ -64,30 +71,57 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
   const showToast = useWorkbookStore((s) => s.showToast);
 
   const [snapshots, setSnapshots] = useState<WorkbookSnapshotMeta[]>([]);
+  const [sources, setSources] = useState<Record<string, HistorySnapshotSource>>({});
+  const [conflicts, setConflicts] = useState<string[]>([]);
   const [historyDir, setHistoryDir] = useState<string | null>(null);
   const [diskBacked, setDiskBacked] = useState(false);
+  const [diskError, setDiskError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(false);
 
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [milestoneLabel, setMilestoneLabel] = useState('');
   const [creatingMilestone, setCreatingMilestone] = useState(false);
+  const retryRows = React.useSyncExternalStore(milestoneRetries.subscribe, milestoneRetries.getSnapshot);
+  const retries = retryRows.filter((entry) => entry.workbookId === workbook.id);
+  const activeRequest = useRef<symbol | null>(null);
+  const current = () => useWorkbookStore.getState().workbook.id === workbook.id;
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<WorkbookSnapshotRecord | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [savingCopy, setSavingCopy] = useState(false);
+  const [pendingSaveCopy, setPendingSaveCopy] = useState<{
+    snapshotId: string;
+    copy: Workbook;
+    outcome: 'unknown' | 'dual-failed';
+    error: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    setPendingSaveCopy((prev) =>
+      prev && prev.snapshotId === selectedId ? prev : null
+    );
+  }, [selectedId, workbook.id]);
 
   // Snapshot ids already shown for this workbook; null until its first list load.
   const seenSnapshotIdsRef = useRef<{ workbookId: string; ids: Set<string> } | null>(null);
+  const refreshSeqRef = useRef(0);
 
   const isDark = theme.isDark;
 
   const refreshList = async () => {
+    if (!current()) return;
+    const seq = ++refreshSeqRef.current;
     setLoadingList(true);
     try {
       const res = await listWorkbookSnapshots(workbook.id);
+      if (!current() || seq !== refreshSeqRef.current) return;
       setSnapshots(res.snapshots);
+      setSources(res.sources);
+      setConflicts(res.conflicts);
       // A manual milestone that arrived since the last load must be visible, whichever path created it.
       const seen = seenSnapshotIdsRef.current;
       if (
@@ -103,14 +137,34 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
       };
       setHistoryDir(res.dir);
       setDiskBacked(res.diskBacked);
+      setDiskError(res.diskError ?? null);
+      setLocalError(res.localError ?? null);
       setSelectedId((prev) => {
         if (prev && res.snapshots.some((s) => s.id === prev)) return prev;
         return res.snapshots[0]?.id ?? null;
       });
+    } catch (error) {
+      if (current() && seq === refreshSeqRef.current) {
+        setDiskError(error instanceof Error ? error.message : t('history.drawer.diskLoadFailed'));
+      }
     } finally {
-      setLoadingList(false);
+      if (seq === refreshSeqRef.current) setLoadingList(false);
     }
   };
+
+  useEffect(() => {
+    setSelectedRecord(null);
+    setSelectedId(null);
+    setSnapshots([]);
+    setSources({});
+    setMilestoneLabel('');
+    setCreatingMilestone(false);
+    setRestoring(false);
+    return () => {
+      activeRequest.current = null;
+      refreshSeqRef.current++;
+    };
+  }, [workbook.id, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -119,17 +173,25 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, workbook.id, historySeq]);
 
+  // When a copy becomes active, the previous workbook's selection can survive
+  // for one render. Only fetch a record listed for the active workbook.
+  const ownsSelection = snapshots.some((s) => s.id === selectedId && s.workbookId === workbook.id);
+  const selectedSource = selectedId ? sources[selectedId] : undefined;
   useEffect(() => {
-    if (!open || !selectedId) {
+    if (!open || !selectedId || !ownsSelection) {
+      setLoadingDetail(false);
       setSelectedRecord(null);
       return;
     }
     let cancelled = false;
     setLoadingDetail(true);
     setConfirmRestoreId(null);
-    void loadWorkbookSnapshot(workbook.id, selectedId)
+    void loadWorkbookSnapshot(workbook.id, selectedId, { source: selectedSource })
       .then((rec) => {
         if (!cancelled) setSelectedRecord(rec);
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedRecord(null);
       })
       .finally(() => {
         if (!cancelled) setLoadingDetail(false);
@@ -137,7 +199,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open, workbook.id, selectedId]);
+  }, [open, workbook.id, selectedId, selectedSource, ownsSelection]);
 
   const filteredSnapshots = useMemo(() => {
     return snapshots.filter((s) => {
@@ -161,48 +223,90 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
 
   if (!open) return null;
 
-  const handleCreateMilestone = async (e?: React.FormEvent) => {
-    e?.preventDefault();
+  const handleCreateMilestone = async (retryKey?: string) => {
+    if (activeRequest.current || !current()) return;
+    const request = Symbol();
+    activeRequest.current = request;
     setCreatingMilestone(true);
     try {
-      const label =
-        milestoneLabel.trim() ||
-        t('history.action.defaultMilestoneLabel', {
-          time: formatTime(Date.now(), { hour: '2-digit', minute: '2-digit' }),
-        });
-      const meta = await createSafetySnapshot('manual', label, { pinned: true });
+      const meta = retryKey
+        ? await milestoneRetries.retry(workbook.id, retryKey)
+        : await createSafetySnapshot('manual', milestoneLabel.trim() ||
+            t('history.action.defaultMilestoneLabel', {
+              time: formatTime(Date.now(), { hour: '2-digit', minute: '2-digit' }),
+            }), { pinned: true });
+      if (retryKey && meta) useWorkbookStore.getState().bumpHistorySeq();
+      if (!current() || activeRequest.current !== request) return;
       if (meta) {
-        setMilestoneLabel('');
+        if (retryKey) showToast(t('store.history.created', { label: meta.label }));
+        else setMilestoneLabel('');
         setSelectedId(meta.id);
-        await refreshList();
+        setFilter((value) => value === 'agent' || value === 'auto' ? 'all' : value);
+      } else if (retryKey) {
+        showToast(t('history.drawer.retryUnavailable'));
       }
+    } catch (error) {
+      if (!current() || activeRequest.current !== request) return;
+      showToast(error instanceof HistoryApiError && error.code !== 'SNAPSHOT_RESULT_UNKNOWN'
+        ? t('store.history.createFailedDetail', { reason: error.message })
+        : t('store.history.createUnconfirmed'));
     } finally {
-      setCreatingMilestone(false);
+      if (activeRequest.current === request) {
+        activeRequest.current = null;
+        setCreatingMilestone(false);
+      }
     }
   };
 
   const handleTogglePin = async (snap: WorkbookSnapshotMeta) => {
-    const res = await updateWorkbookSnapshotMeta(workbook.id, snap.id, { pinned: !snap.pinned });
-    if (res) {
-      setSnapshots(res.snapshots);
-      if (selectedRecord?.meta.id === snap.id) {
-        setSelectedRecord({ ...selectedRecord, meta: res.meta });
+    try {
+      const res = await updateWorkbookSnapshotMeta(
+        workbook.id,
+        snap.id,
+        { pinned: !snap.pinned },
+        { source: sources[snap.id] }
+      );
+      if (!current()) return;
+      if (res) {
+        if (selectedRecord?.meta.id === snap.id) {
+          setSelectedRecord({ ...selectedRecord, meta: res.meta });
+        }
+        await refreshList();
+        if (!current()) return;
+        showToast(res.meta.pinned ? t('history.toast.pinned') : t('history.toast.unpinned'));
+      } else {
+        showToast(t('history.toast.pinFailed'));
       }
-      showToast(res.meta.pinned ? t('history.toast.pinned') : t('history.toast.unpinned'));
+    } catch (err) {
+      await refreshList();
+      if (!current()) return;
+      if (err instanceof HistoryApiError && err.status === 403) {
+        showToast(t('history.toast.pinForbidden'));
+      } else {
+        showToast(t('history.toast.pinFailed'));
+      }
     }
   };
 
   const handleDelete = async (snap: WorkbookSnapshotMeta) => {
-    const res = await deleteWorkbookSnapshot(workbook.id, snap.id);
-    setSnapshots(res.snapshots);
-    if (selectedId === snap.id) {
-      setSelectedId(res.snapshots[0]?.id ?? null);
+    try {
+      await deleteWorkbookSnapshot(workbook.id, snap.id, { source: sources[snap.id] });
+      if (!current()) return;
+      if (selectedId === snap.id) setSelectedId(null);
+      await refreshList();
+      showToast(t('history.toast.deleted', { label: snap.label }));
+    } catch (err) {
+      await refreshList();
+      showToast(
+        err instanceof HistoryApiError && err.status === 403
+          ? t('history.toast.deleteForbidden')
+          : t('history.toast.deleteFailed')
+      );
     }
-    showToast(t('history.toast.deleted', { label: snap.label }));
   };
 
   const handleRestore = async () => {
-    if (!selectedRecord) return;
+    if (!selectedRecord || selectedRecord.meta.workbookId !== workbook.id || !current()) return;
     if (confirmRestoreId !== selectedRecord.meta.id) {
       setConfirmRestoreId(selectedRecord.meta.id);
       return;
@@ -210,17 +314,39 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
     setRestoring(true);
     try {
       await restoreFromSnapshot(selectedRecord);
+      if (!current()) return;
       setConfirmRestoreId(null);
       await refreshList();
+    } catch {
+      if (current()) showToast(t('store.history.restoreSaveFailed'));
     } finally {
-      setRestoring(false);
+      if (current()) setRestoring(false);
     }
   };
 
-  const handleSaveAsNew = async () => {
-    if (!selectedRecord) return;
-    await saveSnapshotAsNewWorkbook(selectedRecord);
-    onClose();
+  const handleSaveAsNew = async (reuseCopy?: Workbook) => {
+    if (!selectedRecord || savingCopy) return;
+    setSavingCopy(true);
+    try {
+      const res = await saveSnapshotAsNewWorkbook(
+        selectedRecord,
+        reuseCopy ? { reuseWorkbook: reuseCopy } : undefined
+      );
+      if (res.outcome === 'both-succeeded' || res.outcome === 'disk-only' || res.outcome === 'local-only') {
+        setPendingSaveCopy(null);
+        onClose();
+        return;
+      }
+      // Dual failure or unconfirmed lost-ack: keep drawer open, preserve source snapshot & offer same-ID retry/export.
+      setPendingSaveCopy({
+        snapshotId: selectedRecord.meta.id,
+        copy: res.workbook,
+        outcome: res.outcome,
+        error: res.error,
+      });
+    } finally {
+      setSavingCopy(false);
+    }
   };
 
   const panelCls = isDark
@@ -262,6 +388,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
   ).length;
 
   const listSep = t('history.listSeparator');
+  const hasListWarning = Boolean(diskError || localError || conflicts.length > 0);
 
   return (
     <aside
@@ -280,6 +407,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
         <div className="flex items-center gap-1">
           <button
             type="button"
+            data-history-refresh
             onClick={() => void refreshList()}
             title={t('history.drawer.refreshTitle')}
             className="rounded-lg p-1.5 opacity-70 transition hover:bg-slate-500/15 hover:opacity-100"
@@ -299,22 +427,91 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
 
       {/* Top Controls: Storage Status + Manual Milestone Form + Filters */}
       <div className="space-y-2.5 border-b border-slate-400/20 p-3.5 text-xs">
-        <div className={`rounded-xl border px-3 py-2 ${cardCls}`}>
+        <div
+          className={`rounded-xl border px-3 py-2 ${
+            hasListWarning
+              ? isDark
+                ? 'border-amber-500/40 bg-amber-500/10'
+                : 'border-amber-300 bg-amber-50'
+              : cardCls
+          }`}
+        >
           <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
             <span className="flex items-center gap-1.5">
-              <HardDrive className="h-3.5 w-3.5 text-emerald-500" />
+              {hasListWarning ? (
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+              ) : (
+                <HardDrive className="h-3.5 w-3.5 text-emerald-500" />
+              )}
               <span>
                 {diskBacked ? t('history.drawer.diskBacked') : t('history.drawer.browserCache')}
               </span>
             </span>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-100 text-emerald-800'
+                hasListWarning
+                  ? isDark
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'bg-amber-100 text-amber-800'
+                  : isDark
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-emerald-100 text-emerald-800'
               }`}
             >
               {t('history.drawer.snapshotCount', { count: snapshots.length })}
             </span>
           </div>
+          {hasListWarning && (
+            <div data-history-incomplete className="mt-1 text-[10px] font-semibold text-amber-600">
+              {t('history.drawer.incomplete')}
+            </div>
+          )}
+          {(diskError || localError) && (
+            <div
+              role="alert"
+              data-history-disk-error={diskError ? true : undefined}
+              data-history-local-error={localError ? true : undefined}
+              className={`mt-1.5 flex items-start justify-between gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${
+                isDark
+                  ? 'border-amber-500/30 bg-amber-950/50 text-amber-200'
+                  : 'border-amber-200 bg-amber-100/70 text-amber-900'
+              }`}
+            >
+              <div className="min-w-0 flex-1">
+                {diskError && (
+                  <>
+                    <div className="leading-snug">{t('history.drawer.diskLoadFailed')}</div>
+                    <div className="mt-0.5 truncate font-mono text-[10px] opacity-80">{diskError}</div>
+                  </>
+                )}
+                {localError && (
+                  <>
+                    <div className="mt-1 leading-snug">{t('history.drawer.localLoadFailed')}</div>
+                    <div className="mt-0.5 truncate font-mono text-[10px] opacity-80">{localError}</div>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                data-history-retry
+                disabled={loadingList}
+                onClick={() => void refreshList()}
+                className="shrink-0 rounded-md border border-amber-400/50 px-2 py-0.5 text-[10px] font-semibold"
+              >
+                {t('history.drawer.reloadList')}
+              </button>
+            </div>
+          )}
+          {conflicts.length > 0 && (
+            <div
+              role="alert"
+              data-history-conflicts
+              className="mt-1.5 rounded-lg border border-rose-400/40 bg-rose-500/10 px-2 py-1.5 text-[11px] text-rose-600"
+            >
+              <div>{t('history.drawer.snapshotConflict')}</div>
+              <div className="mt-0.5 break-all font-mono text-[10px]">{conflicts.join(listSep)}</div>
+            </div>
+          )}
           <div className="mt-1 truncate font-mono text-[10px] opacity-65">
             {historyDir || `~/.jotbrink/history/${workbook.id}`}
           </div>
@@ -325,7 +522,31 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
         </div>
 
         {/* Manual Milestone Creator */}
-        <form onSubmit={(e) => void handleCreateMilestone(e)} className="flex gap-1.5">
+        {retries.length > 0 && (
+          <div className="max-h-40 space-y-2 overflow-y-auto">
+            {retries.map(({ key, label, expiresAt, busy }) => (
+              <div key={key} role="status" className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-2 text-xs">
+                <div className="break-words">{t('history.drawer.retryOriginal', { label })}</div>
+                <div className="mt-1 text-[11px] opacity-80">
+                  {t('history.drawer.retryUntil', { time: formatTime(expiresAt, {
+                    hour: '2-digit', minute: '2-digit', second: '2-digit',
+                  }) })}
+                </div>
+                <button
+                  type="button"
+                  data-history-retry-create
+                  disabled={busy || creatingMilestone}
+                  onClick={() => void handleCreateMilestone(key)}
+                  className="mt-1.5 flex items-center gap-1 rounded-md border border-amber-400/50 px-2 py-1 font-semibold disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-3 w-3 ${busy ? 'animate-spin' : ''}`} />
+                  {t('history.action.retryCreate')}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <form onSubmit={(e) => { e.preventDefault(); void handleCreateMilestone(); }} className="flex gap-1.5">
           <input
             type="text"
             value={milestoneLabel}
@@ -388,6 +609,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
           filteredSnapshots.map((snap) => {
             const metaInfo = getSnapshotTriggerMeta(snap.trigger, locale);
             const isSelected = snap.id === selectedId;
+            const source = sources[snap.id];
             return (
               <div
                 key={snap.id}
@@ -425,6 +647,14 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                           }`}
                         >
                           {t('history.item.pinnedBadge')}
+                        </span>
+                      )}
+                      {source && (
+                        <span
+                          data-history-source={source}
+                          className="rounded bg-slate-500/15 px-1.5 py-0.5 text-[9px] font-semibold opacity-80"
+                        >
+                          {t(`history.source.${source}`)}
                         </span>
                       )}
                     </div>
@@ -597,6 +827,49 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                 </div>
               )}
 
+              {pendingSaveCopy && pendingSaveCopy.snapshotId === selectedRecord.meta.id && (
+                <div
+                  role="alert"
+                  data-save-copy-alert={pendingSaveCopy.outcome}
+                  className={`rounded-lg border px-2.5 py-2 text-[11px] ${
+                    pendingSaveCopy.outcome === 'unknown'
+                      ? isDark
+                        ? 'border-orange-500/40 bg-orange-950/40 text-orange-200'
+                        : 'border-orange-300 bg-orange-50 text-orange-900'
+                      : isDark
+                        ? 'border-rose-500/40 bg-rose-950/40 text-rose-200'
+                        : 'border-rose-300 bg-rose-50 text-rose-900'
+                  }`}
+                >
+                  <div className="leading-snug font-medium">
+                    {pendingSaveCopy.outcome === 'unknown'
+                      ? t('history.drawer.saveCopyUnconfirmed')
+                      : t('history.drawer.saveCopyFailed')}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      data-save-copy-retry
+                      disabled={savingCopy}
+                      onClick={() => void handleSaveAsNew(pendingSaveCopy.copy)}
+                      className="flex items-center gap-1 rounded-md border border-current/40 px-2 py-1 text-[11px] font-semibold disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${savingCopy ? 'animate-spin' : ''}`} />
+                      <span>{t('history.action.retrySaveAsNew')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-save-copy-export
+                      onClick={() => exportWorkbookToJson(pendingSaveCopy.copy)}
+                      className="flex items-center gap-1 rounded-md border border-current/40 px-2 py-1 text-[11px] font-semibold"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>{t('history.action.exportCopyJson')}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Actions */}
               <div className="flex gap-2 pt-0.5">
                 <button
@@ -625,15 +898,20 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                 <button
                   type="button"
                   data-save-snapshot-copy
-                  onClick={() => void handleSaveAsNew()}
+                  disabled={savingCopy}
+                  onClick={() => void handleSaveAsNew(pendingSaveCopy?.copy)}
                   title={t('history.action.saveAsNewTitle')}
-                  className={`flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  className={`flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
                     isDark
                       ? 'border-slate-700 bg-slate-800 hover:bg-slate-700'
                       : 'border-slate-200 bg-white hover:bg-slate-100'
                   }`}
                 >
-                  <CopyPlus className="h-3.5 w-3.5" />
+                  {savingCopy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <CopyPlus className="h-3.5 w-3.5" />
+                  )}
                   <span>{t('history.action.saveAsNew')}</span>
                 </button>
               </div>

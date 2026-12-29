@@ -10,7 +10,7 @@ import type {
 } from '../core/types';
 import { renderSvgToPngDataUrl } from '../io/exportPng';
 import { exportSheetToMarkdown } from '../io/markdownCodec';
-import { loadWorkbook } from './storage';
+import { fetchJsonWithTimeout, fetchWorkbookFromDiskDetailed } from './storage';
 import { usePresenceStore } from './usePresenceStore';
 import { useSettingsStore } from './useSettingsStore';
 import { useWorkbookStore } from './useWorkbookStore';
@@ -72,6 +72,7 @@ export function useMcpBridgeSync(): {
   const [sseReconnectEpoch, setSseReconnectEpoch] = useState(0);
   const lastReconnectTriggerRef = useRef(0);
   const catchupInFlightRef = useRef(false);
+  const presenceRef = useRef<AbortController | null>(null);
 
   const pushPresence = useCallback((focused = true) => {
     const st = useWorkbookStore.getState();
@@ -100,7 +101,11 @@ export function useMcpBridgeSync(): {
       })),
     };
 
-    void fetch('/api/bridge/sync', {
+    presenceRef.current?.abort();
+    const request = new AbortController();
+    presenceRef.current = request;
+    void fetchJsonWithTimeout('/api/bridge/sync', {
+      signal: request.signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -110,9 +115,11 @@ export function useMcpBridgeSync(): {
         focused,
         snapshot,
       }),
-    })
+    }, 6_000)
       .then((r) => (r.ok ? r.json() : null))
-      .then((res: { ok?: boolean; sseConnected?: boolean } | null) => {
+      .then((data) => {
+        if (request.signal.aborted || presenceRef.current !== request) return;
+        const res = data as { sseConnected?: boolean } | null;
         // B6/M2 self-heal: if server does not see our SSE stream (e.g. after server restart), recreate EventSource!
         if (res && res.sseConnected === false) {
           const now = Date.now();
@@ -122,7 +129,10 @@ export function useMcpBridgeSync(): {
           }
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (presenceRef.current === request) presenceRef.current = null;
+      });
   }, []);
 
   // 1. Push debounced presence + active workbook summary to Node Coordinator (supports targeted MCP routing)
@@ -145,6 +155,8 @@ export function useMcpBridgeSync(): {
     window.addEventListener('focus', onWindowFocus);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      presenceRef.current?.abort();
+      presenceRef.current = null;
       clearTimeout(timer);
       clearInterval(keepalive);
       window.removeEventListener('focus', onWindowFocus);
@@ -196,15 +208,16 @@ export function useMcpBridgeSync(): {
           !catchupInFlightRef.current
         ) {
           catchupInFlightRef.current = true;
-          void loadWorkbook(data.activeWorkbookId)
+          void fetchWorkbookFromDiskDetailed(data.activeWorkbookId)
             .then((fresh) => {
-              if (fresh) {
-                useWorkbookStore.getState().applyRemoteWorkbookSync(fresh, {
+              if (fresh.status === 'ok' && fresh.workbook) {
+                useWorkbookStore.getState().applyRemoteWorkbookSync(fresh.workbook, {
                   source: 'MCP Agent',
                   isAgentOp: false,
                 });
               }
             })
+            .catch(() => {})
             .finally(() => {
               catchupInFlightRef.current = false;
             });
@@ -490,11 +503,12 @@ export function useMcpBridgeSync(): {
     };
   }, [initialized, clientId, sseReconnectEpoch, pushPresence]);
 
-  // 3. Same-browser instant BroadcastChannel sync (sub-10ms cross-tab reactivity + optimistic revision check)
+  // 3. Legacy tabs also broadcast rejected writes. Use the message only as a refresh hint.
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     let channel: BroadcastChannel | null = null;
     try {
+      let closed = false;
       channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
       channel.onmessage = (ev: MessageEvent) => {
         const msg = ev.data as {
@@ -511,18 +525,24 @@ export function useMcpBridgeSync(): {
         ) {
           return;
         }
-        useWorkbookStore.getState().applyRemoteWorkbookSync(msg.workbook, {
-          source: t('mcp.source.sameDeviceTab'),
-          isAgentOp: false,
+        const id = msg.workbook.id;
+        const state = useWorkbookStore.getState();
+        if (!id || (state.workbook.id !== id && !state.openWorkbooks[id])) return;
+        void fetchWorkbookFromDiskDetailed(id).then((result) => {
+          if (closed || result.status !== 'ok' || !result.workbook) return;
+          useWorkbookStore.getState().applyRemoteWorkbookSync(result.workbook, {
+            source: t('mcp.source.sameDeviceTab'),
+            isAgentOp: false,
+          });
         });
       };
+      return () => {
+        closed = true;
+        channel?.close();
+      };
     } catch {
-      return;
-    }
-
-    return () => {
       channel?.close();
-    };
+    }
   }, [clientId]);
 
   return collabStatus;

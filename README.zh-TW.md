@@ -148,7 +148,7 @@ Jotbrink 將 **「程式碼」與「個人資料」完全分離**（個人資料
 
 ## 四、更新 Jotbrink
 
-從 Node 20 升級時，先停止舊版服務，再安裝 Node 24 LTS（預設）或 22.13.0 以上的 22.x。重新開啟終端機，用 `node -v` 確認後再更新 Jotbrink。即使已有 `node_modules` 與 `dist`，也請重新安裝依賴並建置主程式和 MCP。
+升級前請先備份個人資料（`~/.jotbrink/`），並執行 `node -v` 確認目前使用正式版 **Node.js 24 LTS**（建議）或 **22 LTS（22.13.0 以上的 22.x）**。更換 Node 版本後須先停止並重新啟動 Jotbrink 服務。由於 app 內更新由目前執行中的伺服器負責，從較舊版本（例如 v1.3.0）首次升級至含新版保護的版本時仍由舊更新器執行，必須完成升級並重啟後，後續更新才受新版 Node 檢查與回退機制保護。
 
 ```bash
 # 先停止舊版背景服務（Windows 執行 stop-jotbrink.bat；macOS/Linux 按 Ctrl+C）
@@ -156,6 +156,10 @@ git pull
 npm ci
 npm run build
 ```
+
+首次從舊版升級時，建議保留舊安裝，在另一個目錄建置新版。先停止舊服務再切換，若驗證失敗，停止新服務並從舊目錄重新啟動。請保留資料備份和升級後的新編輯。
+
+若從舊版進行 app 內升級時不幸失敗：請先確認目前 `HEAD`（`git log -n 1`）、工作樹狀態（`git status`）與 `node -v`，保留任何本機變更。停止 Jotbrink 相關服務後，依目前要修復的版本執行 `npm ci`（有 `package-lock.json`）或 `npm install`（無 lockfile），再執行 `npm run build`，成功後重新啟動；若 `HEAD` 不明或存在本機變更，請先人工確認，避免直接執行硬重設。
 
 更新完成後重新啟動即可（個人資料全在 `~/.jotbrink/`，不會被覆蓋；手機 PWA 重新整理即可同步最新版）。
 
