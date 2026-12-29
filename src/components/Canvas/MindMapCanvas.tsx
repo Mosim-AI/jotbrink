@@ -53,7 +53,7 @@ import {
 } from '../../core/layout/visualElementsLayout';
 import { computeDescendantTaskRollup, NODE_FILL_SWATCHES } from '../../core/markers';
 import { matchesShortcutEvent } from '../../core/shortcuts';
-import { computePinchCamera } from '../../core/touchGestures';
+import { computePinchCamera, computeWheelCamera } from '../../core/touchGestures';
 import {
   countDescendants,
   filterTopLevelTopicIds,
@@ -733,7 +733,7 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
       [fitToView, zoomAroundCenter, layout]
     );
 
-    // B7: Wheel defaults to cursor-centered zoom (no Ctrl needed; right-click pans canvas)
+    // Wheel: plain zooms around cursor, Ctrl+wheel pans vertically, Shift+wheel pans horizontally
     useEffect(() => {
       const el = viewportRef.current;
       if (!el) return;
@@ -744,32 +744,26 @@ export const MindMapCanvas = React.forwardRef<MindMapCanvasHandle, MindMapCanvas
           return;
         }
         e.preventDefault();
-        if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
-          const dx = -e.deltaY - e.deltaX;
-          setCamera((prev) => ({
-            ...prev,
-            x: prev.x + dx,
-          }));
-          return;
-        }
         const rect = el.getBoundingClientRect();
-        const mx = e.clientX - rect.left;
-        const my = e.clientY - rect.top;
-        const normalizedDelta =
-          e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-        const clampedDelta = Math.max(-180, Math.min(180, normalizedDelta));
-        const sensitivity = e.ctrlKey || e.metaKey ? 0.0024 : 0.0012;
-        const zoomFactor = Math.exp(-clampedDelta * sensitivity);
+        const anchorX = e.clientX - rect.left;
+        const anchorY = e.clientY - rect.top;
 
-        setCamera((prev) => {
-          const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev.zoom * zoomFactor));
-          const ratio = nextZoom / prev.zoom;
-          return {
-            x: mx - (mx - prev.x) * ratio,
-            y: my - (my - prev.y) * ratio,
-            zoom: nextZoom,
-          };
-        });
+        setCamera((prev) =>
+          computeWheelCamera(prev, {
+            deltaX: e.deltaX,
+            deltaY: e.deltaY,
+            deltaMode: e.deltaMode,
+            ctrlKey: e.ctrlKey,
+            shiftKey: e.shiftKey,
+            metaKey: e.metaKey,
+            altKey: e.altKey,
+            buttons: e.buttons,
+            anchorX,
+            anchorY,
+            minZoom: MIN_ZOOM,
+            maxZoom: MAX_ZOOM,
+          })
+        );
       };
 
       el.addEventListener('wheel', handleWheel, { passive: false });
