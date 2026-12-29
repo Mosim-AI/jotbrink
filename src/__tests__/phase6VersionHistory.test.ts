@@ -3316,7 +3316,13 @@ describe('Core storage — R1 reopen recovery, R2 wide TopToolbar, R3 save-as-ne
     const html =
       '<!doctype html><html><head><meta charset="utf-8"><style>' +
       CORE_SAVE_HARNESS_CSS +
-      '</style></head><body><div id="root"></div><script src="/coreHarness.js"></script></body></html>';
+      '</style></head><body><div id="root"></div>' +
+      // The badge assertions use Traditional Chinese, including offline reloads.
+      // Set the test browser locale before the app detects it on module load.
+      '<script>Object.defineProperties(navigator, {' +
+      'language: {value: "zh-TW"}, languages: {value: ["zh-TW"]}' +
+      '});</script>' +
+      '<script src="/coreHarness.js"></script></body></html>';
     fs.writeFileSync(path.join(dir, 'index.html'), html, 'utf-8');
 
     const diskWorkbooks = new Map<string, ReturnType<typeof createBlankWorkbook>>();
