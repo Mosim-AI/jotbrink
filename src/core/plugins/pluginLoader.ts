@@ -71,6 +71,7 @@ let initialized = false;
 let loading = false;
 let loadNonce = 0;
 let windowEventBound = false;
+let initRefCount = 0;
 let currentOverrides: PluginLoaderOverrides = {};
 
 function buildSnapshot(): PluginLoaderSnapshot {
@@ -610,19 +611,26 @@ export async function initPluginLoader(
   }
   installPluginRuntimeGlobal();
 
+  initRefCount += 1;
   if (typeof window !== 'undefined' && !windowEventBound) {
     window.addEventListener(PLUGINS_CHANGED_EVENT, onWindowPluginsChanged);
     windowEventBound = true;
   }
 
-  await syncPluginsFromServer(currentOverrides);
-
-  return () => {
-    if (typeof window !== 'undefined' && windowEventBound) {
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    initRefCount = Math.max(0, initRefCount - 1);
+    if (initRefCount === 0 && typeof window !== 'undefined' && windowEventBound) {
       window.removeEventListener(PLUGINS_CHANGED_EVENT, onWindowPluginsChanged);
       windowEventBound = false;
     }
   };
+
+  await syncPluginsFromServer(currentOverrides);
+
+  return dispose;
 }
 
 /**
@@ -635,6 +643,7 @@ export async function resetPluginLoaderForTests(): Promise<void> {
   runtimeStates.clear();
   initialized = false;
   loading = false;
+  initRefCount = 0;
   currentOverrides = {};
   if (typeof window !== 'undefined' && windowEventBound) {
     window.removeEventListener(PLUGINS_CHANGED_EVENT, onWindowPluginsChanged);

@@ -2773,6 +2773,38 @@ export const modalsMessages = {
     en: 'Settings',
     'zh-TW': '插件設定',
   },
+  'settings.plugins.openViewBtn': {
+    en: 'Open',
+    'zh-TW': '開啟',
+  },
+  'settings.plugins.openViewTitle': {
+    en: 'Open {name}',
+    'zh-TW': '開啟「{name}」',
+  },
+  'settings.plugins.closeViewBtn': {
+    en: 'Close',
+    'zh-TW': '關閉',
+  },
+  'settings.plugins.closeViewTitle': {
+    en: 'Close {name}',
+    'zh-TW': '關閉「{name}」',
+  },
+  'settings.plugins.runtimeLoadingBadge': {
+    en: 'Loading…',
+    'zh-TW': '載入中…',
+  },
+  'settings.plugins.runtimeErrorBadge': {
+    en: 'Load Error',
+    'zh-TW': '載入錯誤',
+  },
+  'settings.plugins.runtimeErrorHint': {
+    en: 'Failed to activate this plugin:',
+    'zh-TW': '此插件啟用失敗：',
+  },
+  'settings.plugins.commandPaletteHint': {
+    en: 'Available via Command Palette (Ctrl+K)',
+    'zh-TW': '可透過指令面板（Ctrl+K）使用',
+  },
   'settings.plugins.uninstallBtn': {
     en: 'Uninstall',
     'zh-TW': '移除',

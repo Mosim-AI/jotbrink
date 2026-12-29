@@ -6,12 +6,14 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Columns2,
   Download,
   ExternalLink,
   FolderArchive,
   GitBranch,
   Globe,
   Loader2,
+  Maximize2,
   Package,
   Plus,
   Puzzle,
@@ -26,10 +28,21 @@ import {
   X,
 } from 'lucide-react';
 import {
+  resolveLocalizedExtensionText,
+  toPluginViewMode,
+  useWorkspaceViewExtensions,
+  type WorkspaceViewExtension,
+} from '../../core/extensions';
+import {
   isValidHttpsUrl,
   type JotbrinkPluginManifest,
   type PluginPermission,
 } from '../../core/plugins/manifest';
+import {
+  usePluginLoaderSnapshot,
+  type LoadedPluginRuntimeState,
+  type PluginRuntimeStatus,
+} from '../../core/plugins/pluginLoader';
 import {
   parseGitHubRepoSpec,
   RECOMMENDED_PLUGIN_CATEGORIES,
@@ -38,6 +51,7 @@ import {
 } from '../../core/plugins/registrySchema';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useWorkbookStore } from '../../store/useWorkbookStore';
+import { PluginIcon } from '../Plugins/PluginWorkspaceHost';
 import { PluginSettingsForm } from './PluginSettingsForm';
 
 export type PluginInstallSourceType = 'official' | 'github' | 'custom' | 'local';
@@ -103,7 +117,30 @@ export interface PluginMarketplaceSectionProps {
   isDark: boolean;
   active?: boolean;
   initialTab?: MarketplaceTabId;
+  onCloseModal?: () => void;
   onPluginsChanged?: (event: PluginChangeEvent) => void | Promise<void>;
+}
+
+/**
+ * Returns live registered workspace view extensions owned by a given plugin.
+ */
+export function getPluginWorkspaceViews(
+  pluginId: string,
+  views: readonly WorkspaceViewExtension[]
+): WorkspaceViewExtension[] {
+  return views.filter((v) => v.pluginId === pluginId || v.id.startsWith(`${pluginId}:`));
+}
+
+/**
+ * Resolves the effective runtime status badge for an installed plugin card.
+ */
+export function getPluginRuntimeStatus(
+  plugin: Pick<InstalledPluginInfo, 'enabled'>,
+  runtimeState?: LoadedPluginRuntimeState
+): PluginRuntimeStatus {
+  if (!plugin.enabled) return 'disabled';
+  if (!runtimeState) return 'active';
+  return runtimeState.status;
 }
 
 interface InstalledApiResponse {
@@ -301,10 +338,18 @@ export const PluginMarketplaceSection: React.FC<PluginMarketplaceSectionProps> =
   isDark,
   active = true,
   initialTab = 'installed',
+  onCloseModal,
   onPluginsChanged,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const showToast = useWorkbookStore((s) => s.showToast);
+  const setViewMode = useWorkbookStore((s) => s.setViewMode);
+  const splitMode = useWorkbookStore((s) => s.splitMode);
+  const secondaryViewKind = useWorkbookStore((s) => s.secondaryViewKind);
+  const setSplitMode = useWorkbookStore((s) => s.setSplitMode);
+  const setSecondaryViewKind = useWorkbookStore((s) => s.setSecondaryViewKind);
+  const pluginLoaderSnapshot = usePluginLoaderSnapshot();
+  const workspaceViewExtensions = useWorkspaceViewExtensions();
 
   const [subTab, setSubTab] = useState<MarketplaceTabId>(initialTab);
   const [installed, setInstalled] = useState<InstalledPluginInfo[]>([]);
@@ -1030,6 +1075,16 @@ export const PluginMarketplaceSection: React.FC<PluginMarketplaceSectionProps> =
                   const hasSettings = (plugin.manifest.settingsSchema?.length ?? 0) > 0;
                   const settingsOpen = expandedSettingsId === plugin.id;
                   const uninstallConfirming = confirmUninstallId === plugin.id;
+                  const runtimeState = pluginLoaderSnapshot.plugins[plugin.id];
+                  const runtimeStatus = getPluginRuntimeStatus(plugin, runtimeState);
+                  const pluginViews = plugin.enabled
+                    ? getPluginWorkspaceViews(plugin.id, workspaceViewExtensions)
+                    : [];
+                  const hasCommandsOnly =
+                    plugin.enabled &&
+                    runtimeStatus === 'active' &&
+                    pluginViews.length === 0 &&
+                    (plugin.manifest.contributes?.commands?.length ?? 0) > 0;
 
                   return (
                     <div
@@ -1048,17 +1103,32 @@ export const PluginMarketplaceSection: React.FC<PluginMarketplaceSectionProps> =
                               {t(getSourceBadgeTranslationKey(plugin.sourceType))}
                             </span>
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                                plugin.enabled
-                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                  : 'bg-slate-500/15 opacity-70'
+                              data-plugin-runtime-status={plugin.id}
+                              data-status={runtimeStatus}
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                runtimeStatus === 'error'
+                                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                  : runtimeStatus === 'loading'
+                                    ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+                                    : plugin.enabled
+                                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                      : 'bg-slate-500/15 opacity-70'
                               }`}
                             >
-                              {t(
-                                plugin.enabled
-                                  ? 'settings.plugins.enabledBadge'
-                                  : 'settings.plugins.disabledBadge'
+                              {runtimeStatus === 'loading' && (
+                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
                               )}
+                              <span>
+                                {runtimeStatus === 'error'
+                                  ? t('settings.plugins.runtimeErrorBadge')
+                                  : runtimeStatus === 'loading'
+                                    ? t('settings.plugins.runtimeLoadingBadge')
+                                    : t(
+                                        plugin.enabled
+                                          ? 'settings.plugins.enabledBadge'
+                                          : 'settings.plugins.disabledBadge'
+                                      )}
+                              </span>
                             </span>
                             {plugin.updateAvailable && plugin.latestVersion && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
@@ -1119,6 +1189,30 @@ export const PluginMarketplaceSection: React.FC<PluginMarketplaceSectionProps> =
                               ))
                             )}
                           </div>
+
+                          {/* Runtime activation error details */}
+                          {runtimeStatus === 'error' && runtimeState?.error && (
+                            <div
+                              role="alert"
+                              data-plugin-runtime-error={plugin.id}
+                              className="mt-2.5 flex items-start gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-700 dark:text-rose-300"
+                            >
+                              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                              <div className="min-w-0 flex-1 break-words">
+                                <span className="font-semibold">
+                                  {t('settings.plugins.runtimeErrorHint')}{' '}
+                                </span>
+                                <span className="font-mono text-[10px]">{runtimeState.error}</span>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Hint for command-only plugins with no workspace views */}
+                          {hasCommandsOnly && (
+                            <div className="mt-2 text-[11px] opacity-70">
+                              {t('settings.plugins.commandPaletteHint')}
+                            </div>
+                          )}
                         </div>
 
                         {/* Enable Switch */}
@@ -1157,6 +1251,75 @@ export const PluginMarketplaceSection: React.FC<PluginMarketplaceSectionProps> =
                         }`}
                       >
                         <div className="flex flex-wrap items-center gap-2">
+                          {pluginViews.map((view) => {
+                            const modeKey = toPluginViewMode(view.id);
+                            const viewTitle = resolveLocalizedExtensionText(
+                              view.title,
+                              locale,
+                              view.id
+                            );
+                            const isSplitActive =
+                              splitMode === 'view' && secondaryViewKind === modeKey;
+                            return (
+                              <div key={view.id} className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  data-plugin-open-view={view.id}
+                                  aria-pressed={isSplitActive}
+                                  title={t(
+                                    isSplitActive
+                                      ? 'settings.plugins.closeViewTitle'
+                                      : 'settings.plugins.openViewTitle',
+                                    { name: viewTitle }
+                                  )}
+                                  onClick={() => {
+                                    if (isSplitActive) {
+                                      void setSplitMode('off', { keepNotePane: true });
+                                    } else {
+                                      onCloseModal?.();
+                                      void setSplitMode('view', { keepNotePane: true }).then(
+                                        () => {
+                                          setSecondaryViewKind(modeKey);
+                                        }
+                                      );
+                                    }
+                                  }}
+                                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                                    isSplitActive
+                                      ? 'border border-indigo-500/40 bg-indigo-500/15 text-indigo-600 hover:bg-indigo-500/25 dark:text-indigo-300'
+                                      : 'bg-indigo-600 text-white hover:bg-indigo-500'
+                                  }`}
+                                >
+                                  {isSplitActive ? (
+                                    <X className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <PluginIcon icon={view.icon} className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>
+                                    {isSplitActive
+                                      ? t('settings.plugins.closeViewBtn')
+                                      : pluginViews.length > 1
+                                        ? viewTitle
+                                        : t('settings.plugins.openViewBtn')}
+                                  </span>
+                                  {!isSplitActive && <Columns2 className="h-3 w-3 opacity-85" />}
+                                </button>
+                                <button
+                                  type="button"
+                                  data-plugin-open-view-primary={view.id}
+                                  title={t('plugin.runtime.openInPrimary')}
+                                  onClick={() => {
+                                    setViewMode(modeKey);
+                                    onCloseModal?.();
+                                  }}
+                                  className={`inline-flex items-center justify-center rounded-lg border p-1 transition ${subtleBtnCls}`}
+                                >
+                                  <Maximize2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
+
                           {hasSettings && (
                             <button
                               type="button"

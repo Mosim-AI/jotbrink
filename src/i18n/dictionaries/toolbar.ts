@@ -172,6 +172,8 @@ export const toolbarMessages = {
     en: 'Export .xmind / PNG / SVG / HTML / PDF / Markdown / OPML / JSON',
     'zh-TW': '匯出 .xmind / PNG / SVG / HTML / PDF / Markdown / OPML / JSON',
   },
+  'toolbar.plugins.title': { en: 'Plugin Views', 'zh-TW': '插件視圖' },
+  'toolbar.plugins.menuHeader': { en: 'Installed Plugin Views', 'zh-TW': '已安裝的插件視圖' },
   'toolbar.help.title': { en: 'Help & Resources', 'zh-TW': '說明與資源' },
   'toolbar.help.menuHeader': { en: 'Help & Feedback', 'zh-TW': '說明與問題回報' },
   'toolbar.help.docsLabel': { en: 'Documentation (GitHub)', 'zh-TW': '說明文件（GitHub）' },

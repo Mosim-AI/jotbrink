@@ -21,6 +21,7 @@ import {
   resolveThumbnailSize,
   THUMBNAIL_DIMENSIONS,
 } from '../../core/linkDisplay';
+import { handleExternalLinkClick } from '../../core/openExternalLink';
 import { buildTreeTableModel, type TreeTableCell } from '../../core/layout/treeTableLayout';
 import { computeDescendantTaskRollup } from '../../core/markers';
 import {
@@ -536,7 +537,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                   href={link.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={(e) => handleExternalLinkClick(e, link.url)}
                   title={t('treetable.openLinkTitle', { url: link.url })}
                   className="shrink-0 rounded p-1 opacity-60 transition hover:bg-slate-500/15 hover:opacity-100"
                 >
@@ -637,7 +638,7 @@ export const TreeTableView: React.FC<TreeTableViewProps> = ({
                       href={link.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
+                      onClick={(e) => handleExternalLinkClick(e, link.url)}
                       title={t('treetable.openLinkTitle', { url: link.url })}
                       className="shrink-0 rounded p-1 opacity-60 transition hover:bg-slate-500/15 hover:opacity-100"
                     >

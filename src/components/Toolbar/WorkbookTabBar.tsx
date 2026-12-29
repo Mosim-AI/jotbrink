@@ -24,6 +24,16 @@ interface WorkbookTabBarProps {
   onOpenCollab?: () => void;
 }
 
+export function isSplitModeOptionSelected(optId: SplitMode, splitMode: SplitMode): boolean {
+  return optId === 'off' ? splitMode === 'off' || splitMode === 'note' : splitMode === optId;
+}
+
+export function getSplitModeClickOptions(
+  optId: SplitMode,
+): { keepNotePane?: boolean } | undefined {
+  return optId === 'off' ? { keepNotePane: true } : undefined;
+}
+
 export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCollab }) => {
   const workbook = useWorkbookStore((s) => s.workbook);
   const openWorkbookIds = useWorkbookStore((s) => s.openWorkbookIds);
@@ -335,15 +345,15 @@ export const WorkbookTabBar: React.FC<WorkbookTabBarProps> = ({ theme, onOpenCol
               },
             ] as Array<{ id: SplitMode; label: string; title: string; icon: React.ReactNode }>
           ).map((opt) => {
-            const isSelected =
-              opt.id === 'off' ? splitMode === 'off' && !isNoteOpen : splitMode === opt.id;
+            const isSelected = isSplitModeOptionSelected(opt.id, splitMode);
             return (
               <button
                 key={opt.id}
                 type="button"
                 data-split-mode-btn={opt.id}
+                aria-pressed={isSelected}
                 title={opt.title}
-                onClick={() => void setSplitMode(opt.id)}
+                onClick={() => void setSplitMode(opt.id, getSplitModeClickOptions(opt.id))}
                 className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 transition ${
                   isSelected
                     ? isDark

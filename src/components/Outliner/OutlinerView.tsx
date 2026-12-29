@@ -12,6 +12,7 @@ import {
   extractUrlsFromPaste,
   resolveLinkDisplayMode,
 } from '../../core/linkDisplay';
+import { handleExternalLinkClick } from '../../core/openExternalLink';
 import { computeDescendantTaskRollup } from '../../core/markers';
 import { getActiveSheet, hasRootTopic, topicMatchesFilter } from '../../core/treeOps';
 import type { TopicNode, Workbook } from '../../core/types';
@@ -576,7 +577,7 @@ export const OutlinerView: React.FC<OutlinerViewProps> = ({
                           href={topic.link.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
+                          onClick={(e) => handleExternalLinkClick(e, topic.link!.url)}
                           className="inline-flex items-center gap-0.5 text-xs text-indigo-500 opacity-75 hover:opacity-100"
                         >
                           <ExternalLink className="h-3 w-3" />
