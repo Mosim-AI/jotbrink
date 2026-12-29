@@ -47,3 +47,74 @@ export function computePinchCamera(params: {
     zoom: nextZoom,
   };
 }
+
+export interface WheelCameraInput {
+  deltaX: number;
+  deltaY: number;
+  deltaMode: number;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  buttons?: number;
+  anchorX: number;
+  anchorY: number;
+  minZoom?: number;
+  maxZoom?: number;
+}
+
+const WHEEL_LINE_PX = 16;
+const WHEEL_PAGE_PX = 400;
+const WHEEL_CLAMP_PX = 180;
+
+export function normalizeWheelDelta(delta: number, deltaMode: number): number {
+  const scaled =
+    deltaMode === 1 ? delta * WHEEL_LINE_PX : deltaMode === 2 ? delta * WHEEL_PAGE_PX : delta;
+  return Math.max(-WHEEL_CLAMP_PX, Math.min(WHEEL_CLAMP_PX, scaled));
+}
+
+/**
+ * 計算畫布滾輪事件的新鏡頭狀態：
+ * - 僅按 Ctrl（無 Shift/Meta/Alt 且未按住滑鼠中鍵）：垂直平移（向下滾 → 內容上移，camera.y 減少）
+ * - 僅按 Shift（無 Ctrl/Meta/Alt 且未按住滑鼠中鍵）：水平平移（只改 camera.x）
+ * - 其餘情況（普通滾輪、Meta、複合修飾鍵、滑鼠中鍵按下）：以游標位置為中心縮放
+ */
+export function computeWheelCamera(prev: CameraState, input: WheelCameraInput): CameraState {
+  const isMiddleButtonPressed = ((input.buttons ?? 0) & 4) !== 0;
+  const isCtrlOnly =
+    input.ctrlKey && !input.shiftKey && !input.metaKey && !input.altKey && !isMiddleButtonPressed;
+  const isShiftOnly =
+    input.shiftKey && !input.ctrlKey && !input.metaKey && !input.altKey && !isMiddleButtonPressed;
+
+  if (isCtrlOnly) {
+    const dy = -normalizeWheelDelta(input.deltaY, input.deltaMode);
+    return {
+      ...prev,
+      y: prev.y + dy,
+    };
+  }
+
+  if (isShiftOnly) {
+    const dx =
+      -normalizeWheelDelta(input.deltaY, input.deltaMode) -
+      normalizeWheelDelta(input.deltaX, input.deltaMode);
+    return {
+      ...prev,
+      x: prev.x + dx,
+    };
+  }
+
+  const minZoom = input.minZoom ?? 0.25;
+  const maxZoom = input.maxZoom ?? 2.5;
+  const clampedDelta = normalizeWheelDelta(input.deltaY, input.deltaMode);
+  const sensitivity = input.ctrlKey || input.metaKey ? 0.0024 : 0.0012;
+  const zoomFactor = Math.exp(-clampedDelta * sensitivity);
+  const nextZoom = Math.min(maxZoom, Math.max(minZoom, prev.zoom * zoomFactor));
+  const ratio = nextZoom / prev.zoom;
+
+  return {
+    x: input.anchorX - (input.anchorX - prev.x) * ratio,
+    y: input.anchorY - (input.anchorY - prev.y) * ratio,
+    zoom: nextZoom,
+  };
+}

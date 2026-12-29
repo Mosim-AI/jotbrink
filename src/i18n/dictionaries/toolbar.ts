@@ -353,10 +353,13 @@ export const toolbarMessages = {
     en: 'Delete selected topic(s) / Undo',
     'zh-TW': '刪除選取節點（含多選） / 復原',
   },
-  'toolbar.shortcuts.zoom.keys': { en: 'Ctrl + Wheel / 0', 'zh-TW': 'Ctrl + 滾輪 / 0' },
+  'toolbar.shortcuts.zoom.keys': {
+    en: 'Wheel / Ctrl / Shift / 0',
+    'zh-TW': '滾輪 / Ctrl / Shift / 0',
+  },
   'toolbar.shortcuts.zoom.desc': {
-    en: 'Zoom canvas / Fit to viewport',
-    'zh-TW': '縮放畫布 / 適應視窗',
+    en: 'Zoom / Pan Y / Pan X / Fit view',
+    'zh-TW': '縮放 / 縱移 / 橫移 / 適應視窗',
   },
 
   // ── SheetBar ──
