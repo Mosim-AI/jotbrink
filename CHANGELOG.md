@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.4.3] — 2026-12-29
+
+### Fixed
+
+- Expose enabled plugins’ workspace views from the top toolbar **Plugin Views** menu and from **Plugins & Marketplace** → **Installed**, and keep the plugin runtime active across UI remounts so disabling a plugin removes its toolbar entries and deactivates its views.
+- Keep the Markdown note pane open when returning to a single canvas from dual-file or plugin-view splits (workbook tab **Single**, `Alt+S` while the note pane is open, or other split actions that preserve the note pane).
+- Open `http://` and `https://` links on topic nodes in the OS default browser when the app is opened on localhost (`127.0.0.1` / `::1`) via the loopback-only `POST /api/runtime/open-url` endpoint; LAN and mobile clients keep using an in-browser new tab.
+
 ## [1.4.2] — 2026-12-29
 
 ### Upgrade notes
